@@ -13,13 +13,16 @@ function patch(file, marker, before, after, label) {
   console.log('Applied hosting hardening: ' + label);
 }
 
-patch(
-  'server.js',
-  "HOST=process.env.HOST||'127.0.0.1'",
-  "const PORT=Number(process.env.PORT||3000),HOST='127.0.0.1',ROOT=__dirname,PUBLIC=path.join(ROOT,'public'),DATA=process.env.DATA_DIR||path.join(ROOT,'data');",
-  "const PORT=Number(process.env.PORT||3000),HOST=process.env.HOST||'127.0.0.1',ROOT=__dirname,PUBLIC=path.join(ROOT,'public'),DATA=process.env.DATA_DIR||path.join(ROOT,'data');",
-  'bind to hosting interface'
-);
+{
+  const file = path.join(process.cwd(), 'server.js');
+  let src = fs.readFileSync(file, 'utf8');
+  if (!src.includes("HOST=process.env.HOST||'127.0.0.1'")) {
+    const hostPattern = /HOST\s*=\s*['"]127\.0\.0\.1['"]/;
+    if (!hostPattern.test(src)) throw new Error('Could not apply hosting hardening patch: bind to hosting interface');
+    src = src.replace(hostPattern, "HOST=process.env.HOST||'127.0.0.1'");
+    fs.writeFileSync(file, src);
+  }
+}
 patch(
   'server.js',
   'setupTokenRequired:true',
