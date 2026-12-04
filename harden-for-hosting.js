@@ -433,3 +433,36 @@ patch(
  }
 }
 }
+
+
+{
+ const file=path.join(process.cwd(),'public/index.html');
+ let src=fs.readFileSync(file,'utf8');
+ if(!src.includes('id="dashboard-live-refresh-script"')){
+  const js="(function(){var busy=false;async function refreshDashboard(){try{var dashboard=document.getElementById('dashboard');if(busy||!token||document.hidden||!dashboard||!dashboard.classList.contains('active'))return;var modalHost=document.getElementById('modalHost');if(modalHost&&modalHost.querySelector('.modal'))return;busy=true;var latest=await api('/api/data');if(latest.updatedAt&&latest.updatedAt!==db.updatedAt){db=latest;teams=db.teams||teams;notifications=db.notifications||[];var count=document.getElementById('notifyCount');if(count)count.textContent=notifications.length;render();}}catch(e){}finally{busy=false}}window.setInterval(refreshDashboard,30000);window.addEventListener('focus',refreshDashboard);document.addEventListener('visibilitychange',function(){if(!document.hidden)refreshDashboard()});})();";
+  new (require('node:vm').Script)(js,{filename:'dashboard-live-refresh.js'});
+  src=src.replace('</body>','<script id="dashboard-live-refresh-script">'+js+'</script></body>');
+  fs.writeFileSync(file,src);
+  console.log('Enabled 30-second live dashboard refresh when server-side CVE or remediation data changes');
+ }
+}
+
+{
+ const file=path.join(process.cwd(),'tests/smoke-test.js');
+ let src=fs.readFileSync(file,'utf8');
+ if(!src.includes('dashboard-live-refresh-script')){
+  const anchor=" assert.match(html,/onclick=\"saveFeedSchedule\\(\\)\"/,'Feed configuration must expose an explicit Save schedule action');";
+  if(!src.includes(anchor))throw new Error('Could not add the live dashboard refresh regression assertion');
+  src=src.replace(anchor,anchor+"\n assert.match(html,/id=\"dashboard-live-refresh-script\"/,'Open dashboard must refresh after server-side CVE remediation updates');");
+  fs.writeFileSync(file,src);
+ }
+}
+
+{
+ const file=path.join(process.cwd(),'public/index.html');
+ const html=fs.readFileSync(file,'utf8');
+ const liveStart=html.indexOf('<script id="dashboard-live-refresh-script">'),liveEnd=html.indexOf('</script>',liveStart);
+ if(liveStart<0||liveEnd<0)throw new Error('Dashboard live refresh script was not written');
+ new (require('node:vm').Script)(html.slice(html.indexOf('>',liveStart)+1,liveEnd),{filename:'dashboard-live-refresh-validation.js'});
+ console.log('Validated dashboard live refresh script');
+}
