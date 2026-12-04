@@ -331,3 +331,13 @@ patch(
  }
  fs.writeFileSync(file,src);
 }
+
+
+{
+ const file=path.join(process.cwd(),'public/index.html');
+ const html=fs.readFileSync(file,'utf8');
+ if(!html.includes('dashboard-watchlist-data-merge-v2'))throw new Error('Dashboard high-risk CVE / EPSS watchlist patch was not applied');
+ const scripts=Array.from(html.matchAll(/<script\\b[^>]*>([\\s\\S]*?)<\\/script>/gi)).map(match=>match[1]).filter(source=>source.trim());
+ scripts.forEach((source,index)=>new (require('node:vm').Script)(source,{filename:'dashboard-inline-'+index+'.js'}));
+ console.log('Validated dashboard high-risk CVE / EPSS watchlist and '+scripts.length+' inline JavaScript blocks');
+}
