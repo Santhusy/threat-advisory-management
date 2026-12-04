@@ -19,3 +19,5 @@ cp -a .app-unpack/work479/. .
 rm -rf .app-unpack
 node harden-for-hosting.js
 npm install --omit=dev
+node --check server.js
+npm test
