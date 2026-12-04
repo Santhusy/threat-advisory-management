@@ -28,6 +28,8 @@ node team-impact-comparison-chart.js
 node feed-refresh-and-page-live-update.js
 node set-feed-refresh-15m.js
 node hybrid-auth-superadmin.js
+node auth-config-backend.js
+node auth-config-ui.js
 rm -f .patch-version-verification.js
 npm install --omit=dev
 node --check server.js
