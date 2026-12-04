@@ -17,6 +17,7 @@ if [[ ! -f .app-unpack/work479/server.js || ! -f .app-unpack/work479/public/inde
 fi
 cp -a .app-unpack/work479/. .
 rm -rf .app-unpack
+node team-impact-comparison-chart.js
 node harden-for-hosting.js
 gzip -dc patch-version-verification.js.gz > .patch-version-verification.js
 node .patch-version-verification.js
