@@ -16,10 +16,10 @@ function patch(file, marker, before, after, label) {
 {
   const file = path.join(process.cwd(), 'server.js');
   let src = fs.readFileSync(file, 'utf8');
-  if (!src.includes("HOST=process.env.HOST||'127.0.0.1'")) {
-    const hostPattern = /HOST\s*=\s*['"]127\.0\.0\.1['"]/;
-    if (!hostPattern.test(src)) throw new Error('Could not apply hosting hardening patch: bind to hosting interface');
-    src = src.replace(hostPattern, "HOST=process.env.HOST||'127.0.0.1'");
+  if (!src.includes("server.listen(PORT,'0.0.0.0',")) {
+    const listenPattern = /server\.listen\(PORT\s*,\s*HOST\s*,/;
+    if (!listenPattern.test(src)) throw new Error('Could not apply hosting hardening patch: server listen binding');
+    src = src.replace(listenPattern, "server.listen(PORT,'0.0.0.0',");
     fs.writeFileSync(file, src);
   }
 }
