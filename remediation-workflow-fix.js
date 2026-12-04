@@ -49,7 +49,7 @@ function mustReplace(source, before, after, label) {
       "    if(patchStatuses.includes(oldStatus)){status='Validation Pending';autoReason='The latest advisory does not contain enough affected-version information to confirm whether this reported version is safe.';}",
       "    else if(!status||status==='N/A')status='Open';",
       "   }else if(v.verdict==='NOT AFFECTED'){",
-      "    if(oldStatus==='Verified Patched')status='Verified Patched';",
+      "    if(oldStatus==='Verified Patched'&&(reportedPatchConfirmed||(!reportedPatchedVersion&&inventoryFixedConfirmed)))status='Verified Patched';",
       "    else if(reportedPatchConfirmed&&(wasActionable||patchStatuses.includes(oldStatus)))status='Verified Patched';",
       "    else if(inventoryFixedConfirmed&&!reportedPatchedVersion&&(wasActionable||patchStatuses.includes(oldStatus)))status='Verified Patched';",
       "    else if(patchStatuses.includes(oldStatus)){status='Validation Pending';autoReason='The inventory is outside the affected range, but the reported version has not been matched to sufficient verification evidence.';}",
