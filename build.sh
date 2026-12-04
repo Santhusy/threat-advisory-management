@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 ARCHIVE="application-source.zip"
+if [[ ! -f "$ARCHIVE" && -f "application-source.zip.zip" ]]; then
+  ARCHIVE="application-source.zip.zip"
+fi
 if [[ ! -f "$ARCHIVE" ]]; then
-  echo "Missing $ARCHIVE. Upload the v4.8.0 source ZIP to the repository root."
+  echo "Missing application-source.zip. Upload the v4.8.0 source ZIP to the repository root."
   exit 1
 fi
 rm -rf .app-unpack
