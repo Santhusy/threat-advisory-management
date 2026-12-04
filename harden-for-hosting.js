@@ -96,3 +96,11 @@ if(!env.includes('INITIAL_ADMIN_SETUP_TOKEN=')) {
     fs.writeFileSync(file, src);
   }
 }
+
+patch(
+  'public/index.html',
+  'BRANDING_LABEL_REMOVED',
+  '<small>SECURITY OPERATIONS PLATFORM · V4.3</small>',
+  '<!-- BRANDING_LABEL_REMOVED -->',
+  'remove obsolete security operations platform version label'
+);
