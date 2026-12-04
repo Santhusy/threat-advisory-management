@@ -104,3 +104,56 @@ patch(
   '<!-- BRANDING_LABEL_REMOVED -->',
   'remove obsolete security operations platform version label'
 );
+
+{
+  const file = path.join(process.cwd(), 'server.js');
+  let src = fs.readFileSync(file, 'utf8');
+  if (!src.includes('function configureDailyEpssSync()')) {
+    const scheduler = `
+function configureDailyEpssSync(){
+ const dayMs=24*60*60*1000;
+ const runIfDue=async()=>{
+  if(settings.sourceEnabled?.epss===false)return;
+  const last=Date.parse(settings.epssLastSync||'');
+  if(last&&Date.now()-last<dayMs)return;
+  if(feedRunBusy)return;
+  feedRunBusy=true;
+  settings.epssLastStatus='Running';
+  settings.epssLastError='';
+  saveSettings();
+  try{
+   const result=await syncEpssScores(true);
+   settings.epssLastStatus='Successful';
+   settings.epssLastError='';
+   settings.epssNextSync=new Date(Date.now()+dayMs).toISOString();
+   settings.epssLastAutoSync=result;
+   saveSettings();
+   console.log('Daily FIRST EPSS synchronization completed:',JSON.stringify(result));
+  }catch(e){
+   settings.epssLastStatus='Failed';
+   settings.epssLastError=e.message||'Unknown EPSS synchronization error';
+   settings.epssNextSync=new Date(Date.now()+60*60*1000).toISOString();
+   saveSettings();
+   console.error('Daily FIRST EPSS synchronization failed:',settings.epssLastError);
+  }finally{feedRunBusy=false}
+ };
+ const last=Date.parse(settings.epssLastSync||'');
+ settings.epssNextSync=last&&Date.now()-last<dayMs?new Date(last+dayMs).toISOString():new Date().toISOString();
+ saveSettings();
+ runIfDue().catch(e=>console.error('Initial daily EPSS check:',e.message));
+ const timer=setInterval(()=>runIfDue().catch(e=>console.error('Daily EPSS check:',e.message)),60*1000);
+ if(timer.unref)timer.unref();
+}
+`;
+    if (!src.includes('configureAutoRefresh();')) throw new Error('Could not enable daily EPSS synchronization: scheduler startup marker missing');
+    src = src.replace('configureAutoRefresh();', scheduler + '\\nconfigureDailyEpssSync();\\nconfigureAutoRefresh();');
+    fs.writeFileSync(file, src);
+  }
+  const statusBefore = "if(req.method==='GET'&&u.pathname==='/api/epss/status'){if(!requireRole(a,res,['admin']))return;return send(res,200,{enabled:settings.sourceEnabled?.epss!==false,lastSync:settings.epssLastSync||null,scoreDate:settings.epssScoreDate||null,lastStatus:settings.epssLastStatus||'Not run',lastError:settings.epssLastError||'',scoresDownloaded:settings.epssScoresDownloaded||0,advisoriesUpdated:settings.epssAdvisoriesUpdated||0,resultsUpdated:settings.epssResultsUpdated||0})}";
+  const statusAfter = "if(req.method==='GET'&&u.pathname==='/api/epss/status'){if(!requireRole(a,res,['admin']))return;return send(res,200,{enabled:settings.sourceEnabled?.epss!==false,autoDaily:true,intervalHours:24,nextSync:settings.epssNextSync||null,lastSync:settings.epssLastSync||null,scoreDate:settings.epssScoreDate||null,lastStatus:settings.epssLastStatus||'Not run',lastError:settings.epssLastError||'',scoresDownloaded:settings.epssScoresDownloaded||0,advisoriesUpdated:settings.epssAdvisoriesUpdated||0,resultsUpdated:settings.epssResultsUpdated||0})}";
+  if (!src.includes("autoDaily:true")) {
+    if (!src.includes(statusBefore)) throw new Error('Could not expose daily EPSS schedule status');
+    src=src.replace(statusBefore,statusAfter);
+    fs.writeFileSync(file,src);
+  }
+}
