@@ -16,7 +16,7 @@ const insert=[
 "function smtpIsConfigured(){return !!(authValue('SMTP_HOST')&&authValue('SMTP_FROM'))}",
 "async function sendApplicationEmail(to,subject,text){if(!smtpIsConfigured())throw Error('SMTP host and sender email must be configured.');const nodemailer=require('nodemailer'),port=Number(authValue('SMTP_PORT'))||587,opts={host:authValue('SMTP_HOST'),port,secure:String(authValue('SMTP_SECURE')||'').toLowerCase()==='true'||port===465};if(authValue('SMTP_USER'))opts.auth={user:authValue('SMTP_USER'),pass:authValue('SMTP_PASS')||''};return nodemailer.createTransport(opts).sendMail({from:authValue('SMTP_FROM'),to,subject,text})}",
 "function allowedGoogleDomains(){return String(authValue('GOOGLE_ALLOWED_DOMAINS')||'').split(',').map(x=>x.trim().toLowerCase()).filter(Boolean)}",
-"function googleRedirectUri(){const base=String(process.env.PUBLIC_BASE_URL||'').replace(new RegExp('/+
+"function googleRedirectUri(){let base=String(process.env.PUBLIC_BASE_URL||'');while(base.endsWith('/'))base=base.slice(0,-1);return String(authValue('GOOGLE_REDIRECT_URI')||(base+'/auth/google/callback')).trim()}",
 "function googleSsoIsConfigured(){try{const u=new URL(googleRedirectUri()),local=u.protocol==='http:'&&['localhost','127.0.0.1'].includes(u.hostname),enabled=authValue('GOOGLE_SSO_ENABLED');return (enabled==='true'||(!enabled&&!!authValue('GOOGLE_CLIENT_ID')))&&!!(authValue('GOOGLE_CLIENT_ID')&&authValue('GOOGLE_CLIENT_SECRET')&&(u.protocol==='https:'||local)&&allowedGoogleDomains().length)}catch{return false}}"
 ].join('\n');
 patch("function smtpIsConfigured(){return !!(process.env.SMTP_HOST&&process.env.SMTP_FROM)}",insert,'SMTP configuration block');
