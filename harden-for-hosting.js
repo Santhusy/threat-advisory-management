@@ -90,7 +90,7 @@ if(!env.includes('INITIAL_ADMIN_SETUP_TOKEN=')) {
   const file = path.join(process.cwd(), 'public/index.html');
   let src = fs.readFileSync(file, 'utf8');
   if (!src.includes('hosted-modal-layer-fix')) {
-    const css = '<style id="hosted-modal-layer-fix">#modalHost{position:relative;z-index:10000}.modalback,.authback{z-index:10000!important}.modal{position:relative;z-index:10001}</style>';
+    const css = '<style id="hosted-modal-layer-fix">#modalHost{position:relative;z-index:10000}.modalback,.authback{z-index:10000!important}.modal{position:relative;z-index:10001}#authSub{display:none!important}</style>';
     if (!src.includes('</head>')) throw new Error('Could not apply modal layering fix: document head not found');
     src = src.replace('</head>', css + '</head>');
     fs.writeFileSync(file, src);
