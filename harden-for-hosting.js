@@ -301,10 +301,9 @@ patch(
  const file=path.join(process.cwd(),'public/index.html');
  let src=fs.readFileSync(file,'utf8');
  if(!src.includes('id="sidebarCollapse"')){
-  const before='<aside class="side"><div class="brand">Threat Advisory<br>Management<small>SECURITY OPERATIONS PLATFORM · V4.3</small></div><nav class="nav">';
-  const after='<aside class="side" id="appSidebar"><div class="sidehead"><div class="brand">Threat Advisory<br>Management<small>SECURITY OPERATIONS PLATFORM · V4.3</small></div><button type="button" class="side-toggle" id="sidebarCollapse" title="Hide sidebar" aria-label="Hide sidebar" aria-expanded="true">‹</button></div><nav class="nav">';
-  if(!src.includes(before))throw new Error('Could not locate the sidebar brand/header to place the collapse control');
-  src=src.replace(before,after);
+  const sidePattern=/<aside class="side"><div class="brand">([\\s\\S]*?)<\\/div><nav class="nav">/;
+  if(!sidePattern.test(src))throw new Error('Could not locate the sidebar brand/header after the branding step');
+  src=src.replace(sidePattern,(_,brand)=>'<aside class="side" id="appSidebar"><div class="sidehead"><div class="brand">'+brand+'</div><button type="button" class="side-toggle" id="sidebarCollapse" title="Hide sidebar" aria-label="Hide sidebar" aria-expanded="true">‹</button></div><nav class="nav">');
  }
  if(!src.includes('id="sidebarExpand"')){
   const closeApp='</main></div><div id="modalHost">';
@@ -325,7 +324,7 @@ patch(
  if(src.includes('id="sidebarToggle"'))throw new Error('Legacy top-bar sidebar toggle remains in the page');
  fs.writeFileSync(file,src);
  const packagePath=path.join(process.cwd(),'package.json');
- if(fs.existsSync(packagePath)){const pkg=JSON.parse(fs.readFileSync(packagePath,'utf8'));pkg.version='4.8.1';fs.writeFileSync(packagePath,JSON.stringify(pkg,null,2)+'\\n');}
+ if(fs.existsSync(packagePath)){const pkg=JSON.parse(fs.readFileSync(packagePath,'utf8'));pkg.version='4.8.1';fs.writeFileSync(packagePath,JSON.stringify(pkg,null,2)+'\n');}
  const readmePath=path.join(process.cwd(),'README.txt');
  if(fs.existsSync(readmePath)){let readme=fs.readFileSync(readmePath,'utf8');readme=readme.replace(/^Version 4\\.8\\.0/m,'Version 4.8.1');fs.writeFileSync(readmePath,readme);}
  console.log('Applied sidebar-only collapse and restore controls inside the navigation sidebar');
