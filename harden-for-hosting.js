@@ -157,3 +157,27 @@ function configureDailyEpssSync(){
     fs.writeFileSync(file,src);
   }
 }
+
+
+{
+  const file = path.join(process.cwd(), 'public/index.html');
+  let src = fs.readFileSync(file, 'utf8');
+  if (!src.includes('team-horizontal-chart-styles')) {
+    const css = '<style id="team-horizontal-chart-styles">.team-bar-chart{padding:8px 0 4px}.team-chart-summary{display:flex;align-items:baseline;gap:8px;margin:2px 0 18px}.team-chart-summary strong{font-size:27px;line-height:1.1;letter-spacing:-.7px;color:var(--ink)}.team-chart-summary span{font-size:12px;color:var(--muted)}.team-chart-list{display:grid;gap:15px}.team-chart-row{display:grid;grid-template-columns:minmax(110px,180px) minmax(80px,1fr) 66px;align-items:center;gap:13px}.team-chart-label{min-width:0;display:flex;align-items:center;gap:8px;font-size:12px;font-weight:650;color:#344054}.team-chart-label span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.team-chart-dot{width:9px;height:9px;border-radius:3px;flex:0 0 auto}.team-chart-track{height:13px;border-radius:999px;background:#edf1f7;overflow:hidden}.team-chart-fill{height:100%;border-radius:999px;min-width:3px;transition:width .25s ease}.team-chart-value{display:flex;align-items:flex-end;flex-direction:column;line-height:1.2}.team-chart-value b{font-size:14px;color:var(--ink)}.team-chart-value small{font-size:10px;color:var(--muted);margin-top:3px}@media(max-width:560px){.team-chart-row{grid-template-columns:minmax(82px,115px) minmax(45px,1fr) 48px;gap:8px}.team-chart-label{font-size:11px}.team-chart-track{height:11px}.team-chart-value b{font-size:13px}}</style>';
+    if (!src.includes('</head>')) throw new Error('Could not add horizontal team chart styles: document head not found');
+    src = src.replace('</head>', css + '</head>');
+  }
+  const oldMarkup = '<div class="panel"><h2>Impacts by team</h2><div class="chartwrap"><div id="teamPie" class="donut"><div class="donutcenter"><b id="teamPieTotal">0</b><small>Findings</small></div></div><div id="teamLegend" class="legend"></div></div></div>';
+  const newMarkup = '<div class="panel"><h2>Impacts by team</h2><div id="teamBarChart" class="team-bar-chart" role="region" aria-label="Flagged impact findings by team" aria-live="polite"></div></div>';
+  if (!src.includes('teamBarChart')) {
+    if (!src.includes(oldMarkup)) throw new Error('Could not find dashboard team pie chart markup');
+    src = src.replace(oldMarkup, newMarkup);
+  }
+  const oldRender = "const teamCounts=sums.filter(x=>x.n>0),teamTotal=teamCounts.reduce((a,x)=>a+x.n,0),palette=['#3b82f6','#14b8a6','#f59e0b','#8b5cf6','#ef4444','#06b6d4','#84cc16','#f97316'];let angle=0;const slices=teamCounts.map((x,i)=>{const span=teamTotal?x.n/teamTotal*360:0,part=`${palette[i%palette.length]} ${angle}deg ${angle+span}deg`;angle+=span;return part});document.getElementById('teamPie').style.background=teamTotal?`conic-gradient(${slices.join(',')})`:'conic-gradient(var(--line) 0deg 360deg)';document.getElementById('teamPieTotal').textContent=teamTotal;document.getElementById('teamLegend').innerHTML=teamCounts.map((x,i)=>`<div class=\"legendrow\"><i class=\"legenddot\" style=\"background:${palette[i%palette.length]}\"></i><span>${esc(x.t.name)}</span><b style=\"margin-left:auto\">${x.n}</b></div>`).join('')||'<span class=\"sub\">No assigned findings yet</span>'";
+  const newRender = "const teamCounts=sums.filter(x=>x.n>0).sort((a,b)=>b.n-a.n||a.t.name.localeCompare(b.t.name)),teamTotal=teamCounts.reduce((a,x)=>a+x.n,0),palette=['#3b82f6','#14b8a6','#f59e0b','#8b5cf6','#ef4444','#06b6d4','#84cc16','#f97316'],maxTeam=Math.max(1,...teamCounts.map(x=>x.n));const chart=document.getElementById('teamBarChart');if(chart){chart.innerHTML=teamCounts.length?'<div class=\"team-chart-summary\"><strong>'+teamTotal+'</strong><span>flagged findings across '+teamCounts.length+' '+(teamCounts.length===1?'team':'teams')+'</span></div><div class=\"team-chart-list\">'+teamCounts.map((x,i)=>{const pct=teamTotal?x.n/teamTotal*100:0,width=x.n/maxTeam*100,color=palette[i%palette.length];return '<div class=\"team-chart-row\"><div class=\"team-chart-label\" title=\"'+esc(x.t.name)+'\"><i class=\"team-chart-dot\" style=\"background:'+color+'\"></i><span>'+esc(x.t.name)+'</span></div><div class=\"team-chart-track\"><div class=\"team-chart-fill\" style=\"width:'+width.toFixed(1)+'%;background:'+color+'\"></div></div><div class=\"team-chart-value\"><b>'+x.n+'</b><small>'+pct.toFixed(1)+'%</small></div></div>'}).join('')+'</div>':'<div class=\"empty\">No flagged findings for the selected filters.</div>'}";
+  if (!src.includes('teamBarChart')) {
+    if (!src.includes(oldRender)) throw new Error('Could not find dashboard team pie chart rendering logic');
+    src = src.replace(oldRender, newRender);
+  }
+  fs.writeFileSync(file, src);
+}
