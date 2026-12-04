@@ -307,13 +307,13 @@ patch(
   src=src.replace(sideHeader,sideHeaderWithToggle);
  }
  if(!src.includes('id="sidebarExpand"')){
-  const closeApp='</main></div><div id="modalHost">';
+  const topbar='<header class="top">';
   const expand='<button type="button" id="sidebarExpand" class="sidebar-expand hidden" title="Show sidebar" aria-label="Show sidebar" aria-expanded="false">☰</button>';
-  if(!src.includes(closeApp))throw new Error('Could not locate the application shell to place the sidebar restore control');
-  src=src.replace(closeApp,'</main>'+expand+'</div><div id="modalHost">');
+  if(!src.includes(topbar))throw new Error('Could not locate the top navigation bar to place the sidebar restore control');
+  src=src.replace(topbar,topbar+expand);
  }
  if(!src.includes('id="sidebar-only-collapse-layout"')){
-  const css='<style id="sidebar-only-collapse-layout">.sidehead{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}.sidehead .brand{flex:1;min-width:0}.side-toggle{flex:0 0 30px;width:30px;height:30px;padding:0;border:1px solid #ffffff2b;border-radius:8px;background:#ffffff10;color:#fff;font-size:21px;line-height:1;cursor:pointer}.side-toggle:hover{background:#ffffff24}.sidebar-expand{position:fixed;top:16px;left:14px;z-index:45;width:38px;height:38px;border:1px solid #dce3ef;border-radius:10px;background:#fff;color:#24334d;box-shadow:0 5px 18px #1823381c;font-size:18px;cursor:pointer}.sidebar-expand:hover{background:#f3f6ff;border-color:#b8c8ff}#app.shell.sidebar-collapsed{grid-template-columns:minmax(0,1fr)!important}#app.shell.sidebar-collapsed>.side{display:none!important;width:0!important;min-width:0!important}#app.shell.sidebar-collapsed>.main{grid-column:1;min-width:0;width:100%}@media(max-width:950px){#app.shell{grid-template-columns:1fr}#app.shell.sidebar-collapsed{grid-template-columns:1fr!important}#app.shell.sidebar-collapsed>.side{display:none!important}}</style>';
+  const css='<style id="sidebar-only-collapse-layout">.sidehead{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}.sidehead .brand{flex:1;min-width:0}.side-toggle{flex:0 0 30px;width:30px;height:30px;padding:0;border:1px solid #ffffff2b;border-radius:8px;background:#ffffff10;color:#fff;font-size:21px;line-height:1;cursor:pointer}.side-toggle:hover{background:#ffffff24}.top{display:flex;align-items:center;min-width:0}#title{flex:1;min-width:0}.sidebar-expand{position:static;flex:0 0 38px;width:38px;height:38px;margin:0 12px 0 0;border:1px solid #dce3ef;border-radius:10px;background:#fff;color:#24334d;box-shadow:0 5px 18px #1823381c;font-size:18px;cursor:pointer}.sidebar-expand:hover{background:#f3f6ff;border-color:#b8c8ff}#app.shell.sidebar-collapsed{grid-template-columns:minmax(0,1fr)!important}#app.shell.sidebar-collapsed>.side{display:none!important;width:0!important;min-width:0!important}#app.shell.sidebar-collapsed>.main{grid-column:1;min-width:0;width:100%}@media(max-width:950px){#app.shell{grid-template-columns:1fr}#app.shell.sidebar-collapsed{grid-template-columns:1fr!important}#app.shell.sidebar-collapsed>.side{display:none!important}}</style>';
   if(!src.includes('</head>'))throw new Error('Could not add sidebar-only collapse styles: document head is missing');
   src=src.replace('</head>',css+'</head>');
  }
