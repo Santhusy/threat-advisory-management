@@ -26,6 +26,7 @@ node inventory-auto-update.js
 node remediation-workflow-fix.js
 node team-impact-comparison-chart.js
 node feed-refresh-and-page-live-update.js
+node set-feed-refresh-15m.js
 rm -f .patch-version-verification.js
 npm install --omit=dev
 node --check server.js
