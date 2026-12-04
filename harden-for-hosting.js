@@ -247,3 +247,12 @@ patch(
   "src.enabled?(src.id==='epss'?'Daily (independent)':'Every '+globalInterval+' min (global)'):'—'",
   'show FIRST EPSS as an independent daily source'
 );
+
+
+patch(
+  'public/index.html',
+  'General threat sources use the global interval',
+  'All enabled threat sources are checked together using this single global interval.',
+  'General threat sources use the global interval; FIRST EPSS runs independently every 24 hours.',
+  'clarify the independent EPSS cadence in the source panel'
+);
