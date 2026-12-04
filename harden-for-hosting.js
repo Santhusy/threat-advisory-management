@@ -115,7 +115,8 @@ function configureDailyEpssSync(){
  const runIfDue=async()=>{
   if(settings.sourceEnabled?.epss===false)return;
   const last=Date.parse(settings.epssLastSync||'');
-  if(last&&Date.now()-last<dayMs)return;
+  const next=Date.parse(settings.epssNextSync||'');
+  if((Number.isFinite(last)&&Date.now()-last<dayMs)||(Number.isFinite(next)&&Date.now()<next))return;
   if(feedRunBusy)return;
   feedRunBusy=true;
   settings.epssLastStatus='Running';
