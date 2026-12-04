@@ -295,3 +295,25 @@ patch(
  console.log('Applied professional responsive UI, theme toggle, accessibility, loading feedback and toast notifications');
  fs.writeFileSync(file,src);
 }
+
+
+{
+ const file=path.join(process.cwd(),'public/index.html');
+ let src=fs.readFileSync(file,'utf8');
+ if(!src.includes('id="sidebarToggle"')){
+  const anchor='<span class="userchip" id="who"></span>';
+  const control='<button class="btn sidebar-toggle" id="sidebarToggle" type="button" aria-controls="appSidebar" aria-expanded="true" aria-label="Hide navigation sidebar" title="Hide navigation sidebar">‹</button>';
+  if(!src.includes(anchor))throw new Error('Could not add the sidebar toggle to the application header');
+  src=src.replace(anchor,control+anchor);
+ }
+ src=src.replace('<aside class="side">','<aside class="side" id="appSidebar">');
+ if(!src.includes('collapsible-sidebar-layout')){
+  const css='<style id="collapsible-sidebar-layout">#app.shell{grid-template-columns:252px minmax(0,1fr);transition:grid-template-columns .22s ease}#app.shell>.side{width:252px;min-width:0}#app.shell.sidebar-collapsed{grid-template-columns:0 minmax(0,1fr)}#app.shell.sidebar-collapsed>.side{display:none}.main,.content,.page,.panel,.cards,.grid{min-width:0}.sidebar-toggle{min-width:36px;width:36px;height:36px;padding:0;display:inline-flex;align-items:center;justify-content:center;font-size:20px;line-height:1;border-radius:10px}.sidebar-toggle:hover{background:#edf2ff;color:#294fc7}#app .cards{grid-template-columns:repeat(5,minmax(0,1fr))}.page>.head{flex-wrap:wrap;min-width:0}.page>.head>div:first-child{min-width:0}.page>.head .actions{flex-shrink:0}@media(min-width:951px) and (max-width:1280px){#app .cards{grid-template-columns:repeat(3,minmax(0,1fr))}}@media(max-width:950px){#app.shell{grid-template-columns:1fr}#app.shell>.side{width:auto}#app.shell.sidebar-collapsed{grid-template-columns:1fr}#app.shell.sidebar-collapsed>.side{display:none}.sidebar-toggle{width:34px;min-width:34px;height:34px}.grid{grid-template-columns:1fr!important}}@media(max-width:560px){#app .cards{grid-template-columns:repeat(2,minmax(0,1fr))}.page>.head{display:block}.page>.head .actions{margin-top:10px}}@media(prefers-reduced-motion:reduce){#app.shell{transition:none}}</style>';
+  src=src.replace('</head>',css+'</head>');
+ }
+ if(!src.includes('id="sidebar-toggle-script"')){
+  const js="(function(){var app=document.getElementById('app'),btn=document.getElementById('sidebarToggle');if(!app||!btn)return;var collapsed=false;try{collapsed=localStorage.getItem('tas_sidebar_collapsed')==='1'}catch(e){}function update(value,persist){collapsed=!!value;app.classList.toggle('sidebar-collapsed',collapsed);btn.setAttribute('aria-expanded',String(!collapsed));btn.setAttribute('aria-label',collapsed?'Show navigation sidebar':'Hide navigation sidebar');btn.title=collapsed?'Show navigation sidebar':'Hide navigation sidebar';btn.textContent=collapsed?'☰':'‹';if(persist){try{localStorage.setItem('tas_sidebar_collapsed',collapsed?'1':'0')}catch(e){}}}btn.addEventListener('click',function(){update(!collapsed,true)});update(collapsed,false);})();";
+  src=src.replace('</body>','<script id="sidebar-toggle-script">'+js+'</script></body>');
+ }
+ fs.writeFileSync(file,src);
+}
