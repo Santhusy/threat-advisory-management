@@ -2,17 +2,15 @@ services:
   - type: web
     name: threat-advisory-management
     runtime: node
-    plan: starter
+    plan: free
     buildCommand: bash build.sh
     startCommand: npm start
     healthCheckPath: /
-    disk:
-      name: threat-advisory-data
-      mountPath: /var/data
-      sizeGB: 1
     envVars:
       - key: DATA_DIR
-        value: /var/data
+        value: ./data
+      - key: HOST
+        value: 0.0.0.0
       - key: NODE_ENV
         value: production
       - key: INITIAL_ADMIN_SETUP_TOKEN
