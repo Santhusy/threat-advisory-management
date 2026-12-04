@@ -313,6 +313,7 @@ patch(
  }
  if(!src.includes('id="sidebar-toggle-script"')){
   const js="(function(){var app=document.getElementById('app'),btn=document.getElementById('sidebarToggle');if(!app||!btn)return;var collapsed=false;try{collapsed=localStorage.getItem('tas_sidebar_collapsed')==='1'}catch(e){}function update(value,persist){collapsed=!!value;app.classList.toggle('sidebar-collapsed',collapsed);btn.setAttribute('aria-expanded',String(!collapsed));btn.setAttribute('aria-label',collapsed?'Show navigation sidebar':'Hide navigation sidebar');btn.title=collapsed?'Show navigation sidebar':'Hide navigation sidebar';btn.textContent=collapsed?'☰':'‹';if(persist){try{localStorage.setItem('tas_sidebar_collapsed',collapsed?'1':'0')}catch(e){}}}btn.addEventListener('click',function(){update(!collapsed,true)});update(collapsed,false);})();";
+  new (require('node:vm').Script)(js,{filename:'sidebar-toggle.js'});
   src=src.replace('</body>','<script id="sidebar-toggle-script">'+js+'</script></body>');
  }
  fs.writeFileSync(file,src);
