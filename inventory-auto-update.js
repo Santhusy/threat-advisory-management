@@ -102,7 +102,6 @@ function requireReplace(source, before, after, label) {
   let html = fs.readFileSync(file, 'utf8');
   const oldToast = "if(window.showToast)window.showToast('Remediation status and notes saved successfully. Inventory verification will confirm the patch.','success');";
   const newToast = "const inventoryNotice=response.result&&response.result.inventoryVersion?' Product Inventory updated to version '+response.result.inventoryVersion+'.':'';if(window.showToast)window.showToast('Remediation status and notes saved successfully.'+inventoryNotice,'success');";
-  const newToast = "const inventoryNotice=response.result&&response.result.inventoryVersion?' Product Inventory updated to version '+response.result.inventoryVersion+'.':'';if(window.showToast)window.showToast('Remediation status and notes saved successfully.'+inventoryNotice,'success');";
   if (html.includes(oldToast)) html = html.replace(oldToast, newToast);
   else if (!html.includes('Product Inventory updated to version')) throw new Error('Inventory auto-update patch failed: remediation success message not found');
   const scripts = html.split('<script').slice(1).map(part=>{const open=part.indexOf('>'),close=part.indexOf('</script>');return open>=0&&close>open?part.slice(open+1,close):''}).filter(x=>x.trim());
