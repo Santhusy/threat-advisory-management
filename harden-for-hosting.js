@@ -139,7 +139,8 @@ function configureDailyEpssSync(){
   }finally{feedRunBusy=false}
  };
  const last=Date.parse(settings.epssLastSync||'');
- settings.epssNextSync=last&&Date.now()-last<dayMs?new Date(last+dayMs).toISOString():new Date().toISOString();
+ const scheduled=Date.parse(settings.epssNextSync||'');
+ settings.epssNextSync=Number.isFinite(scheduled)&&scheduled>Date.now()?new Date(scheduled).toISOString():(last&&Date.now()-last<dayMs?new Date(last+dayMs).toISOString():new Date().toISOString());
  saveSettings();
  runIfDue().catch(e=>console.error('Initial daily EPSS check:',e.message));
  const timer=setInterval(()=>runIfDue().catch(e=>console.error('Daily EPSS check:',e.message)),60*1000);
@@ -182,3 +183,19 @@ function configureDailyEpssSync(){
   }
   fs.writeFileSync(file, src);
 }
+
+
+patch(
+  'server.js',
+  'AbortSignal.timeout(600000)',
+  "const response=await fetch(EPSS_CSV,{headers:{'user-agent':'ThreatAdvisoryManagement/4.7.6','accept':'application/gzip, application/octet-stream'}});",
+  "const response=await fetch(EPSS_CSV,{headers:{'user-agent':'ThreatAdvisoryManagement/4.7.6','accept':'application/gzip, application/octet-stream'},signal:AbortSignal.timeout(600000)});",
+  'add a ten-minute timeout to the FIRST EPSS dataset download'
+);
+patch(
+  'server.js',
+  'epssNextSyncOnSuccessfulDataset',
+  "settings.epssLastSync=new Date().toISOString();settings.epssScoreDate=scoreDate||new Date().toISOString().slice(0,10);",
+  "settings.epssLastSync=new Date().toISOString();settings.epssNextSync=new Date(Date.now()+24*60*60*1000).toISOString();settings.epssScoreDate=scoreDate||new Date().toISOString().slice(0,10);",
+  'set the next daily EPSS run after every successful dataset synchronization'
+);
