@@ -15,3 +15,5 @@ services:
         value: /var/data
       - key: NODE_ENV
         value: production
+      - key: INITIAL_ADMIN_SETUP_TOKEN
+        sync: false
