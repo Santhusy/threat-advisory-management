@@ -89,7 +89,6 @@ function requireReplace(source, before, after, label) {
       "assert.equal(inventoryAfterPatch.inventory.find(x=>x.id==='asset-a-stage').version,'3.0.1','same component in another environment must not be changed');",
       "assert.ok(inventoryAfterPatch.auditLog.some(x=>x.resultId===prodFinding.id&&x.event==='Product Inventory version updated'&&x.previousVersion==='3.0.1'&&x.newVersion==='3.0.3'));",
       oldVerified,
-      "const revertedInventory=cveInventory.map(x=>x.id==='asset-a-prod'?{...x,version:'3.0.1'}:x);"
     ].join('\n');
     tests = tests.slice(0, blockStart) + replacement + tests.slice(replaceEnd);
     fs.writeFileSync(file, tests);
@@ -101,7 +100,8 @@ function requireReplace(source, before, after, label) {
 {
   const file = path.join(root, 'public/index.html');
   let html = fs.readFileSync(file, 'utf8');
-  const oldToast = "window.showToast('Remediation status and notes saved successfully. Inventory verification will confirm the patch.','success');";
+  const oldToast = "if(window.showToast)window.showToast('Remediation status and notes saved successfully. Inventory verification will confirm the patch.','success');";
+  const newToast = "const inventoryNotice=response.result&&response.result.inventoryVersion?' Product Inventory updated to version '+response.result.inventoryVersion+'.':'';if(window.showToast)window.showToast('Remediation status and notes saved successfully.'+inventoryNotice,'success');";
   const newToast = "const inventoryNotice=response.result&&response.result.inventoryVersion?' Product Inventory updated to version '+response.result.inventoryVersion+'.':'';if(window.showToast)window.showToast('Remediation status and notes saved successfully.'+inventoryNotice,'success');";
   if (html.includes(oldToast)) html = html.replace(oldToast, newToast);
   else if (!html.includes('Product Inventory updated to version')) throw new Error('Inventory auto-update patch failed: remediation success message not found');
@@ -116,7 +116,7 @@ function requireReplace(source, before, after, label) {
   const file = path.join(root, 'package.json');
   if (fs.existsSync(file)) {
     const pkg = JSON.parse(fs.readFileSync(file, 'utf8'));
-    pkg.version = '4.8.4';
+    pkg.version = '4.8.5';
     fs.writeFileSync(file, JSON.stringify(pkg, null, 2) + '\n');
   }
 }
