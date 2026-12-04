@@ -1,0 +1,76 @@
+#!/usr/bin/env node
+'use strict';
+const fs = require('node:fs');
+const path = require('node:path');
+
+function patch(file, marker, before, after, label) {
+  const full = path.join(process.cwd(), file);
+  let src = fs.readFileSync(full, 'utf8');
+  if (src.includes(marker)) return;
+  if (!src.includes(before)) throw new Error('Could not apply hosting hardening patch: ' + label);
+  src = src.replace(before, after);
+  fs.writeFileSync(full, src);
+  console.log('Applied hosting hardening: ' + label);
+}
+
+// Protect first-admin creation with a one-time secret configured in the hosting dashboard.
+patch(
+  'server.js',
+  'HOSTING_BOOTSTRAP_TOKEN_REQUIRED',
+  "if(req.method==='GET'&&u.pathname==='/api/setup-status')return send(res,200,{needsSetup:users.length===0});",
+  "if(req.method==='GET'&&u.pathname==='/api/setup-status')return send(res,200,{needsSetup:users.length===0,setupTokenRequired:true});",
+  'setup status marker'
+);
+patch(
+  'server.js',
+  'function safeSecretEqual(a,b)',
+  "function verify(pass,u){try{return crypto.timingSafeEqual(Buffer.from(hash(pass,u.salt).hash,'hex'),Buffer.from(u.passwordHash,'hex'))}catch{return false}}",
+  "function verify(pass,u){try{return crypto.timingSafeEqual(Buffer.from(hash(pass,u.salt).hash,'hex'),Buffer.from(u.passwordHash,'hex'))}catch{return false}}\nfunction safeSecretEqual(a,b){const aa=Buffer.from(String(a||'')),bb=Buffer.from(String(b||''));return aa.length===bb.length&&aa.length>0&&crypto.timingSafeEqual(aa,bb)}",
+  'constant-time secret comparison'
+);
+patch(
+  'server.js',
+  'const loginAttempts=new Map();',
+  'const sessions=new Map();',
+  "const sessions=new Map();\nconst loginAttempts=new Map();\nfunction authAttempt(req){const ip=String(req.headers['x-forwarded-for']||req.socket.remoteAddress||'unknown').split(',')[0].trim();const now=Date.now();let state=loginAttempts.get(ip);if(!state||now-state.startedAt>15*60*1000)state={count:0,startedAt:now};if(state.count>=10)return {allowed:false,retryAfter:Math.max(1,Math.ceil((15*60*1000-(now-state.startedAt))/1000))};return {allowed:true,ip,state}}\nfunction authFailed(attempt){attempt.state.count++;loginAttempts.set(attempt.ip,attempt.state)}\nfunction authSucceeded(attempt){loginAttempts.delete(attempt.ip)}",
+  'authentication rate limiter'
+);
+patch(
+  'server.js',
+  'HOSTING_BOOTSTRAP_TOKEN_REQUIRED',
+  "if(req.method==='POST'&&u.pathname==='/api/setup'){if(users.length)return send(res,409,{error:'Initial admin already exists.'});const b=await body(req);if(!b.username||!b.password||String(b.password).length<10)return send(res,400,{error:'Enter a username and a password of at least 10 characters.'});",
+  "if(req.method==='POST'&&u.pathname==='/api/setup'){const attempt=authAttempt(req);if(!attempt.allowed)return send(res,429,{error:'Too many setup attempts. Try again later.'},{'retry-after':String(attempt.retryAfter)});const expected=String(process.env.INITIAL_ADMIN_SETUP_TOKEN||'');if(!expected)return send(res,503,{error:'Initial administrator setup is locked. Configure INITIAL_ADMIN_SETUP_TOKEN in the hosting environment first.'});const b=await body(req);if(!safeSecretEqual(b.setupToken,expected)){authFailed(attempt);return send(res,403,{error:'Invalid one-time setup token.'})}if(users.length)return send(res,409,{error:'Initial admin already exists.'});if(!b.username||!b.password||String(b.password).length<10)return send(res,400,{error:'Enter a username and a password of at least 10 characters.'});authSucceeded(attempt);",
+  'protect initial administrator creation'
+);
+patch(
+  'server.js',
+  'HOSTING_LOGIN_RATE_LIMIT',
+  "if(req.method==='POST'&&u.pathname==='/api/login'){const b=await body(req),user=users.find(x=>norm(x.username)===norm(b.username));if(!user||user.active===false||!verify(String(b.password||''),user))return send(res,401,{error:'Invalid username or password, or account disabled.'});const token=crypto.randomBytes(32).toString('hex');sessions.set(token,user.id);return send(res,200,{ok:true,user:cleanUser(user),token})}",
+  "if(req.method==='POST'&&u.pathname==='/api/login'){const attempt=authAttempt(req);if(!attempt.allowed)return send(res,429,{error:'Too many sign-in attempts. Try again later.'},{'retry-after':String(attempt.retryAfter)});const b=await body(req),user=users.find(x=>norm(x.username)===norm(b.username));if(!user||user.active===false||!verify(String(b.password||''),user)){authFailed(attempt);return send(res,401,{error:'Invalid username or password, or account disabled.'})}authSucceeded(attempt);const token=crypto.randomBytes(32).toString('hex');sessions.set(token,user.id);return send(res,200,{ok:true,user:cleanUser(user),token})}",
+  'limit repeated sign-in attempts'
+);
+
+// The first-admin page requests the secret only while first-time setup is required.
+patch(
+  'public/index.html',
+  'HOSTING_SETUP_TOKEN_FIELD',
+  "document.getElementById('authFields').innerHTML=field('Username','username')+field('Password','password','password');",
+  "document.getElementById('authFields').innerHTML=(setup?field('One-time administrator setup token','setupToken','password'):'')+field('Username','username')+field('Password','password','password');",
+  'add setup token input'
+);
+
+// Keep the shipped smoke test aligned with the protected first-admin setup flow.
+patch(
+  'tests/smoke-test.js',
+  'HOSTING_TEST_SETUP_TOKEN',
+  "env:{...process.env,PORT:String(port),DATA_DIR:dataDir}",
+  "env:{...process.env,PORT:String(port),DATA_DIR:dataDir,INITIAL_ADMIN_SETUP_TOKEN:'smoke-test-setup-token'}",
+  'provide bootstrap token to smoke test process'
+);
+patch(
+  'tests/smoke-test.js',
+  'setupToken',
+  "post('/api/setup',{username:'admin',password:'StrongTestPassword123!',displayName:'Admin'})",
+  "post('/api/setup',{username:'admin',password:'StrongTestPassword123!',displayName:'Admin',setupToken:'smoke-test-setup-token'})",
+  'provide bootstrap token in smoke test request'
+);
