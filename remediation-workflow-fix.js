@@ -43,7 +43,7 @@ function mustReplace(source, before, after, label) {
     const decision = [
       "   let status=oldStatus==='Patched'?'Patch Applied':(oldStatus||(actionable?'Open':'N/A')),autoReason='';",
       "   if(v.verdict==='IMPACTED'||v.verdict==='LIKELY IMPACTED'){",
-      "    if(patchStatuses.includes(oldStatus)){status='Open';autoReason='The latest inventory version is still within the affected range. The reported patch has not resolved this CVE.';}",
+      "    if(patchStatuses.includes(oldStatus)){status='Open';autoReason=oldStatus==='Verified Patched'?'The CVE is affected again based on the latest inventory version; the previously verified finding has been reopened for remediation.':'The latest inventory version is still within the affected range. The reported patch has not resolved this CVE.';}",
       "    else if(!status||status==='N/A')status='Open';",
       "   }else if(v.verdict==='VERIFY MATCH'){",
       "    if(patchStatuses.includes(oldStatus)){status='Validation Pending';autoReason='The latest advisory does not contain enough affected-version information to confirm whether this reported version is safe.';}",
