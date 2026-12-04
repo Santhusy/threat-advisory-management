@@ -45,7 +45,6 @@ s=s.replace(end,end+'\n'+route);
 s+="\n/* auth-settings-console-backend-v1 */\n";
 fs.writeFileSync(file,s);
 console.log('Patched auth configuration API and encrypted SMTP/OIDC storage.');
-"function googleSsoIsConfigured(){try{const u=new URL(googleRedirectUri()),local=u.protocol==='http:'&&['localhost','127.0.0.1'].includes(u.hostname),enabled=authValue('GOOGLE_SSO_ENABLED');return (enabled==='true'||(!enabled&&!!authValue('GOOGLE_CLIENT_ID')))&&!!(authValue('GOOGLE_CLIENT_ID')&&authValue('GOOGLE_CLIENT_SECRET')&&(u.protocol==='https:'||local)&&allowedGoogleDomains().length)}catch{return false}}"
 ].join('\n');
 patch("function smtpIsConfigured(){return !!(process.env.SMTP_HOST&&process.env.SMTP_FROM)}",insert,'SMTP configuration block');
 s=s.replaceAll('process.env.GOOGLE_CLIENT_ID',"authValue('GOOGLE_CLIENT_ID')").replaceAll('process.env.GOOGLE_CLIENT_SECRET',"authValue('GOOGLE_CLIENT_SECRET')");
