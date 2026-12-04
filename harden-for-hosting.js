@@ -146,7 +146,7 @@ function configureDailyEpssSync(){
 }
 `;
     if (!src.includes('configureAutoRefresh();')) throw new Error('Could not enable daily EPSS synchronization: scheduler startup marker missing');
-    src = src.replace('configureAutoRefresh();', scheduler + '\\nconfigureDailyEpssSync();\\nconfigureAutoRefresh();');
+    src = src.replace('configureAutoRefresh();', scheduler + '\nconfigureDailyEpssSync();\nconfigureAutoRefresh();');
     fs.writeFileSync(file, src);
   }
   const statusBefore = "if(req.method==='GET'&&u.pathname==='/api/epss/status'){if(!requireRole(a,res,['admin']))return;return send(res,200,{enabled:settings.sourceEnabled?.epss!==false,lastSync:settings.epssLastSync||null,scoreDate:settings.epssScoreDate||null,lastStatus:settings.epssLastStatus||'Not run',lastError:settings.epssLastError||'',scoresDownloaded:settings.epssScoresDownloaded||0,advisoriesUpdated:settings.epssAdvisoriesUpdated||0,resultsUpdated:settings.epssResultsUpdated||0})}";
