@@ -286,5 +286,12 @@ patch(
  if(!src.includes('id="theme-preload"')){
   src=src.replace('</head>','<script id="theme-preload">'+"(function(){try{var saved=localStorage.getItem('tas_theme');var theme=saved==='dark'||saved==='light'?saved:(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');document.documentElement.setAttribute('data-theme',theme);}catch(e){document.documentElement.setAttribute('data-theme','light');}})();"+'</script></head>');
  }
+ const required=['id="professional-ui-design-system"','id="themeToggle"','class="skip-link"','id="toastHost"','id="apiProgress"','id="theme-preload"'];
+ const missing=required.filter(value=>!src.includes(value));
+ if(missing.length)throw new Error('Professional UI enhancements missing: '+missing.join(', '));
+ const toastPos=src.indexOf('id="toastHost"'),scriptStart=src.indexOf('<script>',toastPos),scriptEnd=src.indexOf('</script>',scriptStart);
+ if(toastPos<0||scriptStart<0||scriptEnd<0)throw new Error('Could not validate UI interaction script');
+ new (require('node:vm').Script)(src.slice(scriptStart+8,scriptEnd),{filename:'professional-ui-interactions.js'});
+ console.log('Applied professional responsive UI, theme toggle, accessibility, loading feedback and toast notifications');
  fs.writeFileSync(file,src);
 }
