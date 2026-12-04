@@ -17,4 +17,5 @@ if [[ ! -f .app-unpack/work479/server.js || ! -f .app-unpack/work479/public/inde
 fi
 cp -a .app-unpack/work479/. .
 rm -rf .app-unpack
+node harden-for-hosting.js
 npm install --omit=dev
