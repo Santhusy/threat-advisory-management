@@ -1,6 +1,6 @@
 {
   "name": "threat-advisory-management-platform",
-  "version": "4.8.0",
+  "version": "4.8.1",
   "private": true,
   "scripts": {
     "start": "node server.js",

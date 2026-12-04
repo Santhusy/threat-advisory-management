@@ -300,24 +300,33 @@ patch(
 {
  const file=path.join(process.cwd(),'public/index.html');
  let src=fs.readFileSync(file,'utf8');
- if(!src.includes('id="sidebarToggle"')){
-  const anchor='<span class="userchip" id="who"></span>';
-  const control='<button class="btn sidebar-toggle" id="sidebarToggle" type="button" aria-controls="appSidebar" aria-expanded="true" aria-label="Hide navigation sidebar" title="Hide navigation sidebar">‹</button>';
-  if(!src.includes(anchor))throw new Error('Could not add the sidebar toggle to the application header');
-  src=src.replace(anchor,control+anchor);
+ if(!src.includes('id="sidebarCollapse"')){
+  const before='<aside class="side"><div class="brand">Threat Advisory<br>Management<small>SECURITY OPERATIONS PLATFORM · V4.3</small></div><nav class="nav">';
+  const after='<aside class="side" id="appSidebar"><div class="sidehead"><div class="brand">Threat Advisory<br>Management<small>SECURITY OPERATIONS PLATFORM · V4.3</small></div><button type="button" class="side-toggle" id="sidebarCollapse" title="Hide sidebar" aria-label="Hide sidebar" aria-expanded="true">‹</button></div><nav class="nav">';
+  if(!src.includes(before))throw new Error('Could not locate the sidebar brand/header to place the collapse control');
+  src=src.replace(before,after);
  }
- src=src.replace('<aside class="side">','<aside class="side" id="appSidebar">');
- if(!src.includes('collapsible-sidebar-layout')){
-  const css='<style id="collapsible-sidebar-layout">#app.shell{grid-template-columns:252px minmax(0,1fr);transition:grid-template-columns .22s ease}#app.shell>.side{width:252px;min-width:0}#app.shell.sidebar-collapsed{grid-template-columns:minmax(0,1fr)}#app.shell.sidebar-collapsed>.side{display:none}#app.shell.sidebar-collapsed>.main{grid-column:1;min-width:0;width:100%}.main,.content,.page,.panel,.cards,.grid{min-width:0}.sidebar-toggle{min-width:36px;width:36px;height:36px;padding:0;display:inline-flex;align-items:center;justify-content:center;font-size:20px;line-height:1;border-radius:10px}.sidebar-toggle:hover{background:#edf2ff;color:#294fc7}#app .cards{grid-template-columns:repeat(5,minmax(0,1fr))}.page>.head{flex-wrap:wrap;min-width:0}.page>.head>div:first-child{min-width:0}.page>.head .actions{flex-shrink:0}@media(min-width:951px) and (max-width:1280px){#app .cards{grid-template-columns:repeat(3,minmax(0,1fr))}}@media(max-width:950px){#app.shell{grid-template-columns:1fr}#app.shell>.side{width:auto}#app.shell.sidebar-collapsed{grid-template-columns:1fr}#app.shell.sidebar-collapsed>.side{display:none}.sidebar-toggle{width:34px;min-width:34px;height:34px}.grid{grid-template-columns:1fr!important}}@media(max-width:560px){#app .cards{grid-template-columns:repeat(2,minmax(0,1fr))}.page>.head{display:block}.page>.head .actions{margin-top:10px}}@media(prefers-reduced-motion:reduce){#app.shell{transition:none}}</style>';
+ if(!src.includes('id="sidebarExpand"')){
+  const closeApp='</main></div><div id="modalHost">';
+  const expand='<button type="button" id="sidebarExpand" class="sidebar-expand hidden" title="Show sidebar" aria-label="Show sidebar" aria-expanded="false">☰</button>';
+  if(!src.includes(closeApp))throw new Error('Could not locate the application shell to place the sidebar restore control');
+  src=src.replace(closeApp,'</main>'+expand+'</div><div id="modalHost">');
+ }
+ if(!src.includes('id="sidebar-only-collapse-layout"')){
+  const css='<style id="sidebar-only-collapse-layout">.sidehead{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}.sidehead .brand{flex:1;min-width:0}.side-toggle{flex:0 0 30px;width:30px;height:30px;padding:0;border:1px solid #ffffff2b;border-radius:8px;background:#ffffff10;color:#fff;font-size:21px;line-height:1;cursor:pointer}.side-toggle:hover{background:#ffffff24}.sidebar-expand{position:fixed;top:16px;left:14px;z-index:45;width:38px;height:38px;border:1px solid #dce3ef;border-radius:10px;background:#fff;color:#24334d;box-shadow:0 5px 18px #1823381c;font-size:18px;cursor:pointer}.sidebar-expand:hover{background:#f3f6ff;border-color:#b8c8ff}#app.shell.sidebar-collapsed{grid-template-columns:minmax(0,1fr)!important}#app.shell.sidebar-collapsed>.side{display:none!important;width:0!important;min-width:0!important}#app.shell.sidebar-collapsed>.main{grid-column:1;min-width:0;width:100%}@media(max-width:950px){#app.shell{grid-template-columns:1fr}#app.shell.sidebar-collapsed{grid-template-columns:1fr!important}#app.shell.sidebar-collapsed>.side{display:none!important}}</style>';
+  if(!src.includes('</head>'))throw new Error('Could not add sidebar-only collapse styles: document head is missing');
   src=src.replace('</head>',css+'</head>');
  }
- if(!src.includes('id="sidebar-toggle-script"')){
-  const js="(function(){var app=document.getElementById('app'),btn=document.getElementById('sidebarToggle');if(!app||!btn)return;var collapsed=false;try{collapsed=localStorage.getItem('tas_sidebar_collapsed')==='1'}catch(e){}function update(value,persist){collapsed=!!value;app.classList.toggle('sidebar-collapsed',collapsed);btn.setAttribute('aria-expanded',String(!collapsed));btn.setAttribute('aria-label',collapsed?'Show navigation sidebar':'Hide navigation sidebar');btn.title=collapsed?'Show navigation sidebar':'Hide navigation sidebar';btn.textContent=collapsed?'☰':'‹';if(persist){try{localStorage.setItem('tas_sidebar_collapsed',collapsed?'1':'0')}catch(e){}}}btn.addEventListener('click',function(){update(!collapsed,true)});update(collapsed,false);})();";
-  new (require('node:vm').Script)(js,{filename:'sidebar-toggle.js'});
-  src=src.replace('</body>','<script id="sidebar-toggle-script">'+js+'</script></body>');
+ if(!src.includes('id="sidebar-only-collapse-script"')){
+  const js="(function(){var app=document.getElementById('app'),collapse=document.getElementById('sidebarCollapse'),expand=document.getElementById('sidebarExpand');if(!app||!collapse||!expand)return;function setCollapsed(value,persist){var hidden=!!value;app.classList.toggle('sidebar-collapsed',hidden);expand.classList.toggle('hidden',!hidden);collapse.setAttribute('aria-expanded',String(!hidden));expand.setAttribute('aria-expanded',String(hidden));collapse.setAttribute('aria-label',hidden?'Sidebar hidden':'Hide sidebar');collapse.title=hidden?'Sidebar hidden':'Hide sidebar';if(persist){try{localStorage.setItem('tas_sidebar_collapsed',hidden?'1':'0')}catch(e){}}}collapse.addEventListener('click',function(){setCollapsed(true,true)});expand.addEventListener('click',function(){setCollapsed(false,true)});var saved=false;try{saved=localStorage.getItem('tas_sidebar_collapsed')==='1'}catch(e){}setCollapsed(saved,false);})();";
+  new (require('node:vm').Script)(js,{filename:'sidebar-only-collapse.js'});
+  src=src.replace('</body>','<script id="sidebar-only-collapse-script">'+js+'</script></body>');
  }
+ if(src.includes('id="sidebarToggle"'))throw new Error('Legacy top-bar sidebar toggle remains in the page');
  fs.writeFileSync(file,src);
+ console.log('Applied sidebar-only collapse and restore controls inside the navigation sidebar');
 }
+
 
 
 {
