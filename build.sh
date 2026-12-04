@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+set -euo pipefail
+ARCHIVE="application-source.zip"
+if [[ ! -f "$ARCHIVE" ]]; then
+  echo "Missing $ARCHIVE. Upload the v4.8.0 source ZIP to the repository root."
+  exit 1
+fi
+rm -rf .app-unpack
+mkdir .app-unpack
+unzip -q "$ARCHIVE" -d .app-unpack
+if [[ ! -f .app-unpack/work479/server.js || ! -f .app-unpack/work479/public/index.html ]]; then
+  echo "The source ZIP does not contain the expected work479 application files."
+  exit 1
+fi
+cp -a .app-unpack/work479/. .
+rm -rf .app-unpack
+npm install --omit=dev
