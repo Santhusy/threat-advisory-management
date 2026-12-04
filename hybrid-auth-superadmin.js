@@ -97,6 +97,16 @@ fs.writeFileSync(serverFile,src);
  " const r=await fetch('/api/password/reset',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({email:email.trim(),otp:otp.trim(),newPassword})}),x=await r.json();if(!r.ok)throw Error(x.error||'Password reset failed.');alert(x.message||'Password reset successfully. Please sign in.');",
  " }catch(e){alert(e.message||'Password recovery failed.')}}"
  ].join('\n');html=html.replace(anchor,"\n"+forgot+anchor);
+ const userSection='<section class="page adminOnly" id="users">';
+ const authPanel='<div class="panel" id="authEmailPanel"><h2>Authentication & Email</h2><div class="sub">Google Workspace SSO and password-recovery email are configured using secure server environment variables. Secrets are not stored in this application screen.</div><div id="authConfigStatus" class="notice">Loading authentication configuration...</div><div class="actions"><button class="btn" onclick="loadAuthConfiguration()">Refresh status</button><button class="btn primary" onclick="sendAuthTestEmail()">Send test email</button></div></div>';
+ if(!html.includes('id="authEmailPanel"')){if(!html.includes(userSection))throw Error('Could not find User Management page for authentication status panel');html=html.replace(userSection,userSection+authPanel);}
+ const authFunctions=[
+ "async function loadAuthConfiguration(){const el=document.getElementById('authConfigStatus');if(!el)return;try{const c=await api('/api/admin/auth-config');el.textContent='Google Workspace SSO: '+(c.googleSsoEnabled?'Configured':'Not configured')+' | Allowed domains: '+((c.allowedGoogleDomains||[]).join(', ')||'Not set')+' | SMTP email: '+(c.smtpConfigured?'Configured':'Not configured')+' | Sender: '+(c.smtpFrom||'Not set')+' | Session lifetime: '+c.sessionTtlDays+' days'}catch(e){el.textContent='Could not load authentication settings: '+e.message}}",
+ "async function sendAuthTestEmail(){const to=prompt('Enter the recipient address for the test email:');if(!to)return;try{const r=await api('/api/admin/email-test',{to:to.trim()});alert(r.message||'Test email sent.')}catch(e){alert(e.message||'Test email failed.')}}"
+ ].join('\n');
+ if(!html.includes('async function loadAuthConfiguration()')){const at=html.indexOf("\nfunction field(label,k,type='text',value=''){");if(at<0)throw Error('Could not locate frontend insertion point for authentication status functions');html=html.slice(0,at)+'\n'+authFunctions+html.slice(at);}
+ html=html.replace("const jobs=[loadAdmin,loadFeedConfig,loadSources,loadPriority,loadQueue,loadThreatSourceStatus];","const jobs=[loadAdmin,loadFeedConfig,loadSources,loadPriority,loadQueue,loadThreatSourceStatus,loadAuthConfiguration];");
+ if(!html.includes('loadAuthConfiguration'))throw Error('Could not register auth configuration initialization');
  const blocks=html.split('<script').slice(1).map(p=>{const x=p.indexOf('>'),y=p.indexOf('</script>');return x>=0&&y>x?p.slice(x+1,y):''}).filter(x=>x.trim());
  blocks.forEach((code,i)=>new vm.Script(code,{filename:'hybrid-auth-ui-'+i+'.js'}));fs.writeFileSync(file,html);
 }
@@ -163,6 +173,14 @@ const docs=[
 "Use HTTPS, persistent DATA_DIR storage and regular backups. Configure the Google callback URL identically in Google Console and GOOGLE_REDIRECT_URI."
 ];
 fs.writeFileSync(path.join(root,'AUTHENTICATION_SETUP.md'),docs.join('\n')+'\n');
+
+const envFile=path.join(root,'.env.example');
+let envText=fs.existsSync(envFile)?fs.readFileSync(envFile,'utf8'):'';
+if(!envText.includes('GOOGLE_CLIENT_ID=')){
+ envText+='\n# Optional Google Workspace OpenID Connect SSO\nGOOGLE_CLIENT_ID=\nGOOGLE_CLIENT_SECRET=\nGOOGLE_REDIRECT_URI=https://YOUR_HOST/auth/google/callback\nGOOGLE_ALLOWED_DOMAINS=example.com\nPUBLIC_BASE_URL=https://YOUR_HOST\n\n# SMTP relay for password-reset OTP and test email\nSMTP_HOST=\nSMTP_PORT=587\nSMTP_SECURE=false\nSMTP_USER=\nSMTP_PASS=\nSMTP_FROM=\n\n# Persistent login session lifetime (days; default 14)\nSESSION_TTL_DAYS=14\n';
+ fs.writeFileSync(envFile,envText);
+}
+
 src=src.replace("if(req.method==='GET'&&u.pathname==='/api/setup-status')return send(res,200,{needsSetup:users.length===0,setupTokenRequired:true});","if(req.method==='GET'&&u.pathname==='/api/setup-status')return send(res,200,{needsSetup:users.length===0,setupTokenRequired:true});");
 // Keep the legacy smoke test aligned with the expanded Admin/Super Admin role hierarchy.
 {
