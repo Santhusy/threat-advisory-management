@@ -1,0 +1,13 @@
+{
+  "name": "threat-advisory-management-platform",
+  "version": "4.8.0",
+  "private": true,
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test tests/*.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "description": "Threat advisory management platform"
+}
