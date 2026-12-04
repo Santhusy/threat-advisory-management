@@ -25,6 +25,7 @@ node team-remediation-ownership.js
 node inventory-auto-update.js
 node remediation-workflow-fix.js
 node team-impact-comparison-chart.js
+node feed-refresh-and-page-live-update.js
 rm -f .patch-version-verification.js
 npm install --omit=dev
 node --check server.js
