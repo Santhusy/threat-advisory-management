@@ -22,6 +22,7 @@ gzip -dc patch-version-verification.js.gz > .patch-version-verification.js
 node .patch-version-verification.js
 node team-remediation-ownership.js
 node inventory-auto-update.js
+node remediation-workflow-fix.js
 rm -f .patch-version-verification.js
 npm install --omit=dev
 node --check server.js
