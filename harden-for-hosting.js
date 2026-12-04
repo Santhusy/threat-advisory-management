@@ -238,3 +238,12 @@ patch(
   if(src.includes("async function refreshEpss(){const el=document.getElementById('epssSyncStatus');if(el)el.textContent='Downloading and validating the latest FIRST EPSS dataset. Please keep this page open…';")) src=src.replace("async function refreshEpss(){const el=document.getElementById('epssSyncStatus');if(el)el.textContent='Downloading and validating the latest FIRST EPSS dataset. Please keep this page open…';","async function refreshEpss(){const el=document.getElementById('epssSyncStatus');if(el)el.textContent='The server is downloading and validating the latest FIRST EPSS dataset…';");
   fs.writeFileSync(file,src);
 }
+
+
+patch(
+  'public/index.html',
+  'Daily (independent)',
+  "src.enabled?'Every '+globalInterval+' min (global)':'—'",
+  "src.enabled?(src.id==='epss'?'Daily (independent)':'Every '+globalInterval+' min (global)'):'—'",
+  'show FIRST EPSS as an independent daily source'
+);
