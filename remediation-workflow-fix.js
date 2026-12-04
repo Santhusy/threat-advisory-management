@@ -51,7 +51,7 @@ function mustReplace(source, before, after, label) {
       "   }else if(v.verdict==='NOT AFFECTED'){",
       "    if(oldStatus==='Verified Patched')status='Verified Patched';",
       "    else if(reportedPatchConfirmed&&(wasActionable||patchStatuses.includes(oldStatus)))status='Verified Patched';",
-      "    else if(inventoryFixedConfirmed&&(wasActionable||patchStatuses.includes(oldStatus)))status='Verified Patched';",
+      "    else if(inventoryFixedConfirmed&&!reportedPatchedVersion&&(wasActionable||patchStatuses.includes(oldStatus)))status='Verified Patched';",
       "    else if(patchStatuses.includes(oldStatus)){status='Validation Pending';autoReason='The inventory is outside the affected range, but the reported version has not been matched to sufficient verification evidence.';}",
       "    else if(wasActionable){status='Not Affected';autoReason='The latest inventory version is outside the affected version range.';}",
       "    else if(!old)status='N/A';",
