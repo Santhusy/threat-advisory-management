@@ -20,6 +20,7 @@ rm -rf .app-unpack
 node harden-for-hosting.js
 gzip -dc patch-version-verification.js.gz > .patch-version-verification.js
 node .patch-version-verification.js
+node team-remediation-ownership.js
 rm -f .patch-version-verification.js
 npm install --omit=dev
 node --check server.js
