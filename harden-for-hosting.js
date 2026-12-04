@@ -15,6 +15,13 @@ function patch(file, marker, before, after, label) {
 
 patch(
   'server.js',
+  "HOST=process.env.HOST||'127.0.0.1'",
+  "const PORT=Number(process.env.PORT||3000),HOST='127.0.0.1',ROOT=__dirname,PUBLIC=path.join(ROOT,'public'),DATA=process.env.DATA_DIR||path.join(ROOT,'data');",
+  "const PORT=Number(process.env.PORT||3000),HOST=process.env.HOST||'127.0.0.1',ROOT=__dirname,PUBLIC=path.join(ROOT,'public'),DATA=process.env.DATA_DIR||path.join(ROOT,'data');",
+  'bind to hosting interface'
+);
+patch(
+  'server.js',
   'setupTokenRequired:true',
   "if(req.method==='GET'&&u.pathname==='/api/setup-status')return send(res,200,{needsSetup:users.length===0});",
   "if(req.method==='GET'&&u.pathname==='/api/setup-status')return send(res,200,{needsSetup:users.length===0,setupTokenRequired:true});",
