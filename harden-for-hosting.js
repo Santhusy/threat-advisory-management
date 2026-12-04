@@ -514,7 +514,7 @@ patch(
  if(!pagination.includes('const wrap=el.querySelector')) {
   const close=pagination.lastIndexOf('}');
   if(close<0)throw new Error('Could not locate the pagination function end');
-  const updated=pagination.slice(0,close)+"const wrap=el.querySelector('.tablewrap');if(wrap){wrap.scrollLeft=0;wrap.scrollTop=0;}"+pagination.slice(close);
+  const updated=pagination.slice(0,close)+";const wrap=el.querySelector('.tablewrap');if(wrap){wrap.scrollLeft=0;wrap.scrollTop=0;}"+pagination.slice(close);
   src=src.slice(0,paginationStart)+updated+src.slice(paginationEnd);
  }
 
