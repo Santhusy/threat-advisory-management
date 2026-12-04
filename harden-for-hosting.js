@@ -466,3 +466,105 @@ patch(
  new (require('node:vm').Script)(html.slice(html.indexOf('>',liveStart)+1,liveEnd),{filename:'dashboard-live-refresh-validation.js'});
  console.log('Validated dashboard live refresh script');
 }
+
+{
+ const file=path.join(process.cwd(),'server.js');
+ let src=fs.readFileSync(file,'utf8');
+ const reopenBefore="if(patchStatuses.includes(oldStatus)){status='Open';autoReason='The latest inventory version is still within the affected range; the finding has been reopened for remediation.';}";
+ const reopenAfter="if(oldStatus==='Verified Patched'){status='Open';autoReason='The latest inventory version is still within the affected range; the previously verified finding has been reopened for remediation.';}";
+ if(src.includes(reopenBefore))src=src.replace(reopenBefore,reopenAfter);
+ else if(!src.includes(reopenAfter))throw new Error('Could not update remediation status preservation in the scheduled impact scan');
+
+ const routeStart=src.indexOf("if(req.method==='POST'&&u.pathname==='/api/result'){");
+ const routeEnd=src.indexOf('\n',routeStart);
+ if(routeStart<0||routeEnd<0)throw new Error('Could not locate the remediation result update route');
+ let route=src.slice(routeStart,routeEnd);
+ const saveBefore="saveDb();return send(res,200,{ok:true,updatedAt:db.updatedAt})}";
+ const saveAfter="saveDb();const persisted=read(DB,null);if(!persisted||!Array.isArray(persisted.results)||!persisted.results.some(x=>x.id===r.id&&x.status===r.status&&x.notes===r.notes))return send(res,500,{error:'Remediation update could not be confirmed on disk. Please retry.'});return send(res,200,{ok:true,updatedAt:db.updatedAt,result:{...r}})}";
+ if(!route.includes(saveBefore))throw new Error('Could not locate the result save confirmation in the remediation route');
+ route=route.replace(saveBefore,saveAfter);
+ src=src.slice(0,routeStart)+route+src.slice(routeEnd);
+
+ const notificationsBefore="return visibleResults(user).filter(r=>r.assignedTo===user.id&&['IMPACTED','LIKELY IMPACTED','VERIFY MATCH'].includes(r.verdict)).map";
+ const notificationsAfter="return visibleResults(user).filter(r=>r.assignedTo===user.id&&['IMPACTED','LIKELY IMPACTED','VERIFY MATCH'].includes(r.verdict)&&!['Verified Patched','Not Affected','False positive','Accepted risk'].includes(r.status)).map";
+ if(src.includes(notificationsBefore))src=src.replace(notificationsBefore,notificationsAfter);
+ else if(!src.includes(notificationsAfter))throw new Error('Could not update the active assigned-notification filter');
+ fs.writeFileSync(file,src);
+ console.log('Preserved saved remediation status until verification; confirmed persisted writes; filtered resolved notifications');
+}
+
+{
+ const file=path.join(process.cwd(),'public/index.html');
+ let src=fs.readFileSync(file,'utf8');
+ const notificationStart=src.indexOf('function showNotifications(){');
+ const notificationEnd=src.indexOf('\n\nasync function loadSources',notificationStart);
+ if(notificationStart<0||notificationEnd<0)throw new Error('Could not locate the assigned advisory notification modal');
+ const notificationFunction=[
+  "function showNotifications(){",
+  " const content=notifications.length?'<div class=\"notification-list\">'+notifications.map(n=>'<article class=\"notification-card\"><div class=\"notification-card-head\"><strong>'+esc(n.cve||'—')+'</strong>'+pill(n.verdict)+'</div><div class=\"notification-card-grid\"><div><span>Component</span><b>'+esc(n.component||'—')+'</b></div><div><span>Product</span><b>'+esc(n.product||'—')+'</b></div><div><span>Action status</span><b>'+esc(n.status||'Open')+'</b></div><div><span>Severity</span><b>'+esc(n.severity||'—')+'</b></div></div></article>').join('')+'</div>':'<div class=\"empty\">No active advisories are currently assigned to you.</div>';",
+  " modal('Assigned advisory notifications',content,()=>closeModal());",
+  "}"
+ ].join('\n');
+ src=src.slice(0,notificationStart)+notificationFunction+src.slice(notificationEnd);
+
+ const paginationStart=src.indexOf('function paginatedTable(');
+ const paginationEnd=src.indexOf('\nasync function loadCertInLatest',paginationStart);
+ if(paginationStart<0||paginationEnd<0)throw new Error('Could not locate the shared table pagination renderer');
+ const pagination=src.slice(paginationStart,paginationEnd);
+ if(!pagination.includes('const wrap=el.querySelector')) {
+  const close=pagination.lastIndexOf('}');
+  if(close<0)throw new Error('Could not locate the pagination function end');
+  const updated=pagination.slice(0,close)+"const wrap=el.querySelector('.tablewrap');if(wrap){wrap.scrollLeft=0;wrap.scrollTop=0;}"+pagination.slice(close);
+  src=src.slice(0,paginationStart)+updated+src.slice(paginationEnd);
+ }
+
+ const saveStart=src.indexOf('async function saveResult(id,b){');
+ const saveEnd=src.indexOf('\nasync function scan()',saveStart);
+ if(saveStart<0||saveEnd<0)throw new Error('Could not locate the Impact Results save handler');
+ const saveFunction=[
+  "async function saveResult(id,b){",
+  " const statusControl=document.getElementById('status-'+id),notesControl=document.getElementById('notes-'+id);",
+  " if(!statusControl||!notesControl)return alert('The remediation fields could not be found. Refresh the page and try again.');",
+  " const payload={id,status:statusControl.value,notes:notesControl.value};",
+  " const old=b.textContent;b.disabled=true;b.textContent='Saving';",
+  " try{",
+  "  const response=await api('/api/result',payload);",
+  "  if(response.result&&(response.result.status!==payload.status||response.result.notes!==payload.notes))throw Error('The server response did not match the selected remediation update.');",
+  "  await reload();",
+  "  const saved=db.results.find(x=>x.id===id);",
+  "  if(!saved||saved.status!==payload.status||saved.notes!==payload.notes)throw Error('The remediation update was not retained. Please try again and check the server logs.');",
+  "  page('results');",
+  "  if(window.showToast)window.showToast('Remediation status and notes saved successfully.','success');",
+  " }catch(e){alert(e.message)}",
+  " finally{b.disabled=false;b.textContent=old}",
+  "}"
+ ].join('\n');
+ src=src.slice(0,saveStart)+saveFunction+src.slice(saveEnd);
+
+ if(!src.includes('id=\"impact-result-persistence-and-responsive-notifications\"')){
+  const css='<style id=\"impact-result-persistence-and-responsive-notifications\">#modalHost .modal{width:min(680px,calc(100vw - 28px));max-width:calc(100vw - 28px);min-width:0}#modalHost .modal>.grid{min-width:0;grid-template-columns:minmax(0,1fr)}.notification-list{display:grid;grid-column:1/-1;gap:10px;width:100%;min-width:0}.notification-card{border:1px solid var(--line);border-radius:10px;padding:12px;min-width:0;background:var(--surface,transparent)}.notification-card-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px}.notification-card-head strong{overflow-wrap:anywhere;min-width:0}.notification-card-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 14px;min-width:0}.notification-card-grid>div{min-width:0}.notification-card-grid span{display:block;color:var(--muted);font-size:10px;text-transform:uppercase;letter-spacing:.35px;margin-bottom:3px}.notification-card-grid b{display:block;font-size:12px;font-weight:600;overflow-wrap:anywhere;white-space:normal;word-break:break-word}#resTable{width:100%;min-width:0}#resTable .tablewrap{display:block;width:100%;max-width:100%;overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;direction:ltr;scrollbar-gutter:stable}#resTable .tablewrap table{min-width:1750px;max-width:none}#resTable .tablewrap th,#resTable .tablewrap td{white-space:normal;overflow-wrap:anywhere}#resTable .tablewrap td select,#resTable .tablewrap td input{min-width:125px;max-width:180px;width:100%}@media(max-width:560px){.notification-card-grid{grid-template-columns:minmax(0,1fr)}#modalHost .modal{padding:16px}}</style>';
+  if(!src.includes('</head>'))throw new Error('Could not add responsive notification and impact results styles');
+  src=src.replace('</head>',css+'</head>');
+ }
+ fs.writeFileSync(file,src);
+ const scripts=src.split('<script').slice(1).map(part=>{const open=part.indexOf('>'),close=part.indexOf('</script>');return open>=0&&close>open?part.slice(open+1,close):''}).filter(x=>x.trim());
+ scripts.forEach((code,index)=>new (require('node:vm').Script)(code,{filename:'result-notification-ui-'+index+'.js'}));
+ console.log('Updated notification modal, Impact Results horizontal alignment and save confirmation UI');
+}
+
+{
+ const file=path.join(process.cwd(),'tests/smoke-test.js');
+ let src=fs.readFileSync(file,'utf8');
+ if(!src.includes('result-status-persistence-regression-v1')){
+  const needle="r=await post('/api/result',{id:prodFinding.id,status:'Patch Applied',notes:'Patch deployed to OpenSSL 3.0.2'},token);assert.equal(r.status,200);";
+  if(!src.includes(needle))throw new Error('Could not locate the existing CVE remediation test to add status persistence coverage');
+  const addition=needle+"\n // Manual progress must survive an immediate impact re-scan until inventory proves the installed version is fixed.\n const savedPatchResponse=await r.json();assert.equal(savedPatchResponse.result.status,'Patch Applied');assert.equal(savedPatchResponse.result.notes,'Patch deployed to OpenSSL 3.0.2');\n r=await post('/api/scan',{},token);cveResults=(await r.json()).results.filter(x=>x.cve===cve);\n const pendingPatch=cveResults.find(x=>x.id===prodFinding.id);assert.equal(pendingPatch.status,'Patch Applied');assert.equal(pendingPatch.notes,'Patch deployed to OpenSSL 3.0.2');\n let persistedData=await (await fetch(base+'/api/data',{headers:{authorization:'Bearer '+token}})).json();\n const persistedPatch=persistedData.results.find(x=>x.id===prodFinding.id);assert.equal(persistedPatch.status,'Patch Applied');assert.equal(persistedPatch.notes,'Patch deployed to OpenSSL 3.0.2');";
+  src=src.replace(needle,addition);
+  const uiNeedle="assert.match(html,/id=\"dashboard-live-refresh-script\"/,'Open dashboard must refresh after server-side CVE remediation updates');";
+  if(src.includes(uiNeedle)){
+   src=src.replace(uiNeedle,uiNeedle+"\n assert.match(html,/notification-list/,'Assigned notifications must use responsive cards rather than a clipped wide table');\n assert.match(html,/scrollLeft=0/,'Impact Results must return to the first column after refresh');\n assert.match(html,/Remediation status and notes saved successfully/,'The save action must verify and confirm persisted remediation updates');");
+  }
+  fs.writeFileSync(file,src);
+  console.log('Added regression checks for persistent remediation progress and responsive notifications');
+ }
+}
