@@ -88,6 +88,13 @@ function requireReplace(source, before, after, label) {
       "assert.equal(inventoryAfterPatch.inventory.find(x=>x.id==='asset-b-prod').version,'3.0.1','same component in another product must not be changed');",
       "assert.equal(inventoryAfterPatch.inventory.find(x=>x.id==='asset-a-stage').version,'3.0.1','same component in another environment must not be changed');",
       "assert.ok(inventoryAfterPatch.auditLog.some(x=>x.resultId===prodFinding.id&&x.event==='Product Inventory version updated'&&x.previousVersion==='3.0.1'&&x.newVersion==='3.0.3'));",
+      "const fixedInventory=cveInventory.map(x=>x.id==='asset-a-prod'?{...x,version:'3.0.2'}:x);",
+      "r=await post('/api/data',{inventory:fixedInventory,advisories:cveAdvisories},token);assert.equal(r.status,200);",
+      "r=await post('/api/scan',{},token);cveResults=(await r.json()).results.filter(x=>x.cve===cve);",
+      "const versionMismatch=cveResults.find(x=>x.id===prodFinding.id);assert.equal(versionMismatch.status,'Validation Pending','inventory must reach the team-reported patched version');",
+      "const confirmedInventory=fixedInventory.map(x=>x.id==='asset-a-prod'?{...x,version:'3.0.3'}:x);",
+      "r=await post('/api/data',{inventory:confirmedInventory,advisories:cveAdvisories},token);assert.equal(r.status,200);",
+      "r=await post('/api/scan',{},token);cveResults=(await r.json()).results.filter(x=>x.cve===cve);",
       oldVerified,
     ].join('\n');
     tests = tests.slice(0, blockStart) + replacement + tests.slice(replaceEnd);
