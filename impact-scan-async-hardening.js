@@ -15,11 +15,15 @@ function replaceOnce(source,before,after,label){
   const scanEnd=server.indexOf('\nconst IMPACT_NOTIFICATION_DEFAULTS',scanStart);
   if(scanStart<0||scanEnd<0)throw new Error('Could not locate the existing impact scan implementation');
   let scanSource=server.slice(scanStart,scanEnd);
-  scanSource=replaceOnce(scanSource,'function scan(){','async function scan(){','make the existing scanner awaitable');
-  scanSource=replaceOnce(scanSource,'dedupeAdvisoryRecords();','dedupeAdvisoryRecords();let __impactScanned=0,__impactMatches=0,__impactTotal=db.advisories.length;','initialize cooperative scan counters');
-  scanSource=replaceOnce(scanSource,'for(const a of db.advisories){','for(const a of db.advisories){if(__impactScanned%5===0){updateImpactScanProgress(__impactScanned,__impactTotal,__impactMatches);await new Promise(resolve=>setImmediate(resolve))}','yield between advisory batches');
+  scanSource=replaceOnce(scanSource,'function scan(){','async function scan(options={}){','make the existing scanner awaitable and accept incremental component scope');
+  scanSource=replaceOnce(scanSource,'dedupeAdvisoryRecords();','const scanComponents=Array.isArray(options.components)&&options.components.length?new Set(options.components.map(norm).filter(Boolean)):null,previousScanResults=[...(db.results||[])];dedupeAdvisoryRecords();const scanAdvisories=scanComponents?db.advisories.filter(a=>scanComponents.has(norm(a.component))):db.advisories;let __impactScanned=0,__impactMatches=0,__impactTotal=scanAdvisories.length;','prepare incremental scan scope and counters');
+  scanSource=replaceOnce(scanSource,'for(const a of db.advisories){','for(const a of scanAdvisories){if(__impactScanned%5===0){updateImpactScanProgress(__impactScanned,__impactTotal,__impactMatches);await new Promise(resolve=>setImmediate(resolve))}','yield between advisory batches');
   scanSource=replaceOnce(scanSource,'for(const i of hits){','for(const i of hits){__impactMatches++;if(__impactMatches%200===0){updateImpactScanProgress(__impactScanned,__impactTotal,__impactMatches);await new Promise(resolve=>setImmediate(resolve))}','yield between large inventory match batches');
   scanSource=replaceOnce(scanSource,"a.scanStatus='Scanned';","__impactScanned++;a.scanStatus='Scanned';if(__impactScanned%5===0||__impactScanned===__impactTotal)updateImpactScanProgress(__impactScanned,__impactTotal,__impactMatches);",'publish completed advisory progress');
+  scanSource=replaceOnce(scanSource,'db.results=out;saveDb();','db.results=scanComponents?[...previousScanResults.filter(row=>!scanComponents.has(norm(row.component))&&!scanComponents.has(norm(row.matched))),...out]:out;saveDb();','merge incremental findings without deleting unrelated findings');
+  const inventoryBlock="const rawInventory=[...(db.inventory||[]).map(x=>({...x,scope:'product'})),...(db.onPremInventory||[]).map(x=>({...x,scope:'onprem'}))],inventoryByKey=new Map();";
+  const scopedInventoryBlock="const rawInventory=[...(db.inventory||[]).filter(x=>!scanComponents||scanComponents.has(norm(x.component))).map(x=>({...x,scope:'product'})),...(db.onPremInventory||[]).filter(x=>!scanComponents||scanComponents.has(norm(x.component))).map(x=>({...x,scope:'onprem'}))],inventoryByKey=new Map();";
+  scanSource=replaceOnce(scanSource,inventoryBlock,scopedInventoryBlock,'limit inventory indexing to selected components during incremental scans');
   server=server.slice(0,scanStart)+scanSource+server.slice(scanEnd);
 
   const oldManualRoute="if(req.method==='POST'&&u.pathname==='/api/scan'){if(!requireRole(a,res,['admin','analyst','superadmin']))return;const r=scan();return send(res,200,{ok:true,results:teamScopedResults(a.user),updatedAt:db.updatedAt})}";
