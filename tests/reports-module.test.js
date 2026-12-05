@@ -12,7 +12,7 @@ test('Reports is a separate Admin and Super Admin-only sidebar module',()=>{
  assert.ok(html.includes('<section class="page adminOnly" id="reports">'));
  assert.ok(html.includes("reports:'Reports'"));
  assert.ok(html.includes("document.querySelector(\"[data-page=\\\"reports\\\"]\")?.addEventListener(\"click\",loadThreaviseReports)"));
- assert.ok(server.includes("u.pathname==='/api/reports/data'"));
+ assert.ok(server.includes("u.pathname !== '/api/reports/data'"));
  assert.ok(server.includes("if(!requireRole(a,res,['admin']))return;"));
 });
 
@@ -54,7 +54,7 @@ test('Reports are read-only and inventory completeness does not claim vulnerabil
 test('Reports API authenticates the request before using the caller role',()=>{
  const auth=server.indexOf("const a=requireAuth(req,res);if(!a)return;");
  const endpoint=server.indexOf("u.pathname==='/api/reports/data'");
- assert.ok(auth>=0&&endpoint>auth,'the Reports route must be placed after authentication initializes the request context');
+ assert.ok(auth>=0&&endpoint>auth,'the Reports handler must be dispatched after authentication initializes the request context');
 });
 
 
