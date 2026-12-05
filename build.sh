@@ -41,6 +41,7 @@ node team-scoped-access-feed-status-watchlist-ui.js
 node team-scoped-access-feed-status-watchlist-ui.js
 node feed-refresh-hardening.js
 node bulk-inventory-hardening.js
+node -e "const s=require('node:fs').readFileSync('server.js','utf8');const a=s.indexOf('function scan(){');const b=s.indexOf('\\nfunction ',a+10);console.log('IMPACT_SCAN_SOURCE_BEGIN');console.log(s.slice(a,b>a?b:Math.min(s.length,a+30000)));console.log('IMPACT_SCAN_SOURCE_END');const p=s.lastIndexOf('server.listen(');console.log('SERVER_LISTEN_CONTEXT_BEGIN');console.log(s.slice(Math.max(0,p-2500),Math.min(s.length,p+1000)));console.log('SERVER_LISTEN_CONTEXT_END');"
 node threavise-premium-ui.js
 node threavise-dashboard-welcome.js
 node reports-module.js
