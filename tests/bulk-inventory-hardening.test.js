@@ -43,6 +43,6 @@ test('Inventory CSV upload sends plain UTF-8 text and shows asynchronous scan pr
  const handler=html.slice(start,end);
  assert.equal(handler.includes('arrayBuffer()'),false);
  assert.equal(handler.includes('btoa('),false);
- assert.ok(handler.includes('await reload()'),'inventory rows must be refreshed immediately after upload');
- assert.ok(handler.indexOf('await reload()')<handler.indexOf('monitorInventoryUploadScan(result.jobId)'),'the table refresh must not wait for impact analysis');
+ assert.ok(handler.includes("window.refreshThreaviseDataOnce('inventory:'+result.jobId)"),'inventory refresh must wait until feed refresh is complete');
+ assert.ok(handler.indexOf("window.refreshThreaviseDataOnce('inventory:'+result.jobId)")<handler.indexOf('monitorInventoryUploadScan(result.jobId)'),'inventory table refresh must be requested after upload save and before scan monitoring');
 });
