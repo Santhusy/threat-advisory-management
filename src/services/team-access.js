@@ -1,3 +1,4 @@
+/* team-scoped-data-access-v1 */
 'use strict';
 
 function createTeamAccessService({ getDb, getTeams, getSettings, norm, cleanUser }) {
