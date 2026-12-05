@@ -82,7 +82,8 @@ test('frontend markup loads its stylesheet and JavaScript as external assets', (
   assert.ok(markup.includes('<link rel="stylesheet" href="/css/app.css">'));
   const scriptPaths = [...markup.matchAll(/<script\b[^>]*src="(\/js\/[^"]+\.js)"[^>]*><\/script>/g)].map(match => match[1]);
   assert.equal(scriptPaths.length, 18, 'All feature scripts should remain as ordered external scripts');
-  assert.deepEqual(scriptPaths.slice(0, 5), [
+  assert.deepEqual(scriptPaths.slice(0, 6), [
+    '/js/00-theme-preload.js',
     '/js/01-application-core.js',
     '/js/01a-dashboard-render.js',
     '/js/01b-products-inventory.js',
