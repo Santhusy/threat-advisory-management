@@ -1,10 +1,11 @@
 'use strict';
-const test=require('node:test');
+
+const { readFrontendSource } = require('./helpers/application-source');const test=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const vm=require('node:vm');
-const html=fs.readFileSync('public/index.html','utf8');
-const server=fs.readFileSync('server.js','utf8');
+const html=readFrontendSource();
+const server=fs.readFileSync('src/server.js','utf8');
 
 test('Reports is a separate Admin and Super Admin-only sidebar module',()=>{
  assert.ok(html.includes('data-page="reports" class="adminOnly"'));
