@@ -13,6 +13,10 @@ test('enterprise design system is applied to the generated application', () => {
     '--bg: #f5f7fa',
     'border-radius: 6px',
     '.tablewrap th',
+    'input[type="checkbox"]',
+    'width: 14px',
+    'height: 14px',
+    'accent-color: #2563eb',
     '.nav button.active',
     '.module-tab.active',
     'prefers-reduced-motion'
