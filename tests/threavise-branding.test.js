@@ -8,8 +8,8 @@ test('Threavise product branding is applied consistently',()=>{
  assert.ok(html.includes('threavise-sidebar-brand'));
  assert.ok(html.includes('threavise-login-brand'));
  assert.ok(html.includes('Beyond Detection <i>•</i> Into Context <i>•</i> Ahead of Risk'),'selected Threavise tagline must appear in the sign-in branding');
- assert.ok(html.includes('src="data:image/webp;base64,'),'sidebar and login logos must embed SVG directly');
- assert.ok(html.includes('href="data:image/webp;base64,'),'favicon must embed SVG directly');
+ assert.ok(html.includes('src="data:image/webp;base64,'),'sidebar and login logos must embed the approved WebP image directly');
+ assert.ok(html.includes('href="data:image/webp;base64,'),'favicon must embed the approved image directly');
  assert.ok(!html.includes('Threat Advisory Management'));
 });
 test('Approved Threavise product logo is embedded consistently',()=>{

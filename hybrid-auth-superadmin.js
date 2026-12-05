@@ -74,14 +74,14 @@ fs.writeFileSync(serverFile,src);
  " const google=!!window.googleSsoEnabled&&!setup;",
  " document.getElementById('authFields').innerHTML=(setup?field('One-time administrator setup token','setupToken','password'):'')+field('Username','username')+field('Password','password','password')+(google?'<button type=\"button\" class=\"btn\" style=\"width:100%;margin-top:10px\" onclick=\"window.location.href=\\'/auth/google\\'\">Continue with Google Workspace</button>':'')+(!setup?'<div style=\"text-align:right;margin-top:10px\"><button type=\"button\" class=\"btn\" onclick=\"forgotPassword()\">Forgot password?</button></div>':'');",
  " document.getElementById('authError').classList.add('hidden');document.getElementById('authGo').textContent=setup?'Create Super Admin':'Sign in';",
- " document.getElementById('authGo').onclick=async()=>{let b=vals();try{let r=await fetch(setup?'/api/setup':'/api/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(b)}),j=await r.json();if(!r.ok)throw Error(j.error);token=j.token;localStorage.setItem('tas_token',token);await boot()}catch(e){let el=document.getElementById('authError');el.textContent=e.message;el.classList.remove('hidden')}};",
+ " document.getElementById('authGo').onclick=async()=>{let b=vals();try{let r=await fetch(setup?'/api/setup':'/api/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(b)}),j=await r.json();if(!r.ok)throw Error(j.error);token=j.token;localStorage.setItem('tas_token',token);sessionStorage.setItem('threaviseWelcomePending','1');window.dispatchEvent(new Event('threavise:login'));await boot()}catch(e){let el=document.getElementById('authError');el.textContent=e.message;el.classList.remove('hidden')}};",
  "}"
  ].join('\n');html=html.slice(0,a)+show+html.slice(b);
  a=html.indexOf('async function start(){');b=html.indexOf('\nasync function boot()',a);if(a<0||b<0)throw Error('Missing start()');
  const start=[
  "async function start(){try{",
  " const params=new URLSearchParams(location.search),handoff=params.get('sso_code'),ssoError=params.get('sso_error');",
- " if(handoff){const ex=await fetch('/api/sso/exchange',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({code:handoff})}),ej=await ex.json();if(!ex.ok)throw Error(ej.error||'Google sign-in failed');token=ej.token;localStorage.setItem('tas_token',token);history.replaceState({},'',location.pathname)}",
+ " if(handoff){const ex=await fetch('/api/sso/exchange',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({code:handoff})}),ej=await ex.json();if(!ex.ok)throw Error(ej.error||'Google sign-in failed');token=ej.token;localStorage.setItem('tas_token',token);sessionStorage.setItem('threaviseWelcomePending','1');history.replaceState({},'',location.pathname)}",
  " const r=await fetch('/api/setup-status');if(!r.ok)throw Error('Unable to contact the local application server.');const status=await r.json();",
  " const cfg=await fetch('/api/auth/config'),authCfg=cfg.ok?await cfg.json():{};window.googleSsoEnabled=!!authCfg.googleSsoEnabled;",
  " if(ssoError)history.replaceState({},'',location.pathname);",

@@ -15,7 +15,10 @@ test('Logged-in dashboard welcomes users with the Threavise identity and tagline
  assert.ok(html.includes('threavise-dashboard-welcome-styles'),'Welcome banner has responsive styling');
  assert.ok(page.includes('id="threaviseWelcomeTitle"')&&page.includes('id="threaviseWelcomeName"'),'Welcome heading contains a personalized user-name slot');
  assert.ok(html.includes('id="threavise-personalized-welcome"'),'Greeting updater is included');
- assert.ok(html.includes("fetch('/api/me'")&&html.includes("localStorage.getItem('tas_token')"),'Greeting obtains the signed-in profile from the authenticated API');
+ assert.ok(html.includes("fetch('/api/me'")&&html.includes("sessionStorage.getItem('threaviseWelcomePending')"),'Greeting obtains the signed-in profile only after an explicit login marker');
+ assert.ok(html.includes("window.addEventListener('threavise:login',showWelcome)"),'Successful login triggers the welcome banner');
+ assert.ok(html.includes("window.sessionStorage.removeItem('threaviseWelcomePending')"),'One-time login marker is consumed to prevent display on refresh');
+ assert.ok(!html.includes('window.setInterval(function(){if(shown)'),'Welcome is not polled or retriggered on ordinary page reloads');
  assert.ok(html.includes('user.displayName||user.name||user.username'),'Greeting uses the display name with username fallback');
  assert.ok(html.includes('},2000)'),'Greeting remains visible for two seconds');
  assert.ok(html.includes('welcome.hidden=true'),'Greeting is removed after the two-second display');
