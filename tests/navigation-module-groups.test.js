@@ -1,8 +1,9 @@
 'use strict';
-const {test}=require('node:test');
+
+const { readFrontendSource } = require('./helpers/application-source');const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
-const html=fs.readFileSync('public/index.html','utf8');
+const html=readFrontendSource();
 function page(id){const at=html.indexOf('id="'+id+'"');if(at<0)return '';const start=html.lastIndexOf('<section',at),end=html.indexOf('</section>',at);return start<0||end<0?'':html.slice(start,end+10)}
 function nav(){const start=html.indexOf('<nav class="nav">'),end=html.indexOf('</nav>',start);return start<0||end<0?'':html.slice(start,end+6)}
 test('Product Management and Product Inventory are tabs on one page',()=>{
