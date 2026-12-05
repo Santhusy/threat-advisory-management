@@ -46,7 +46,12 @@ test('server imports focused domain, authentication, HTTP and feed modules', () 
     './routes/reports',
     './routes/advisory',
     './routes/inventory',
-    './routes/remediation'
+    './routes/remediation',
+    './services/team-access',
+    './services/advisory-rules',
+    './services/impact-scanner',
+    './services/impact-scan-scheduler',
+    './services/reporting'
   ]) {
     assert.ok(server.includes("require('" + modulePath + "')"), 'Missing module import: ' + modulePath);
   }
@@ -61,7 +66,12 @@ test('server imports focused domain, authentication, HTTP and feed modules', () 
     'src/routes/reports.js',
     'src/routes/advisory.js',
     'src/routes/inventory.js',
-    'src/routes/remediation.js'
+    'src/routes/remediation.js',
+    'src/services/team-access.js',
+    'src/services/advisory-rules.js',
+    'src/services/impact-scanner.js',
+    'src/services/impact-scan-scheduler.js',
+    'src/services/reporting.js'
   ]) assert.ok(fs.existsSync(path.join(root, file)), 'Missing module file: ' + file);
 });
 
