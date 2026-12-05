@@ -59,6 +59,16 @@ test('build transforms do not overwrite the canonical application version', () =
   }
 });
 
+test('build preserves the repository package manifest after extracting the source archive', () => {
+  const archiveCopy = buildScript.indexOf('cp -a .app-unpack/work479/. .');
+  const manifestBackup = buildScript.indexOf('cp package.json "$PACKAGE_MANIFEST"');
+  const manifestRestore = buildScript.indexOf('cp "$PACKAGE_MANIFEST" package.json');
+  assert.ok(manifestBackup >= 0 && manifestBackup < archiveCopy,
+    'the repository manifest must be backed up before extraction');
+  assert.ok(manifestRestore > archiveCopy,
+    'the repository manifest must be restored after the archive is copied');
+});
+
 test('runtime dependency installation happens after source transformations', () => {
   const installStep = buildScript.lastIndexOf('npm install --omit=dev');
   const finalTransform = buildScript.lastIndexOf('node reports-module.js');
