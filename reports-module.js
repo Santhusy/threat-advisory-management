@@ -54,6 +54,20 @@ if(!server.includes('reports-data-and-daily-snapshots-v1')){
  server=server.slice(0,schedulerAt+schedulerAnchor.length)+'\nconfigureDailyReportSnapshots();'+server.slice(schedulerAt+schedulerAnchor.length);
  server+='\n/* reports-data-and-daily-snapshots-v1 */\n';
 }
+// Runtime regression: exercise the authenticated Reports API with real Admin and Super Admin sessions.
+{
+ const testFile=path.join(process.cwd(),'tests','hybrid-auth.test.js');
+ if(!fs.existsSync(testFile))throw new Error('Reports module: hybrid authentication integration test was not generated');
+ let testSource=fs.readFileSync(testFile,'utf8');
+ const anchor=" const login=await request(app.base,'/api/login',{username:'admin-one',password:'AdminPassword123!'});assert.equal(login.status,200);const adminToken=(await login.json()).token;";
+ const extra=[
+ " const superReports=await request(app.base,'/api/reports/data',undefined,superToken,'GET');const superReportsText=await superReports.text();assert.equal(superReports.status,200,'Super Admin must load Reports data: '+superReportsText);const superReportsData=JSON.parse(superReportsText);assert.ok(Array.isArray(superReportsData.snapshots),'Reports API must return daily snapshot history');assert.ok(Array.isArray(superReportsData.results),'Reports API must return impact findings');",
+ " const adminReports=await request(app.base,'/api/reports/data',undefined,adminToken,'GET');const adminReportsText=await adminReports.text();assert.equal(adminReports.status,200,'Admin must load Reports data: '+adminReportsText);assert.ok(Array.isArray((JSON.parse(adminReportsText)).inventory),'Reports API must return inventory data');"
+ ].join('\n');
+ if(!testSource.includes('Super Admin must load Reports data'))testSource=testSource.replace(anchor,anchor+'\n'+extra);
+ if(!testSource.includes('Super Admin must load Reports data')||!testSource.includes('Admin must load Reports data'))throw new Error('Reports module: runtime API assertions could not be added to the authentication integration test');
+ fs.writeFileSync(testFile,testSource);
+}
 new vm.Script(server,{filename:'reports-module-server.js'});
 fs.writeFileSync(serverFile,server);
 
