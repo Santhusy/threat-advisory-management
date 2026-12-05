@@ -67,6 +67,10 @@ test('build preserves the repository package manifest after extracting the sourc
     'the repository manifest must be backed up before extraction');
   assert.ok(manifestRestore > archiveCopy,
     'the repository manifest must be restored after the archive is copied');
+  const finalTransform = buildScript.lastIndexOf('node reports-module.js');
+  const finalManifestRestore = buildScript.lastIndexOf('cp "$PACKAGE_MANIFEST" package.json');
+  assert.ok(finalManifestRestore > finalTransform,
+    'the canonical manifest must be restored after all legacy transforms finish');
 });
 
 test('runtime dependency installation happens after source transformations', () => {
