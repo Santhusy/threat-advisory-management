@@ -1,6 +1,8 @@
 name: Free hosting build check
 on:
   push:
+    branches: [main, redesign/enterprise-ui-v1]
+  pull_request:
     branches: [main]
   workflow_dispatch:
 permissions:
