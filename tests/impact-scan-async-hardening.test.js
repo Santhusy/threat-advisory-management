@@ -13,6 +13,10 @@ test('impact scan yields to the Node.js event loop in bounded batches',()=>{
  assert.ok(scan.includes('__impactScanned%5===0'),'scan must yield after bounded advisory batches');
  assert.ok(scan.includes('__impactMatches%200===0'),'scan must yield during large inventory-match batches');
  assert.ok(scan.includes('updateImpactScanProgress('),'scan must publish progress');
+ assert.ok(scan.includes('scanComponents'),'scan should accept a targeted component set');
+ assert.ok(scan.includes('scanAdvisories'),'scan should evaluate only matching advisories during an inventory upload');
+ assert.ok(scan.includes('previousScanResults.filter'),'targeted scans must retain unrelated historical findings');
+ assert.ok(scan.includes("filter(x=>!scanComponents||scanComponents.has(norm(x.component)))"),'targeted scans should limit inventory indexing to uploaded components');
 });
 
 test('manual scans and bulk inventory uploads share one status-aware scan queue',()=>{
@@ -20,6 +24,9 @@ test('manual scans and bulk inventory uploads share one status-aware scan queue'
  assert.ok(server.includes('impact-scan-cooperative-yield-v1'));
  assert.ok(server.includes('function queueImpactScanJob('));
  assert.ok(server.includes('function queueInventoryUploadScan('));
+ assert.ok(server.includes('settings.impactScanJobStatus=impactScanStatusSnapshot()'),'scan job status must be persisted');
+ assert.ok(server.includes('Resuming an interrupted impact scan.'),'queued/running scans must be recoverable after restart');
+ assert.ok(server.includes('if(impactScanJobStatus.status===\'Queued\')scheduleImpactScanJob()'),'interrupted queued scans must resume on server startup');
  assert.ok(server.includes('function waitForImpactScanJob('));
  assert.ok(server.includes("u.pathname==='/api/scan/status'"));
  assert.ok(server.includes("u.pathname==='/api/inventory-upload/status'"));
