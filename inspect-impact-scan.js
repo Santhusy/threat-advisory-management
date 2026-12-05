@@ -30,3 +30,8 @@ excerpt(html,'/api/scan');
 namedBlock(html,'async function scan()');
 namedBlock(server,'function configureAutoRefresh()');
 for(const line of server.split('\n').filter(x=>/u\.pathname.*(refresh|scan|feed|source)|refresh.*Feed|Feed.*refresh|refreshSource|refreshAll|syncFeeds|feedRunBusy|promoteAndScan/.test(x)).slice(0,100))console.log('\nSERVER LINE '+line.slice(0,1800));
+
+excerpt(server,"async function runAllFeeds",5000);
+excerpt(server,"function runAllFeeds",5000);
+excerpt(server,"Integrated feed refresh",3000);
+for(const line of server.split('\n').filter(x=>x.includes("u.pathname==='")||x.includes('u.pathname===')))console.log('\nROUTE '+line.slice(0,2600));
