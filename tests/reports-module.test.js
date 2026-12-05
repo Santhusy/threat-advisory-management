@@ -46,3 +46,9 @@ test('Reports are read-only and inventory completeness does not claim vulnerabil
  assert.ok(html.includes('does not imply that every component has been assessed against every advisory'));
  assert.ok(!html.includes('saveReport')&&!html.includes('updateInventoryFromReport'));
 });
+
+test('Reports API authenticates the request before using the caller role',()=>{
+ const auth=server.indexOf("const a=requireAuth(req,res);if(!a)return;");
+ const endpoint=server.indexOf("u.pathname==='/api/reports/data'");
+ assert.ok(auth>=0&&endpoint>auth,'the Reports route must be placed after authentication initializes the request context');
+});

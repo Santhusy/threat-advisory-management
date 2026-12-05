@@ -46,8 +46,8 @@ if(!server.includes('reports-data-and-daily-snapshots-v1')){
  "   recordReportSnapshot();",
  "   return send(res,200,{generatedAt:new Date().toISOString(),snapshots:(db.reportSnapshots||[]).slice().sort((x,y)=>String(x.date).localeCompare(String(y.date))),results:db.results||[],advisories:db.advisories||[],inventory:db.inventory||[],onPremInventory:db.onPremInventory||[],products:db.products||[],teams:db.teams||[],auditLog:db.auditLog||[]});",
  "  }"
- ].join('\n')+'\n'+authAnchor;
- server=once(server,authAnchor,route,'admin-only report data endpoint');
+ ].join('\n');
+ server=once(server,authAnchor,authAnchor+'\n'+route,'authenticated admin-only report data endpoint');
  const schedulerAnchor='configureAutoRefresh();';
  const schedulerAt=server.lastIndexOf(schedulerAnchor);
  if(schedulerAt<0)throw new Error('Reports module: could not locate application scheduler startup');
