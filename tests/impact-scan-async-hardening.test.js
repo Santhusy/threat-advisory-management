@@ -5,7 +5,7 @@ const fs=require('node:fs');
 
 test('impact scan yields to the Node.js event loop in bounded batches',()=>{
  const server=fs.readFileSync('server.js','utf8');
- const start=server.indexOf('async function scan(){');
+ const start=server.indexOf('async function scan(options={}){');
  const end=server.indexOf('\nconst IMPACT_NOTIFICATION_DEFAULTS',start);
  assert.ok(start>=0&&end>start,'the existing scan function must be async');
  const scan=server.slice(start,end);
@@ -21,7 +21,7 @@ test('impact scan yields to the Node.js event loop in bounded batches',()=>{
 
 test('manual scans and bulk inventory uploads share one status-aware scan queue',()=>{
  const server=fs.readFileSync('server.js','utf8');
- assert.ok(server.includes('impact-scan-cooperative-yield-v1'));
+ assert.ok(server.includes('impact-scan-cooperative-yield-v2'));
  assert.ok(server.includes('function queueImpactScanJob('));
  assert.ok(server.includes('function queueInventoryUploadScan('));
  assert.ok(server.includes('settings.impactScanJobStatus=impactScanStatusSnapshot()'),'scan job status must be persisted');
@@ -34,7 +34,7 @@ test('manual scans and bulk inventory uploads share one status-aware scan queue'
  assert.ok(manual.includes("queueImpactScanJob({source:'manual'})"));
  assert.ok(manual.includes('await waitForImpactScanJob(job.jobId)'));
  const upload=server.slice(server.indexOf("if(req.method==='POST'&&u.pathname==='/api/inventory-upload'){"));
- assert.ok(upload.includes('const scanJob=queueInventoryUploadScan(added.length,productMaster.name)'));
+ assert.ok(upload.includes('const scanJob=queueInventoryUploadScan(added.length,productMaster.name,added.map(x=>x.component))'));
  assert.ok(upload.includes('jobId:scanJob.jobId'));
 });
 
