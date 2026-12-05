@@ -289,12 +289,23 @@ function replaceOnce(source,before,after,label){
  }
 }
 
+
+const feedSafeTransportSource="async function feedSafeApiRequest(path,body){const headers={};if(body!==undefined)headers['content-type']='application/json';if(typeof token!=='undefined'&&token)headers.authorization='Bearer '+token;const response=await fetch(path,{method:body===undefined?'GET':'POST',headers,body:body===undefined?undefined:JSON.stringify(body),credentials:'same-origin',cache:'no-store'});let payload={};try{payload=await response.json()}catch{}if(!response.ok){const error=new Error(payload.error||('Request failed ('+response.status+')'));error.status=response.status;throw error}return payload}";
+if(!html.includes('async function feedSafeApiRequest(path,body){')){
+ const helperTag='<script id="feed-safe-request-transport-v1">'+feedSafeTransportSource+'</script>';
+ const bannerScript=html.indexOf('<script id="global-feed-refresh-status-ui-v1">');
+ if(bannerScript>=0)html=html.slice(0,bannerScript)+helperTag+html.slice(bannerScript);
+ else if(html.includes('</body>'))html=html.replace('</body>',helperTag+'</body>');
+ else html+=helperTag;
+ fs.writeFileSync(file,html);
+}
+
 const feedSafetyTest=[
  "'use strict';",
  "const test=require('node:test');const assert=require('node:assert/strict');const fs=require('node:fs');const vm=require('node:vm');",
  "test('Feed status and passive data refresh use a transport that never clears the login token on transient errors',async()=>{",
  " const html=fs.readFileSync('public/index.html','utf8');",
- " const start=html.indexOf('async function feedSafeApiRequest(path,body){'),end=html.indexOf(';(function(){',start);assert.ok(start>=0&&end>start,'auth-safe feed transport must be present');const helper=html.slice(start,end);",
+ " const start=html.indexOf('async function feedSafeApiRequest(path,body){'),marker='return payload}',end=html.indexOf(marker,start)+marker.length;assert.ok(start>=0&&end>marker.length,'auth-safe feed transport must be present');const helper=html.slice(start,end);",
  " assert.ok(html.includes(\"feedSafeApiRequest('/api/feeds/status')\"),'feed status polling must use the auth-safe transport');",
  " assert.ok(html.includes(\"feedSafeApiRequest('/api/data')\"),'passive data refresh must use the auth-safe transport');",
  " assert.ok(html.includes(\"feedSafeApiRequest('/api/feeds/refresh',{})\"),'manual feed refresh must use the auth-safe transport');",
