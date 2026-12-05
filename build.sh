@@ -6,12 +6,10 @@ cd "$ROOT"
 echo "Building Threavise from tracked application source..."
 echo "Build mode: modular source tree"
 echo "Source of truth: src/"
-echo "Modular source validation run"
-echo "Current source fixture scope validation"
-echo "Verify top-level fixture imports"
 
 required_files=(
   "server.js"
+  "package-lock.json"
   "src/server.js"
   "src/domain/versioning.js"
   "src/http/csv.js"
@@ -38,7 +36,7 @@ fi
 mkdir -p public
 cp -a src/public/. public/
 
-npm install --omit=dev --no-audit --no-fund
+npm ci --omit=dev --no-audit --no-fund
 
 node --check server.js
 node --check src/server.js
