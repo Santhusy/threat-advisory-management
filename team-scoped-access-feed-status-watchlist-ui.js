@@ -155,6 +155,73 @@ function replaceOnce(source,before,after,label){
    "feedRunBusy=true;\n  beginFeedRefreshStatus('Automatic scheduler','Refreshing FIRST EPSS dataset');\n  settings.epssLastStatus='Running';");
   src=src.replace("}finally{feedRunBusy=false}",
    "}finally{feedRunBusy=false;finishFeedRefreshStatus()}");
+  // Replace the full FIRST EPSS archive import with bounded lookups for CVEs actually tracked by this application.
+  if(!src.includes('epss-local-batch-lookup-v1')){
+   const epssStart=src.indexOf('async function syncEpssScores(force=true){');
+   const epssEnd=src.indexOf('\nfunction saveSettings(){write(SETTINGS,settings)}',epssStart);
+   if(epssStart<0||epssEnd<0)throw new Error('Could not locate FIRST EPSS synchronization function');
+   const epssFunction=[
+    '/* epss-local-batch-lookup-v1 */',
+    'async function syncEpssScores(force=true){',
+    " if(settings.sourceEnabled?.epss===false)throw Error('FIRST EPSS is disabled in Source Catalog. Enable it before refreshing.');",
+    " const last=Date.parse(settings.epssLastSync||'');",
+    " if(!force&&last&&Date.now()-last<20*60*60*1000)return {skipped:true,reason:'A successful EPSS synchronization was completed within the last 20 hours.',updated:0,scoreDate:settings.epssScoreDate||null};",
+    " const cves=Array.from(new Set([...(db.advisories||[]),...(db.results||[])].map(x=>String(x.cve||'').trim().toUpperCase()).filter(x=>/^CVE-\\\\d{4}-\\\\d{4,7}$/.test(x))));",
+    " if(!cves.length)return {skipped:true,reason:'No tracked CVEs are available for EPSS lookup.',updated:0,scoreDate:settings.epssScoreDate||null};",
+    " const scoreMap=new Map();let scoreDate='';",
+    " for(let offset=0;offset<cves.length;offset+=70){",
+    "  const batch=cves.slice(offset,offset+70),url=URLS.epss+'?cve='+encodeURIComponent(batch.join(','));",
+    "  const response=await fetch(url,{headers:{'user-agent':'ThreatAdvisoryManagement/5.0','accept':'application/json'},signal:AbortSignal.timeout(30000)});",
+    "  if(!response.ok)throw Error('FIRST EPSS API returned HTTP '+response.status);",
+    "  const payload=await response.json();",
+    "  if(payload.status&&String(payload.status).toLowerCase()!=='ok')throw Error('FIRST EPSS API returned status '+payload.status);",
+    "  const rows=Array.isArray(payload.data)?payload.data:(Array.isArray(payload.results)?payload.results:[]);",
+    "  for(const row of rows){",
+    "   const cve=String(row.cve||'').trim().toUpperCase(),epss=Number(row.epss),percentile=Number(row.percentile);",
+    "   if(!batch.includes(cve)||row.epss===undefined||row.epss===null||row.epss===''||row.percentile===undefined||row.percentile===null||row.percentile===''||!Number.isFinite(epss)||epss<0||epss>1||!Number.isFinite(percentile)||percentile<0||percentile>1)continue;",
+    "   scoreMap.set(cve,{epss,percentile});if(!scoreDate&&row.date)scoreDate=String(row.date).slice(0,10);",
+    "  }",
+    "  if(typeof setFeedRefreshPhase==='function')setFeedRefreshPhase('FIRST EPSS: '+Math.min(offset+batch.length,cves.length)+' / '+cves.length+' tracked CVEs checked');",
+    " }",
+    " let updatedAdvisories=0,updatedResults=0;const localCves=new Set();",
+    " for(const a of db.advisories||[]){const id=String(a.cve||'').toUpperCase(),score=scoreMap.get(id);if(!score)continue;localCves.add(id);Object.assign(a,{epss:score.epss,epssPercentile:score.percentile,epssDate:scoreDate||new Date().toISOString().slice(0,10),epssSource:'FIRST EPSS',epssUpdatedAt:new Date().toISOString()});updatedAdvisories++;}",
+    " for(const r of db.results||[]){const id=String(r.cve||'').toUpperCase(),score=scoreMap.get(id);if(!score)continue;Object.assign(r,{epss:score.epss,epssPercentile:score.percentile,epssDate:scoreDate||new Date().toISOString().slice(0,10)});r.priority=priorityFor(r);updatedResults++;}",
+    " const completedAt=new Date().toISOString();settings.epssLastSync=completedAt;settings.epssNextSync=new Date(Date.now()+24*60*60*1000).toISOString();settings.epssScoreDate=scoreDate||completedAt.slice(0,10);settings.epssLastStatus='Successful';settings.epssLastError='';settings.epssScoresDownloaded=scoreMap.size;settings.epssAdvisoriesUpdated=updatedAdvisories;settings.epssResultsUpdated=updatedResults;",
+    " saveSettings();saveDb();",
+    " return {ok:true,scoreDate:settings.epssScoreDate,totalScores:scoreMap.size,matchedCves:localCves.size,updatedAdvisories,updatedResults};",
+    "}"
+   ].join('\\n');
+   src=src.slice(0,epssStart)+epssFunction+src.slice(epssEnd);
+  }
+
+  // Bound all upstream waits so a non-responsive provider cannot leave feed refresh running forever.
+  const networkTimeoutPatches=[
+   ["async function fetchJson(url){const r=await fetch(url,{headers:{'user-agent':'ThreatAdvisoryImpactScanner/2.0','accept':'application/json'}});","async function fetchJson(url){const r=await fetch(url,{headers:{'user-agent':'ThreatAdvisoryImpactScanner/2.0','accept':'application/json'},signal:AbortSignal.timeout(30000)});","generic JSON source requests"],
+   ["const r=await fetch(url,{headers:{'user-agent':'ThreatAdvisoryImpactScanner/3.5','accept':'application/json',...headers}});","const r=await fetch(url,{headers:{'user-agent':'ThreatAdvisoryImpactScanner/3.5','accept':'application/json',...headers},signal:AbortSignal.timeout(30000)});","NVD paged requests"],
+   ["const resp=await fetch(feed.url,{headers:{'user-agent':'ThreatAdvisoryImpactScanner/2.1','accept':'application/rss+xml, application/atom+xml, application/xml, text/xml'}});","const resp=await fetch(feed.url,{headers:{'user-agent':'ThreatAdvisoryImpactScanner/2.1','accept':'application/rss+xml, application/atom+xml, application/xml, text/xml'},signal:AbortSignal.timeout(30000)});","configured RSS requests"],
+   ["await fetch(ep.url,{headers,redirect:'follow'})","await fetch(ep.url,{headers,redirect:'follow',signal:AbortSignal.timeout(30000)})","CERT-In listing requests"],
+   ["await fetch(row.url,{headers,redirect:'follow'})","await fetch(row.url,{headers,redirect:'follow',signal:AbortSignal.timeout(30000)})","CERT-In detail requests"]
+  ];
+  for(const [before,after,label] of networkTimeoutPatches){
+   if(!src.includes(before))throw new Error('Could not add feed request timeout: '+label);
+   src=src.replace(before,after);
+  }
+
+  // Publish the active provider in the refresh banner and expose progress through long NVD paging.
+  const feedPhasePatches=[
+   ["if(settings.useKev!==false","setFeedRefreshPhase('Fetching CISA KEV');if(settings.useKev!==false","CISA KEV phase"],
+   ["if(settings.sourceEnabled?.cveProgram!==false)","setFeedRefreshPhase('Fetching CVE Program updates');if(settings.sourceEnabled?.cveProgram!==false)","CVE Program phase"],
+   ["if(settings.sourceEnabled?.nvd!==false)","setFeedRefreshPhase('Fetching NVD published vulnerabilities');if(settings.sourceEnabled?.nvd!==false)","NVD phase"],
+   ["let euvdSet=new Set();if(settings.useEuvd!==false","setFeedRefreshPhase('Fetching ENISA EUVD vulnerabilities');let euvdSet=new Set();if(settings.useEuvd!==false","EUVD phase"],
+   ["for(const feed of settings.rssFeeds||[])","setFeedRefreshPhase('Fetching configured RSS feeds');for(const feed of settings.rssFeeds||[])","RSS phase"],
+   ["for(const source of settings.customSources||[])","setFeedRefreshPhase('Fetching configured custom sources');for(const source of settings.customSources||[])","custom source phase"],
+   ["startIndex+=items.length;page++;","startIndex+=items.length;page++;setFeedRefreshPhase('NVD: '+Math.min(startIndex,total)+' / '+total+' records');","NVD page progress"]
+  ];
+  for(const [before,after,label] of feedPhasePatches){
+   if(!src.includes(before))throw new Error('Could not add feed progress phase: '+label);
+   src=src.replace(before,after);
+  }
+
   src+='\n/* team-scoped-data-access-v1 */\n';
   new vm.Script(src,{filename:'team-scoped-server.js'});
   fs.writeFileSync(file,src);
@@ -198,6 +265,8 @@ function replaceOnce(source,before,after,label){
 html=html.replaceAll('api("/api/feeds/refresh",{})','feedSafeApiRequest("/api/feeds/refresh",{})');
 html=html.replaceAll("api('/api/scan',{})","feedSafeApiRequest('/api/scan',{})");
 html=html.replaceAll('api("/api/scan",{})','feedSafeApiRequest("/api/scan",{})');
+ html=html.replaceAll("api('/api/feeds/status')","feedSafeApiRequest('/api/feeds/status')");
+ html=html.replaceAll('api("/api/feeds/status")','feedSafeApiRequest("/api/feeds/status")');
 const feedSafeTransportSource="async function feedSafeApiRequest(path,body){const headers={};if(body!==undefined)headers['content-type']='application/json';if(typeof token!=='undefined'&&token)headers.authorization='Bearer '+token;const response=await fetch(path,{method:body===undefined?'GET':'POST',headers,body:body===undefined?undefined:JSON.stringify(body),credentials:'same-origin',cache:'no-store'});let payload={};try{payload=await response.json()}catch{}if(!response.ok){const error=new Error(payload.error||('Request failed ('+response.status+')'));error.status=response.status;throw error}return payload}";
 if(!html.includes('async function feedSafeApiRequest(path,body){')){
  const helperTag='<script id="feed-safe-request-transport-v1">'+feedSafeTransportSource+'</script>';
@@ -317,6 +386,16 @@ const feedSafetyTest=[
  " vm.createContext(context);vm.runInContext(helper,context);",
  " const error=await vm.runInContext(\"(async()=>{try{await feedSafeApiRequest('/api/feeds/status')}catch(e){return e.message}})()\",context);",
  " assert.equal(error,'Temporary upstream failure');assert.equal(seen.options.headers.authorization,'Bearer session-token');assert.equal(seen.options.method,'GET');assert.equal(tokenCleared,false,'transient feed status errors must not clear the login token');",
+ "});",
+ "test('EPSS refresh queries only locally tracked CVEs and never expands the full CSV archive',()=>{",
+ " const server=fs.readFileSync('server.js','utf8'),html=fs.readFileSync('public/index.html','utf8');",
+ " const start=server.indexOf('async function syncEpssScores(force=true){'),end=server.indexOf('function saveSettings(){write(SETTINGS,settings)}',start);assert.ok(start>=0&&end>start,'EPSS synchronization function must exist');const sync=server.slice(start,end);",
+ " assert.ok(sync.includes('epss-local-batch-lookup-v1')||server.includes('epss-local-batch-lookup-v1'),'bounded EPSS implementation marker must exist');",
+ " assert.ok(sync.includes(\"URLS.epss+'?cve='\")&&sync.includes('batch.join(\\',\\')'),'EPSS must query local CVEs in batches');",
+ " assert.ok(sync.includes('AbortSignal.timeout(30000)'),'EPSS lookup must have a bounded request timeout');",
+ " assert.equal(sync.includes('gunzipSync'),false,'EPSS must not synchronously expand the full CSV archive');assert.equal(sync.includes('arrayBuffer()'),false,'EPSS must not buffer the full CSV archive');",
+ " assert.ok(html.includes(\"feedSafeApiRequest('/api/feeds/status')\"),'scanner status polling must use the safe request helper');assert.equal(html.includes(\"api('/api/feeds/status')\"),false,'scanner must not use the shared auth-clearing API wrapper for status polling');",
+ " for(const marker of ['signal:AbortSignal.timeout(30000)','Fetching NVD published vulnerabilities','FIRST EPSS:'])assert.ok(server.includes(marker),'missing bounded refresh behavior: '+marker);",
  "});"
 ].join('\n');
 fs.mkdirSync('tests',{recursive:true});
