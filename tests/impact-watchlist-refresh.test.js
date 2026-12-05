@@ -9,5 +9,5 @@ test('high-risk CVE / EPSS watchlist shows totals and scanner refreshes feeds be
  const fetchIndex=html.indexOf("api('/api/feeds/refresh',{})");
  const scanIndex=html.indexOf("api('/api/scan',{})",fetchIndex);
  assert.ok(fetchIndex>=0&&scanIndex>fetchIndex,'latest configured feeds must refresh before the impact scan');
- assert.ok(html.includes('Fetching feeds and scanning'),'scanner must show progress while refreshing');
+ assert.ok(html.includes('Refreshing feeds…')&&html.includes('Running impact scan…'),'scanner must show progress while refreshing and scanning');
 });

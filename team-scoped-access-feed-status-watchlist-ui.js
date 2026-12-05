@@ -42,7 +42,8 @@ function replaceOnce(source,before,after,label){
    ' const notificationQueue=elevated?(db.notificationQueue||[]):(db.notificationQueue||[]).filter(item=>owns(item)||resultIds.has(String(item.resultId||\"\")));',
    ' const visibleTeams=elevated?teams:(teams||[]).filter(team=>allowed.has(String(team.id||\"\")));',
    ' const notifications=(assignedNotifications(user)||[]).filter(item=>elevated||owns(item)||resultIds.has(String(item.resultId||\"\")));',
-   ' return {...db,inventory,onPremInventory,results,products,advisories,auditLog,notificationQueue,feedLog:elevated?(db.feedLog||[]):[],teams:visibleTeams,currentUser:cleanUser(user),notifications,notificationQueueCount:elevated?(db.notificationQueue||[]).filter(x=>x.status===\"Pending review\").length:notificationQueue.filter(x=>x.status===\"Pending review\").length,priorityRules:settings.priorityRules};',
+   ' const remediationSummary={total:results.length,patched:results.filter(x=>x.status==="Verified Patched").length,patchApplied:results.filter(x=>x.status==="Patch Applied").length,validationPending:results.filter(x=>x.status==="Validation Pending").length,open:results.filter(x=>["Open","Acknowledged","In Progress"].includes(x.status||"Open")).length};',
+   ' return {...db,inventory,onPremInventory,results,products,advisories,auditLog,notificationQueue,feedLog:elevated?(db.feedLog||[]):[],teams:visibleTeams,currentUser:cleanUser(user),notifications,notificationQueueCount:elevated?(db.notificationQueue||[]).filter(x=>x.status===\"Pending review\").length:notificationQueue.filter(x=>x.status===\"Pending review\").length,remediationSummary,priorityRules:settings.priorityRules};',
    '}',
    'function feedRefreshSnapshot(){return {...feedRefreshStatus,running:!!feedRunBusy,phase:feedRunBusy?(feedRefreshStatus.phase||\"Refreshing threat feeds\"):feedRefreshStatus.phase}}',
    'function beginFeedRefreshStatus(actor,phase){feedRefreshStatus={...feedRefreshStatus,running:true,startedAt:new Date().toISOString(),startedBy:actor?.displayName||actor?.username||String(actor||\"System\"),phase:phase||\"Refreshing threat feeds\",lastError:\"\"}}',
@@ -280,5 +281,4 @@ function replaceOnce(source,before,after,label){
  }
 }
 
-if(fs.existsSync('tests/smoke-test.js')){const lines=fs.readFileSync('tests/smoke-test.js','utf8').split('\n');console.log('DIAGNOSTIC smoke-test lines: '+JSON.stringify(lines.slice(124,136).map((line,index)=>(index+125)+': '+line)));}
 console.log('Applied team-scoped data access, shared live feed-refresh status, watchlist sorting and responsive layout.');
