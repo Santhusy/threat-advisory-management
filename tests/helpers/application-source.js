@@ -27,7 +27,13 @@ function readFrontendSource() {
 }
 
 function readServerSource() {
-  return fs.readFileSync(path.join(sourceRoot, 'server.js'), 'utf8');
+  const server = fs.readFileSync(path.join(sourceRoot, 'server.js'), 'utf8');
+  const routesDirectory = path.join(sourceRoot, 'routes');
+  const routes = fs.readdirSync(routesDirectory)
+    .filter(name => name.endsWith('.js'))
+    .sort()
+    .map(name => fs.readFileSync(path.join(routesDirectory, name), 'utf8'));
+  return [server, ...routes].join('\\n');
 }
 
 module.exports = {
