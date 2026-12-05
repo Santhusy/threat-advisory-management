@@ -270,6 +270,35 @@ input:focus, select:focus, textarea:focus {
   border-color: #3b82f6;
   box-shadow: var(--focus);
 }
+/* Compact native checkboxes: preserve familiar click behavior and a clear checked state. */
+input[type="checkbox"] {
+  appearance: auto;
+  -webkit-appearance: checkbox;
+  width: 14px;
+  min-width: 14px;
+  height: 14px;
+  min-height: 14px;
+  margin: 0 7px 0 0;
+  padding: 0;
+  border: 1px solid #94a3b8;
+  border-radius: 3px;
+  accent-color: #2563eb;
+  vertical-align: -2px;
+  cursor: pointer;
+  box-shadow: none;
+}
+input[type="checkbox"]:focus-visible {
+  outline: 2px solid #60a5fa;
+  outline-offset: 2px;
+}
+input[type="checkbox"]:disabled {
+  opacity: .55;
+  cursor: not-allowed;
+}
+html[data-theme="dark"] input[type="checkbox"] {
+  accent-color: #60a5fa;
+}
+
 .field label {
   margin-bottom: 6px;
   color: #475569;
