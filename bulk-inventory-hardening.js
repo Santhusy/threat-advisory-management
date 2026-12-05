@@ -150,7 +150,7 @@ function replaceOnce(source,before,after,label){
     "let inventoryScanStatus=null;for(let attempt=0;attempt<500;attempt++){inventoryScanStatus=await (await fetch(base+'/api/inventory-upload/status',{headers:{authorization:'Bearer '+token}})).json();if(!inventoryScanStatus.queued&&!inventoryScanStatus.running)break;await new Promise(resolve=>setTimeout(resolve,20));}",
     "assert.ok(inventoryScanStatus&&inventoryScanStatus.lastCompletedAt,'background inventory impact scan should finish');assert.equal(inventoryScanStatus.lastError,'');",
     "/* bulk-inventory-async-smoke-v1 */"
-   ].join('\\n');
+   ].join('\n');
    if(!tests.includes(before))throw new Error('Bulk inventory hardening failed: original inventory upload smoke assertion was not found');
    tests=tests.replace(before,after);
    fs.writeFileSync(file,tests);
