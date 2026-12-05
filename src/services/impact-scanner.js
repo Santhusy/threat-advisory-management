@@ -12,7 +12,6 @@ function createImpactScanner(getContext) {
       appendRemediationAudit, queueAutomaticAffectedEmail, saveDb,
       processImpactEmailOutbox
     } = getContext();
-}){
  const scanComponents=Array.isArray(options.components)&&options.components.length?new Set(options.components.map(norm).filter(Boolean)):null,previousScanResults=[...(db.results||[])];dedupeAdvisoryRecords();const scanAdvisories=scanComponents?db.advisories.filter(a=>scanComponents.has(norm(a.component))):db.advisories;let __impactScanned=0,__impactMatches=0,__impactTotal=scanAdvisories.length;updateImpactScanProgress(0,__impactTotal,0);
  const previousByTracking=new Map(),previousByLegacy=new Map();
  for(const old of db.results){if(old.trackingKey)previousByTracking.set(old.trackingKey,old);const legacy=legacyResultTrackingKey(old);if(!previousByLegacy.has(legacy))previousByLegacy.set(legacy,old)}
