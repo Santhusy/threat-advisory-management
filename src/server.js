@@ -1,5 +1,11 @@
 const http=require('node:http'),fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),zlib=require('node:zlib');
-const PORT=Number(process.env.PORT||3000),HOST=process.env.HOST||'0.0.0.0',ROOT=__dirname,PUBLIC=path.join(ROOT,'public'),DATA=process.env.DATA_DIR||path.join(ROOT,'data');
+const { send, body, download } = require('./http/http-utils');
+const { hash, verify, safeSecretEqual } = require('./auth/passwords');
+const { cleanUser } = require('./auth/user-serializer');
+const { norm, verCmp, assess } = require('./domain/versioning');
+const { csvEscape, csvBuffer, parseCsv } = require('./http/csv');
+const { cleanXml, feedItems, cvesIn, severity, rangesV5, parseCve5, parseNvdItem, parseEuvdIds, normalizeRecord } = require('./integrations/advisory-parsers');
+const PORT=Number(process.env.PORT||3000),HOST=process.env.HOST||'0.0.0.0',ROOT=path.resolve(__dirname,'..'),PUBLIC=path.join(ROOT,'public'),DATA=process.env.DATA_DIR||path.join(ROOT,'data');
 fs.mkdirSync(DATA,{recursive:true});
 const DB=path.join(DATA,'workspace.json'),USERS=path.join(DATA,'users.json'),TEAMS=path.join(DATA,'teams.json'),SETTINGS=path.join(DATA,'settings.json');
 const sessions=new Map();
@@ -95,47 +101,12 @@ function feedRefreshSnapshot(){return {...feedRefreshStatus,running:!!feedRunBus
 function beginFeedRefreshStatus(actor,phase){feedRefreshStatus={...feedRefreshStatus,running:true,startedAt:new Date().toISOString(),startedBy:actor?.displayName||actor?.username||String(actor||"System"),phase:phase||"Refreshing threat feeds",lastError:""}}
 function setFeedRefreshPhase(phase){feedRefreshStatus={...feedRefreshStatus,phase:String(phase||"Refreshing threat feeds")}}
 function finishFeedRefreshStatus(error){feedRefreshStatus={...feedRefreshStatus,running:false,phase:error?"Failed":"Completed",lastCompletedAt:new Date().toISOString(),lastError:error?String(error.message||error):""};if(typeof scheduleImpactScanJob==='function')scheduleImpactScanJob()}
-function send(res,status,obj,headers={}){res.writeHead(status,{'content-type':'application/json; charset=utf-8','cache-control':'no-store',...headers});res.end(JSON.stringify(obj));}
-function body(req){return new Promise((ok,no)=>{let s='';req.on('data',c=>{s+=c;if(s.length>1e7)no(Error('Request too large'))});req.on('end',()=>{try{ok(JSON.parse(s||'{}'))}catch(e){no(e)}});req.on('error',no)})}
-function hash(pass,salt=crypto.randomBytes(16).toString('hex')){return {salt,hash:crypto.scryptSync(pass,salt,64).toString('hex')}}
-function verify(pass,u){try{return crypto.timingSafeEqual(Buffer.from(hash(pass,u.salt).hash,'hex'),Buffer.from(u.passwordHash,'hex'))}catch{return false}}
-function safeSecretEqual(a,b){const aa=Buffer.from(String(a||'')),bb=Buffer.from(String(b||''));return aa.length===bb.length&&aa.length>0&&crypto.timingSafeEqual(aa,bb)}
-function cleanUser(u){return {id:u.id,username:u.username,displayName:u.displayName,role:u.role,teamIds:u.teamIds||[],email:u.email||'',isSpoc:!!u.isSpoc,active:u.active!==false,createdAt:u.createdAt}}
 function visibleResults(user){if(user.role==='admin'||user.role==='superadmin')return db.results;const tids=user.teamIds||[];return db.results.filter(r=>(r.assignedTo===user.id)||(r.teamId&&tids.includes(r.teamId)));}
 function assignedNotifications(user){return visibleResults(user).filter(r=>r.assignedTo===user.id&&['IMPACTED','LIKELY IMPACTED','VERIFY MATCH'].includes(r.verdict)&&!['Verified Patched','Not Affected','False positive','Accepted risk'].includes(r.status)).map(r=>({id:r.id,cve:r.cve||r.advisoryId,component:r.component,product:r.product,severity:r.severity,verdict:r.verdict,status:r.status||'Open',assignedAt:r.assignedAt||r.updatedAt||''}));}
-function csvEscape(v){const x=String(v??'');return /[\",\r\n]/.test(x)?'\"'+x.replace(/\"/g,'\"\"')+'\"':x}
-function csvBuffer(rows){const keys=[...new Set(rows.flatMap(r=>Object.keys(r)))];return Buffer.from([keys.map(csvEscape).join(','),...rows.map(r=>keys.map(k=>csvEscape(Array.isArray(r[k])?r[k].join('; '):typeof r[k]==='object'&&r[k]!==null?JSON.stringify(r[k]):r[k])).join(','))].join('\r\n'),'utf8')}
-function parseCsv(text){const rows=[];let row=[],cell='',q=false;for(let i=0;i<text.length;i++){const c=text[i];if(q){if(c==='\"'&&text[i+1]==='\"'){cell+='\"';i++}else if(c==='\"')q=false;else cell+=c}else if(c==='\"')q=true;else if(c===','){row.push(cell);cell=''}else if(c==='\n'){row.push(cell.replace(/\r$/,''));rows.push(row);row=[];cell=''}else cell+=c}if(cell.length||row.length){row.push(cell.replace(/\r$/,''));rows.push(row)}if(!rows.length)return [];const headers=rows.shift().map(x=>x.trim());return rows.filter(r=>r.some(x=>x.trim())).map(r=>Object.fromEntries(headers.map((h,i)=>[h,r[i]??''])))}
-function download(res,name,buf,type='text/csv; charset=utf-8'){res.writeHead(200,{'content-type':type,'content-disposition':`attachment; filename="${name}"`,'content-length':buf.length,'cache-control':'no-store'});res.end(buf);}
 function cookieToken(req){const h=req.headers.authorization||'';if(h.startsWith('Bearer '))return h.slice(7);const c=req.headers.cookie||'';const m=c.match(/(?:^|;\s*)tas_session=([^;]+)/);return m?decodeURIComponent(m[1]):''}
 function auth(req){const t=cookieToken(req),key=sessionKey(t),sid=sessions.get(key),expires=sessionExpires.get(key)||0;if(!sid)return null;if(expires<=Date.now()){sessions.delete(key);sessionExpires.delete(key);persistSessions();return null}const u=users.find(x=>x.id===sid&&x.active!==false);return u?{user:u,token:t,sessionKey:key}:null}
 function requireAuth(req,res){const a=auth(req);if(!a){send(res,401,{error:'Please sign in again.'});return null}return a}
 function requireRole(a,res,roles){if(a.user.role==='superadmin'||roles.includes(a.user.role))return true;send(res,403,{error:'You do not have permission to perform this action.'});return false}
-function norm(x){return String(x||'').trim().toLowerCase()}
-function verCmp(a,b){const aa=String(a||'').replace(/^v/i,'').split(/[.+-]/),bb=String(b||'').replace(/^v/i,'').split(/[.+-]/);for(let i=0;i<Math.max(aa.length,bb.length);i++){let x=aa[i]||'0',y=bb[i]||'0',nx=Number(x),ny=Number(y),c=!Number.isNaN(nx)&&!Number.isNaN(ny)?nx-ny:x.localeCompare(y);if(c)return c>0?1:-1}return 0}
-function assess(a,i,match){
- const v=String(i.version||'').trim(),aff=String(a.affected||'').trim(),fix=String(a.fixed||'').trim();
- let verdict='VERIFY MATCH',check='Affected-version details not sufficient';
- if(!aff&&!fix)check='Affected versions / fixed version not provided';
- else if(!v)check='Inventory version missing';
- else if(fix&&verCmp(v,fix)>=0){verdict='NOT AFFECTED';check='Version is at or above fixed version'}
- else if(aff.toLowerCase()==='all'){verdict='IMPACTED';check='All versions are affected'}
- else if(aff){
-  const ranges=aff.split(';').map(x=>x.trim()).filter(Boolean);let evaluated=false,hit=false;
-  for(const range of ranges){
-   if(range.toLowerCase()==='all'){evaluated=true;hit=true;break}
-   const tokens=range.match(/(>=|<=|>|<|=)\s*([\w.+*-]+)/g)||[];
-   if(!tokens.length)continue;
-   let ok=true;
-   for(const token of tokens){const m=token.match(/(>=|<=|>|<|=)\s*([\w.+*-]+)/);if(!m)continue;const c=verCmp(v,m[2]);if(m[1]==='>='&&c<0||m[1]==='<='&&c>0||m[1]==='>'&&c<=0||m[1]==='<'&&c>=0||m[1]==='='&&c!==0)ok=false}
-   evaluated=true;if(ok){hit=true;break}
-  }
-  if(evaluated){verdict=hit?'IMPACTED':'NOT AFFECTED';check=hit?'Version matches affected-version range':'Version is outside affected-version ranges'}
-  else check='Affected-version statement requires manual verification';
- }
- if(match==='Partial'&&verdict==='IMPACTED')verdict='LIKELY IMPACTED';
- return {verdict,versionCheck:check};
-}
 function findInventoryOwner(owner){const q=norm(owner);return users.find(u=>u.active!==false&&(norm(u.email)===q||norm(u.username)===q||norm(u.displayName)===q))||null}
 function queueDraft(result,scope){
  const priority=priorityFor(result);
@@ -319,15 +290,8 @@ async function syncEpssScores(force=true){
 }
 function saveSettings(){write(SETTINGS,settings)}
 function markSource(id,status,error='',records=0){settings.sourceMeta=settings.sourceMeta||{};settings.sourceMeta[id]={lastChecked:new Date().toISOString(),lastStatus:status,lastError:error||'',lastRecords:Number(records)||0};}
-function cleanXml(x){return String(x||'').replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g,'$1').replace(/<[^>]+>/g,' ').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&#39;|&apos;/g,"'").replace(/&amp;/g,'&').replace(/\s+/g,' ').trim()}
-function feedItems(xml){const out=[];const re=/<(item|entry)\b[\s\S]*?<\/\1>/gi;let m;while((m=re.exec(xml))){const b=m[0],tag=n=>{const z=b.match(new RegExp('<'+n+'(?:\\s[^>]*)?>([\\s\\S]*?)</'+n+'>','i'));return z?z[1]:''};let link=cleanXml(tag('link'));if(!link){const z=b.match(/<link[^>]*href=["']([^"']+)["']/i);link=z?z[1]:''}const d=Date.parse(cleanXml(tag('pubDate')||tag('published')||tag('updated')));out.push({title:cleanXml(tag('title')),text:cleanXml(tag('description')||tag('summary')||tag('content')||tag('content:encoded')),link,date:Number.isNaN(d)?0:d})}return out}
-function cvesIn(t){return [...new Set((String(t||'').match(/CVE-\d{4}-\d{4,7}/gi)||[]).map(x=>x.toUpperCase()))]}
-function severity(score){const n=Number(score);return !Number.isFinite(n)?'':n>=9?'Critical':n>=7?'High':n>=4?'Medium':'Low'}
-function rangesV5(versions,defaultStatus){const ranges=[],fixed=[];for(const v of versions||[]){if(String(v.status).toLowerCase()!=='affected'||String(v.versionType||'').toLowerCase()==='git')continue;const st=String(v.version??'').trim(),valid=/\d/.test(st)&&st!=='0'&&!/^unspecified$/i.test(st);let r='';if(v.lessThan){r=(valid?'>='+st+' ':'')+'<'+v.lessThan;if(!fixed.includes(String(v.lessThan)))fixed.push(String(v.lessThan))}else if(v.lessThanOrEqual)r=(valid?'>='+st+' ':'')+'<='+v.lessThanOrEqual;else if(valid)r='='+st.replace(/\*/g,'x');else r='all';if(!ranges.includes(r))ranges.push(r)}if(!ranges.length&&String(defaultStatus||'').toLowerCase()==='affected')ranges.push('all');return {affected:ranges.includes('all')?'all':ranges.join('; '),fixed:fixed.length===1?fixed[0]:''}}
-function parseCve5(rec,id){if(!rec?.cveMetadata||String(rec.cveMetadata.state||'PUBLISHED').toUpperCase()!=='PUBLISHED')return null;const md=rec.cveMetadata,cna=rec.containers?.cna||{},adp=rec.containers?.adp||[];let scores=[];for(const block of [cna,...adp])for(const m of block.metrics||[])for(const k of ['cvssV4_0','cvssV3_1','cvssV3_0'])if(m[k]?.baseScore!==undefined)scores.push(Number(m[k].baseScore));const cvss=scores.length?Math.max(...scores):'';const desc=(cna.descriptions||[]).find(x=>/^en/i.test(x.lang||''))?.value||cna.title||'';let aff=cna.affected?.length?cna.affected:[];if(!aff.length)for(const a of adp)if(a.affected?.length){aff=a.affected;break}const comps=[],seen=new Set();for(const a of aff){const product=String(a.product||a.packageName||'').trim();if(!product||/^(n\/a|unknown|unspecified)$/i.test(product))continue;const key=String(a.vendor||'')+'/'+product;if(seen.has(key))continue;seen.add(key);const rg=rangesV5(a.versions,a.defaultStatus);comps.push({vendor:String(a.vendor||'').trim(),product,name:product,affected:rg.affected,fixed:rg.fixed})}const cve=String(md.cveId||id||'').toUpperCase();const references=(cna.references||[]).map(x=>({url:String(x.url||''),name:String(x.name||''),tags:x.tags||[]})).filter(x=>/^https?:\/\//i.test(x.url));return {cve,published:md.datePublished||'',cvss,severity:severity(cvss),description:desc,components:comps.slice(0,30),references,url:'https://www.cve.org/CVERecord?id='+cve,source:'CVE Program',lastModified:md.dateUpdated||''}}
 function cveRawUrl(id){const m=String(id).match(/^CVE-(\d{4})-(\d+)$/i);return m?URLS.cveRaw+m[1]+'/'+Math.floor(Number(m[2])/1000)+'xxx/'+id.toUpperCase()+'.json':URLS.cveApi+id}
 async function getCveRecord(id){try{return parseCve5(await fetchJson(cveRawUrl(id)),id)}catch{try{return parseCve5(await fetchJson(URLS.cveApi+id),id)}catch{return null}}}
-function parseNvdItem(item){const c=item?.cve;if(!c?.id||String(c.vulnStatus||'').toLowerCase()==='rejected')return null;const metrics=c.metrics||{};let pick=null;for(const k of ['cvssMetricV31','cvssMetricV30','cvssMetricV40']){if(metrics[k]?.length){pick=metrics[k].find(x=>x.type==='Primary')||metrics[k][0];break}}const score=pick?.cvssData?.baseScore??'';let comps=[];const by=new Map();function walk(nodes){for(const n of nodes||[]){for(const mt of n.cpeMatch||[]){if(mt.vulnerable===false)continue;const p=String(mt.criteria||'').split(':');if(!p[4]||!['a','o'].includes(p[2]))continue;const key=p[3]+'/'+p[4];let x=by.get(key);if(!x){x={vendor:p[3],product:p[4],name:p[4].replace(/_/g,'-'),ranges:[],fixed:[]};by.set(key,x)}let r=[];if(mt.versionStartIncluding)r.push('>='+mt.versionStartIncluding);if(mt.versionStartExcluding)r.push('>'+mt.versionStartExcluding);if(mt.versionEndIncluding)r.push('<='+mt.versionEndIncluding);if(mt.versionEndExcluding){r.push('<'+mt.versionEndExcluding);if(!x.fixed.includes(mt.versionEndExcluding))x.fixed.push(mt.versionEndExcluding)}const range=r.join(' ')||((p[5]&&p[5]!=='*'&&p[5]!=='-')?'='+p[5]:'all');if(!x.ranges.includes(range))x.ranges.push(range)}walk(n.children)}}for(const configuration of c.configurations||[])walk(configuration.nodes);comps=[...by.values()].map(x=>({vendor:x.vendor,product:x.product,name:x.name,affected:x.ranges.includes('all')?'all':x.ranges.join('; '),fixed:x.fixed.length===1?x.fixed[0]:''})).slice(0,30);const references=(c.references||[]).map(x=>({url:String(x.url||''),name:String(x.source||''),tags:x.tags||[]})).filter(x=>/^https?:\/\//i.test(x.url));return {cve:c.id,published:c.published||'',lastModified:c.lastModified||'',cvss:score,severity:pick?.cvssData?.baseSeverity||severity(score),description:(c.descriptions||[]).find(d=>d.lang==='en')?.value||'',components:comps,references,url:'https://nvd.nist.gov/vuln/detail/'+c.id,source:'NVD'}}
 async function enrichFromNvd(ids){
  const out=new Map(),headers=settings.nvdApiKey?{'apiKey':settings.nvdApiKey}:{};
  for(let i=0;i<ids.length;i++){
@@ -371,8 +335,6 @@ async function fetchJsonWithHeaders(url,headers={}){
  }
  throw lastError||Error('Request failed: '+host);
 }
-function parseEuvdIds(data){const arr=Array.isArray(data)?data:(data.items||data.content||data.vulnerabilities||data.results||[]),out=[];for(const x of arr)for(const id of cvesIn([x.aliases,x.id,x.cve,x.cveId,x.alternativeIds,x.alternativeId].flat().join(' ')))if(!out.includes(id))out.push(id);return out}
-function normalizeRecord(r){return {...r,components:r.components||[],cvss:r.cvss===''?'':Number(r.cvss),severity:r.severity||severity(r.cvss),affectedText:(r.components||[]).map(c=>c.name+': '+(c.affected||'n/a')).join(' | '),fixed:(r.components||[]).map(c=>c.fixed).filter(Boolean).join('; ')}}
 function isMajorComponent(comps){const hay=' '+String(comps||'').toLowerCase().replace(/[^a-z0-9.+#]+/g,' ').replace(/\s+/g,' ').trim()+' ';return String(settings.majorList||'').split(/[,;\n]+/).some(x=>{const n=' '+x.toLowerCase().trim()+' ';return n.trim()&&hay.includes(n)})}
 function trackRecord(r,kev,euvd){const score=Number(r.cvss),has=Number.isFinite(score),critical=has&&score>=Number(settings.minCvss??9);return {passes:true,watch:!critical,why:critical?'CVSS threshold':euvd?'ENISA EUVD critical list':kev?'CISA KEV':'Below configured CVSS threshold; retained for tracking'}}
 function upsertAdvisory(r,epss,kev,news,feedSource){
