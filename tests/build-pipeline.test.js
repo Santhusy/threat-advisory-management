@@ -71,11 +71,17 @@ test('shared helpers have been removed from the server entry module', () => {
 test('frontend markup loads its stylesheet and JavaScript as external assets', () => {
   assert.ok(markup.includes('<link rel="stylesheet" href="/css/app.css">'));
   const scriptPaths = [...markup.matchAll(/<script\b[^>]*src="(\/js\/[^"]+\.js)"[^>]*><\/script>/g)].map(match => match[1]);
-  assert.equal(scriptPaths.length, 14, 'All original script blocks should remain as ordered external scripts');
+  assert.equal(scriptPaths.length, 18, 'All feature scripts should remain as ordered external scripts');
   for (const asset of scriptPaths) {
     assert.ok(fs.existsSync(path.join(root, 'src/public', asset.replace(/^\//, ''))), 'Missing frontend asset: ' + asset);
   }
   assert.ok(fs.existsSync(path.join(root, 'src/public/css/app.css')));
+  for (const feature of [
+    '01a-dashboard-render.js',
+    '01b-products-inventory.js',
+    '01c-threat-intelligence.js',
+    '01d-advisory-remediation.js'
+  ]) assert.ok(scriptPaths.includes('/js/' + feature), 'Missing feature script: ' + feature);
 });
 
 test('all extracted frontend JavaScript files pass through build syntax validation', () => {
