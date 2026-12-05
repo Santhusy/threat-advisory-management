@@ -40,6 +40,7 @@ node dashboard-team-filter-watchlist-pagination.js
 node team-scoped-access-feed-status-watchlist-ui.js
 node team-scoped-access-feed-status-watchlist-ui.js
 node threavise-premium-ui.js
+node threavise-dashboard-welcome.js
 rm -f .patch-version-verification.js
 npm install --omit=dev
 node --check server.js
