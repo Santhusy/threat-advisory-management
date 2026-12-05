@@ -45,6 +45,7 @@ node impact-scan-async-hardening.js
 node coordinated-refresh-scan.js
 node threavise-premium-ui.js
 node threavise-dashboard-welcome.js
+node enterprise-ui-refinement.js
 node reports-module.js
 rm -f .patch-version-verification.js
 npm install --omit=dev
