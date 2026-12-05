@@ -39,7 +39,7 @@ The build copies from `src/`, validates the server and browser JavaScript, insta
 5. Keep `package.json` as the canonical version and dependency manifest. Use the committed lockfile for repeatable installs.
 6. Keep secrets, credentials, local user data, `.env` files, `node_modules/` and runtime `data/` out of Git.
 
-The root-level transformation scripts and original ZIP are retained temporarily as historical migration material. They are no longer part of the build path and can be removed after the migration is fully verified.
+Legacy ZIP-based build and transformation files are retained temporarily under the repository root for rollback traceability. They are not executed by the build and will be removed in a separate cleanup once the source migration is accepted.
 
 ## CI
 
