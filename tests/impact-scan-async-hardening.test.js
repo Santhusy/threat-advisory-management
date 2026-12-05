@@ -26,6 +26,7 @@ test('manual scans and bulk inventory uploads share one status-aware scan queue'
  assert.ok(server.includes('function queueInventoryUploadScan('));
  assert.ok(server.includes('settings.impactScanJobStatus=impactScanStatusSnapshot()'),'scan job status must be persisted');
  assert.ok(server.includes('Resuming an interrupted impact scan.'),'queued/running scans must be recoverable after restart');
+ assert.ok(server.includes('restoredImpactScanJob.pendingComponents'),'a restart must also recover components queued during an active scan');
  assert.ok(server.includes('if(impactScanJobStatus.status===\'Queued\')scheduleImpactScanJob()'),'interrupted queued scans must resume on server startup');
  assert.ok(server.includes('function waitForImpactScanJob('));
  assert.ok(server.includes("u.pathname==='/api/scan/status'"));
