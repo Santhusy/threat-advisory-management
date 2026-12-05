@@ -31,6 +31,7 @@ node hybrid-auth-superadmin.js
 node auth-config-backend.js
 node auth-config-ui.js
 node impact-email-notifications.js
+node remediation-audit-trail.js
 rm -f .patch-version-verification.js
 npm install --omit=dev
 node --check server.js
