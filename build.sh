@@ -8,6 +8,13 @@ if [[ ! -f "$ARCHIVE" ]]; then
   echo "Missing application-source.zip. Add the application source ZIP to the repository root."
   exit 1
 fi
+PACKAGE_MANIFEST="$(mktemp)"
+cleanup() {
+  rm -rf .app-unpack
+  rm -f "$PACKAGE_MANIFEST" .patch-version-verification.js
+}
+trap cleanup EXIT
+cp package.json "$PACKAGE_MANIFEST"
 rm -rf .app-unpack
 mkdir .app-unpack
 unzip -q "$ARCHIVE" -d .app-unpack
@@ -16,6 +23,7 @@ if [[ ! -f .app-unpack/work479/server.js || ! -f .app-unpack/work479/public/inde
   exit 1
 fi
 cp -a .app-unpack/work479/. .
+cp "$PACKAGE_MANIFEST" package.json
 rm -rf .app-unpack
 node team-impact-comparison-chart.js
 node harden-for-hosting.js
