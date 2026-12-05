@@ -35,6 +35,7 @@ node remediation-audit-trail.js
 node remediation-lifecycle-expand.js
 node impact-watchlist-scanner-refresh.js
 node dashboard-team-filter-watchlist-pagination.js
+node team-scoped-access-feed-status-watchlist-ui.js
 rm -f .patch-version-verification.js
 npm install --omit=dev
 node --check server.js

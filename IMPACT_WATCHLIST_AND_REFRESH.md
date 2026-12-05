@@ -10,3 +10,16 @@ The High-risk CVE / EPSS watchlist includes only Critical / High CVSS, CISA Know
 ## Latest Impact Findings team filter
 
 A team dropdown filters the Latest Impact Findings table to All teams or one selected team. The table shows how many currently displayed findings match the selection. Changing the filter collapses any expanded row timelines.
+
+
+## Team-level data visibility
+
+Team users receive dashboard results, Product Inventory, on-premises inventory, products, related advisories and remediation audit events only for the team IDs assigned to their account. Direct access to another team's finding by ID is denied. Admin and Super Admin can view all teams. Team inventory writes are merged without overwriting other teams' records.
+
+## Shared feed-refresh status
+
+A single server-side feed-refresh status is available to all authenticated users. A refresh already in progress returns an informational response rather than a conflict error. The dashboard displays who started the refresh, the active phase and elapsed time, and updates until the refresh completes or fails. The Impact Scanner waits for an already-running refresh before starting its scan.
+
+## Watchlist sorting and mobile layout
+
+The Critical / High / high-EPSS watchlist can be sorted by EPSS or CVSS from high to low or low to high. Sorting is applied before pagination. Typography, metrics and table overflow adapt to narrow mobile screens.
