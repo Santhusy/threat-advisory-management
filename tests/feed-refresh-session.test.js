@@ -1,7 +1,8 @@
 'use strict';
-const test=require('node:test');const assert=require('node:assert/strict');const fs=require('node:fs');const vm=require('node:vm');
+
+const { readFrontendSource } = require('./helpers/application-source');const test=require('node:test');const assert=require('node:assert/strict');const fs=require('node:fs');const vm=require('node:vm');
 test('Feed status and passive data refresh use a transport that never clears the login token on transient errors',async()=>{
- const html=fs.readFileSync('public/index.html','utf8');
+ const html=readFrontendSource();
  const start=html.indexOf('async function feedSafeApiRequest(path,body){'),marker='return payload}',end=html.indexOf(marker,start)+marker.length;assert.ok(start>=0&&end>marker.length,'auth-safe feed transport must be present');const helper=html.slice(start,end);
  assert.ok(html.includes("feedSafeApiRequest('/api/feeds/status')"),'feed status polling must use the auth-safe transport');
  assert.ok(html.includes("feedSafeApiRequest('/api/data')"),'passive data refresh must use the auth-safe transport');
@@ -12,7 +13,7 @@ test('Feed status and passive data refresh use a transport that never clears the
  assert.equal(error,'Temporary upstream failure');assert.equal(seen.options.headers.authorization,'Bearer session-token');assert.equal(seen.options.method,'GET');assert.equal(tokenCleared,false,'transient feed status errors must not clear the login token');
 });
 test('EPSS refresh queries only locally tracked CVEs and never expands the full CSV archive',()=>{
- const server=fs.readFileSync('server.js','utf8'),html=fs.readFileSync('public/index.html','utf8');
+ const server=fs.readFileSync('src/server.js','utf8'),html=readFrontendSource();
  const start=server.indexOf('async function syncEpssScores(force=true){'),end=server.indexOf('function saveSettings(){write(SETTINGS,settings)}',start);assert.ok(start>=0&&end>start,'EPSS synchronization function must exist');const sync=server.slice(start,end);
  assert.ok(sync.includes('epss-local-batch-lookup-v1')||server.includes('epss-local-batch-lookup-v1'),'bounded EPSS implementation marker must exist');
  assert.ok(sync.includes("URLS.epss+'?cve='")&&sync.includes('batch.join(\',\')'),'EPSS must query local CVEs in batches');
