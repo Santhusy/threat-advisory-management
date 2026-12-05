@@ -280,4 +280,5 @@ function replaceOnce(source,before,after,label){
  }
 }
 
-if(fs.existsSync('tests/smoke-test.js')){const testSource=fs.readFileSync('tests/smoke-test.js','utf8').split('\\n');console.log('DIAGNOSTIC smoke-test.js lines 125-136:\\n'+testSource.slice(124,136).map((line,index)=>(index+125)+': '+line).join('\\n'));}\nconsole.log('Applied team-scoped data access, shared live feed-refresh status, watchlist sorting and responsive layout.');
+if(fs.existsSync('tests/smoke-test.js')){const lines=fs.readFileSync('tests/smoke-test.js','utf8').split('\n');console.log('DIAGNOSTIC smoke-test lines: '+JSON.stringify(lines.slice(124,136).map((line,index)=>(index+125)+': '+line)));}
+console.log('Applied team-scoped data access, shared live feed-refresh status, watchlist sorting and responsive layout.');
