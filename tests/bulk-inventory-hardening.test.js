@@ -35,7 +35,7 @@ test('Inventory CSV upload sends plain UTF-8 text and shows asynchronous scan pr
  assert.ok(html.includes('bulk-inventory-text-upload-v1'));
  assert.ok(html.includes("const csv=await file.text()"));
  assert.ok(html.includes("api('/api/inventory-upload',{csv,teamId,productId,spocId})"));
- assert.ok(html.includes("api('/api/inventory-upload/status')"));
+ assert.ok(html.includes("request('/api/inventory-upload/status')"));
  assert.ok(html.includes('inventoryScanProgressBanner'));
  assert.ok(html.includes('Impact analysis running:'));
  const start=html.indexOf('const csv=await file.text()');
