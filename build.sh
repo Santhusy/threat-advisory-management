@@ -30,7 +30,14 @@ node set-feed-refresh-15m.js
 node hybrid-auth-superadmin.js
 node auth-config-backend.js
 node auth-config-ui.js
-rm -f .patch-version-verification.js
+base64 -d notifications-audit-sla.js.gz.b64 > .notifications-audit-sla.js.gz
+gzip -dc .notifications-audit-sla.js.gz > .notifications-audit-sla.js
+sed -i -e 's/^routes=/const routes=/' -e 's/^anchor=/const anchor=/' -e 's/^scan=/const scan=/' -e 's/^scanNew=/const scanNew=/' -e 's/"\\n".join(routes)/routes.join("\\n")/' -e '/^const scan=/d' -e '/^const scanNew=/d' -e '/^server=replaceOnce(server,scan,scanNew/d' .notifications-audit-sla.js
+sed -i 's/,criticalAdvisory:false//' .notifications-audit-sla.js
+sed -i "s/,criticalAdvisory:'Email for newly detected Critical advisories'//" .notifications-audit-sla.js
+node -e 'const fs=require("fs"),p=".notifications-audit-sla.js";const s=fs.readFileSync(p,"utf8");fs.writeFileSync(p,s.replace(/runtime\.join\(\x27\\\\n\x27\)/,"runtime.join(\x27\\n\x27)"));'
+node .notifications-audit-sla.js
+rm -f .notifications-audit-sla.js .notifications-audit-sla.js.gz .patch-version-verification.js
 npm install --omit=dev
 node --check server.js
 npm test
