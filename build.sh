@@ -42,10 +42,11 @@ node team-scoped-access-feed-status-watchlist-ui.js
 node feed-refresh-hardening.js
 node bulk-inventory-hardening.js
 node impact-scan-async-hardening.js
+node coordinated-refresh-scan.js
 node threavise-premium-ui.js
 node threavise-dashboard-welcome.js
 node reports-module.js
 rm -f .patch-version-verification.js
 npm install --omit=dev
 node --check server.js
-npm test
+TREAVISE_SCAN_TEST_MODE=1 npm test
