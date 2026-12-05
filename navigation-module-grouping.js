@@ -121,7 +121,7 @@ if(!finalTeams.inner.includes('data-module-tab="teams"')||!finalTeams.inner.incl
 if(html.includes('id="inventory"')||html.includes('id="users"'))throw Error('A child module remains a standalone page');
 if(finalNav.includes('data-page="inventory"')||finalNav.includes('data-page="users"'))throw Error('A child module remains a standalone sidebar entry');
 if(finalNav.includes('data-page="authentication"')||!finalNav.trimEnd().endsWith('data-page="configurations" class="superAdminOnly">⚙ &nbsp; Configurations</button></nav>'))throw Error('Configurations is not the final top-level navigation entry');
-if(/data-module-panel="products" class="module-tab-panel"/.test(finalProducts.inner))throw Error('Product Management permissions were not preserved');
-if(!finalProducts.inner.includes('data-module-panel="inventory" class="module-tab-panel"'))throw Error('Product Inventory access was not preserved');
+if(!finalProducts.inner.includes('class="module-tab-panel adminOnly" id="productsModulePanel" data-module-panel="products"'))throw Error('Product Management permissions were not preserved');
+if(!finalProducts.inner.includes('class="module-tab-panel" id="inventoryModulePanel" data-module-panel="inventory"'))throw Error('Product Inventory access was not preserved');
 if(!html.includes("showModuleTab('products',canManage?'products':'inventory')"))throw Error('Product Inventory is not the default tab for inventory-only roles');
 console.log('Moved Product Inventory inside Product Management and User Management inside Team Management as in-page tabs.');

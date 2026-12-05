@@ -14,8 +14,8 @@ test('Product Management and Product Inventory are tabs on one page',()=>{
  assert.ok(!page('inventory'),'Product Inventory is not a standalone page');
  assert.ok(!navigation.includes('data-page="inventory"'),'Product Inventory is not a sidebar entry');
  assert.ok(!navigation.includes('data-page="products" class="adminOnly"'),'Product Management entry remains available to inventory-only roles');
- assert.ok(products.includes('data-module-panel="products" class="module-tab-panel adminOnly"'),'Product Management permissions remain restricted');
- assert.ok(products.includes('data-module-panel="inventory" class="module-tab-panel"'),'Product Inventory access remains available');
+ assert.ok(products.includes('class="module-tab-panel adminOnly" id="productsModulePanel" data-module-panel="products"'),'Product Management permissions remain restricted');
+ assert.ok(products.includes('class="module-tab-panel" id="inventoryModulePanel" data-module-panel="inventory"'),'Product Inventory access remains available');
  assert.ok(html.includes("showModuleTab('products',canManage?'products':'inventory')"));
 });
 test('Team Management and User Management are tabs on one page',()=>{
