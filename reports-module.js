@@ -167,5 +167,27 @@ const scripts=html.split('<script').slice(1).map((part,index)=>{const a=part.ind
 scripts.forEach((code,index)=>new vm.Script(code,{filename:'reports-module-ui-'+index+'.js'}));
 fs.writeFileSync(htmlFile,html);
 
+// Runtime exercise of all three client report renderers against populated source records.
+const clientRuntimeTest=[
+ "'use strict';",
+ "const test=require('node:test');const assert=require('node:assert/strict');const fs=require('node:fs');const vm=require('node:vm');",
+ "test('Reports renders populated data for posture, inventory and trend views without runtime errors',()=>{",
+ " const html=fs.readFileSync('public/index.html','utf8'),marker='/* threavise-reports-module-v1 */',start=html.indexOf(marker),endMarker='updateReportsCustomDates();',end=html.indexOf(endMarker,start);",
+ " assert.ok(start>=0&&end>start,'Reports client code must be present');",
+ " const code=html.slice(start,end+endMarker.length),nodes=new Map(),defaults={reportsPeriod:'12',reportsGranularity:'monthly',reportsType:'posture'};",
+ " const getNode=id=>{if(!nodes.has(id))nodes.set(id,{value:defaults[id]||'',innerHTML:'',textContent:'',hidden:false,selectedOptions:[{textContent:'Last 12 months'}],classList:{add(){}},addEventListener(){}});return nodes.get(id)};",
+ " const document={getElementById:getNode,querySelector(){return null},querySelectorAll(){return []}},context={document,window:{print(){}},console};",
+ " vm.createContext(context);vm.runInContext(code,context,{timeout:2000});",
+ " const fixture={generatedAt:new Date().toISOString(),results:[{id:'finding-1',cve:'CVE-2026-10001',product:'Example Platform',component:'Web Server',severity:'Critical',cvss:9.8,epss:0.72,kev:true,status:'Open',teamId:'team-1'},{id:'finding-2',cve:'CVE-2026-10002',product:'Example Platform',component:'Database',severity:'High',cvss:7.5,status:'Verified Patched',teamId:'team-1'}],advisories:[{cve:'CVE-2026-10001',severity:'Critical',cvss:9.8,epss:0.72,kev:true},{cve:'CVE-2026-10002',severity:'High',cvss:7.5}],inventory:[{id:'asset-1',product:'Example Platform',component:'Web Server',version:'1.2.3',environment:'Production',teamId:'team-1',createdAt:new Date().toISOString()},{id:'asset-2',product:'Example Platform',component:'Database',version:'4.5.6',environment:'Production',teamId:'team-1',createdAt:new Date().toISOString()},{id:'asset-3',product:'',component:'Cache',version:'1.0',environment:'Test',teamId:'team-1'}],onPremInventory:[],teams:[{id:'team-1',name:'Infrastructure'}],auditLog:[{event:'Finding identified',changedAt:new Date().toISOString(),resultId:'finding-1'},{event:'Patch verified',changedAt:new Date().toISOString(),resultId:'finding-2'}],snapshots:[{date:new Date().toISOString().slice(0,10),metrics:{totalFindings:2,criticalFindings:1,highFindings:1,openFindings:1,verifiedPatched:1,kevFindings:1,highEpssFindings:1,totalInventory:3,completeInventory:2,incompleteInventory:1,completenessPercent:67,duplicateRecords:0,staleInventory:0,inventoryWithoutUpdateDate:0}}]};",
+ " const fixtureText=JSON.stringify(fixture);vm.runInContext('threaviseReportData = JSON.parse('+JSON.stringify(fixtureText)+')',context,{timeout:1000});",
+ " const host=getNode('reportsReportHost'),type=getNode('reportsType');",
+ " type.value='posture';vm.runInContext('renderThreaviseReports()',context,{timeout:2000});assert.match(host.innerHTML,/Security Posture Report/);assert.match(host.innerHTML,/Month-wise security posture/);",
+ " type.value='inventory';vm.runInContext('renderThreaviseReports()',context,{timeout:2000});assert.match(host.innerHTML,/Inventory Health Report/);assert.match(host.innerHTML,/Month-wise inventory health/);",
+ " type.value='trends';vm.runInContext('renderThreaviseReports()',context,{timeout:2000});assert.match(host.innerHTML,/Vulnerability Trend Analysis/);assert.match(host.innerHTML,/Identified vs. verified patched/);",
+ "});"
+].join('\n');
+fs.mkdirSync(path.join(process.cwd(),'tests'),{recursive:true});
+fs.writeFileSync(path.join(process.cwd(),'tests','reports-client-render.test.js'),clientRuntimeTest);
+
 if(!server.includes("u.pathname==='/api/reports/data'")||!server.includes('recordReportSnapshot();')||!html.includes('data-page="reports" class="adminOnly"')||!html.includes('<section class="page adminOnly" id="reports">')||!html.includes('threavise-reports-module-v1'))throw new Error('Reports module validation failed');
 console.log('Added Admin / Super Admin Reports module: Security Posture, Inventory Health, monthly/quarterly/yearly Vulnerability Trends, custom date ranges, CSV/Excel export, print-to-PDF and daily historical snapshots.');
