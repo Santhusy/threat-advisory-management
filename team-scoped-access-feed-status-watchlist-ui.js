@@ -166,7 +166,7 @@ function replaceOnce(source,before,after,label){
     " if(settings.sourceEnabled?.epss===false)throw Error('FIRST EPSS is disabled in Source Catalog. Enable it before refreshing.');",
     " const last=Date.parse(settings.epssLastSync||'');",
     " if(!force&&last&&Date.now()-last<20*60*60*1000)return {skipped:true,reason:'A successful EPSS synchronization was completed within the last 20 hours.',updated:0,scoreDate:settings.epssScoreDate||null};",
-    " const cves=Array.from(new Set([...(db.advisories||[]),...(db.results||[])].map(x=>String(x.cve||'').trim().toUpperCase()).filter(x=>/^CVE-\\\\d{4}-\\\\d{4,7}$/.test(x))));",
+    " const cves=Array.from(new Set([...(db.advisories||[]),...(db.results||[])].map(x=>String(x.cve||'').trim().toUpperCase()).filter(x=>/^CVE-\\d{4}-\\d{4,7}$/.test(x))));",
     " if(!cves.length)return {skipped:true,reason:'No tracked CVEs are available for EPSS lookup.',updated:0,scoreDate:settings.epssScoreDate||null};",
     " const scoreMap=new Map();let scoreDate='';",
     " for(let offset=0;offset<cves.length;offset+=70){",
