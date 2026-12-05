@@ -78,7 +78,7 @@ const root = process.cwd();
     "  var focused=document.activeElement;if(focused&&active.contains(focused)&&focused.matches('input,textarea,select,[contenteditable=true]'))return;",
     "  busy=true;",
     "  try{",
-    "   var latest=await api('/api/data');",
+    "   var latest=await feedSafeApiRequest('/api/data');",
     "   if(latest.updatedAt&&latest.updatedAt!==db.updatedAt){",
     "    db={...latest,advisories:Array.isArray(latest.advisories)?latest.advisories:[],inventory:Array.isArray(latest.inventory)?latest.inventory:[],results:Array.isArray(latest.results)?latest.results:[],products:Array.isArray(latest.products)?latest.products:[],teams:Array.isArray(latest.teams)?latest.teams:[]};",
     "    teams=db.teams||teams;notifications=Array.isArray(db.notifications)?db.notifications:[];",
