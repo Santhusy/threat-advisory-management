@@ -2,7 +2,7 @@
 const fs=require('node:fs'),path=require('node:path');
 const root=process.cwd(),publicDir=path.join(root,'public'),htmlFile=path.join(publicDir,'index.html');
 let html=fs.readFileSync(htmlFile,'utf8');
-if(html.includes('threavise-premium-ui-v2')){console.log('Threavise branding and premium UI already applied.');process.exit(0);}
+if(html.includes('threavise-premium-ui-v3')){console.log('Threavise branding and premium UI already applied.');process.exit(0);}
 
 const markSvg=[
 '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-labelledby="title desc">',
@@ -19,15 +19,16 @@ const markSvg=[
 ].join('');
 const iconPath=path.join(publicDir,'threavise-mark.svg');
 fs.writeFileSync(iconPath,markSvg);
+const logoDataUri='data:image/svg+xml,'+encodeURIComponent(markSvg);
 
 // Replace the inherited product labels with a single, responsive brand lockup.
-const sidebarBrand='<div class="brand threavise-sidebar-brand" aria-label="Threavise Security Intelligence"><span class="threavise-brand-lockup"><img class="threavise-mark" src="/threavise-mark.svg" alt=""><span class="threavise-wordmark">Threa<span>vise</span></span></span><small>SECURITY INTELLIGENCE</small></div>';
+const sidebarBrand='<div class="brand threavise-sidebar-brand" aria-label="Threavise Security Intelligence"><span class="threavise-brand-lockup"><img class="threavise-mark" src="'+logoDataUri+'" alt=""><span class="threavise-wordmark">Threa<span>vise</span></span></span><small>SECURITY INTELLIGENCE</small></div>';
 const sidebarBrandPattern=/<div class="brand">[\s\S]*?<\/div>/;
 if(!sidebarBrandPattern.test(html))throw Error('Could not locate the application sidebar brand');
 html=html.replace(sidebarBrandPattern,sidebarBrand);
 
 // Add the same identity above the sign-in / first-admin form.
-const loginBrand='<div class="threavise-login-brand" aria-label="Threavise Security Intelligence"><img src="/threavise-mark.svg" alt=""><div><div class="threavise-wordmark">Threa<span>vise</span></div><div class="threavise-tagline">Threat Intelligence <i>•</i> Impact Assessment <i>•</i> Remediation</div></div></div>';
+const loginBrand='<div class="threavise-login-brand" aria-label="Threavise Security Intelligence"><img src="'+logoDataUri+'" alt=""><div><div class="threavise-wordmark">Threa<span>vise</span></div><div class="threavise-tagline">Threat Intelligence <i>•</i> Impact Assessment <i>•</i> Remediation</div></div></div>';
 const loginAnchor='<div class="authbox">';
 if(!html.includes(loginAnchor))throw Error('Could not locate the sign-in panel');
 if(!html.includes('threavise-login-brand'))html=html.replace(loginAnchor,loginAnchor+loginBrand);
@@ -37,8 +38,8 @@ html=html.replace(/<title\b[^>]*>[\s\S]*?<\/title>/i,'<title>Threavise | Securit
 html=html.replaceAll('Threat Advisory Management Platform','Threavise | Security Intelligence');
 html=html.replaceAll('Threat Advisory Management','Threavise');
 html=html.replaceAll('SECURITY OPERATIONS PLATFORM','SECURITY INTELLIGENCE');
-const favicon='<link rel="icon" type="image/svg+xml" href="/threavise-mark.svg"><meta name="application-name" content="Threavise"><meta name="theme-color" content="#111a2e"><meta name="description" content="Threavise brings threat intelligence, product impact assessment, vulnerability prioritization and remediation tracking into one security workspace.">';
-if(!html.includes('href="/threavise-mark.svg"')){
+const favicon='<link rel="icon" type="image/svg+xml" href="'+logoDataUri+'"><meta name="application-name" content="Threavise"><meta name="theme-color" content="#111a2e"><meta name="description" content="Threavise brings threat intelligence, product impact assessment, vulnerability prioritization and remediation tracking into one security workspace.">';
+if(!html.includes('href="data:image/svg+xml,')){
  if(!html.includes('</head>'))throw Error('Could not locate document head for Threavise browser branding');
  html=html.replace('</head>',favicon+'</head>');
 }
@@ -111,13 +112,13 @@ if(fs.existsSync(packageFile)){
  fs.writeFileSync(packageFile,JSON.stringify(pkg,null,2)+'\n');
 }
 
-html+='\n<!-- threavise-premium-ui-v2 -->';
+html+='\n<!-- threavise-premium-ui-v3 -->';
 fs.writeFileSync(htmlFile,html);
 
 // Validate assets, branding locations and responsive interaction hooks.
 const required=[
  '<title>Threavise | Security Intelligence</title>',
- 'threavise-sidebar-brand','threavise-login-brand','href="/threavise-mark.svg"',
+ 'threavise-sidebar-brand','threavise-login-brand','src="data:image/svg+xml,','href="data:image/svg+xml,',
  'id="mobileMenuToggle"','id="mobileNavBackdrop"','id="threavise-mobile-navigation"',
  'id="threavise-premium-design-system"','Threavise'
 ];

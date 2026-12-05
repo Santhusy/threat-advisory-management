@@ -7,7 +7,8 @@ test('Threavise product branding is applied consistently',()=>{
  assert.match(html,/<title>Threavise \| Security Intelligence<\/title>/);
  assert.ok(html.includes('threavise-sidebar-brand'));
  assert.ok(html.includes('threavise-login-brand'));
- assert.ok(html.includes('href="/threavise-mark.svg"'));
+ assert.ok(html.includes('src="data:image/svg+xml,'),'sidebar and login logos must embed SVG directly');
+ assert.ok(html.includes('href="data:image/svg+xml,'),'favicon must embed SVG directly');
  assert.ok(!html.includes('Threat Advisory Management'));
 });
 test('Threavise logo asset is a local vector asset',()=>{
