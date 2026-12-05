@@ -84,8 +84,11 @@ test('server imports focused domain, authentication, HTTP and feed modules', () 
     './routes/advisory',
     './routes/inventory',
     './routes/remediation',
+    './routes/feeds',
     './services/team-access',
     './services/advisory-rules',
+    './services/feed-ingestion',
+    './services/feed-refresh-scheduler',
     './services/impact-scanner',
     './services/impact-scan-scheduler',
     './services/reporting'
@@ -104,8 +107,11 @@ test('server imports focused domain, authentication, HTTP and feed modules', () 
     'src/routes/advisory.js',
     'src/routes/inventory.js',
     'src/routes/remediation.js',
+    'src/routes/feeds.js',
     'src/services/team-access.js',
     'src/services/advisory-rules.js',
+    'src/services/feed-ingestion.js',
+    'src/services/feed-refresh-scheduler.js',
     'src/services/impact-scanner.js',
     'src/services/impact-scan-scheduler.js',
     'src/services/reporting.js'
