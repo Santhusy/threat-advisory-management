@@ -41,7 +41,12 @@ test('server imports focused domain, authentication, HTTP and feed modules', () 
     './auth/user-serializer',
     './http/csv',
     './http/http-utils',
-    './integrations/advisory-parsers'
+    './integrations/advisory-parsers',
+    './routes/authentication',
+    './routes/reports',
+    './routes/advisory',
+    './routes/inventory',
+    './routes/remediation'
   ]) {
     assert.ok(server.includes("require('" + modulePath + "')"), 'Missing module import: ' + modulePath);
   }
@@ -51,7 +56,12 @@ test('server imports focused domain, authentication, HTTP and feed modules', () 
     'src/auth/user-serializer.js',
     'src/http/csv.js',
     'src/http/http-utils.js',
-    'src/integrations/advisory-parsers.js'
+    'src/integrations/advisory-parsers.js',
+    'src/routes/authentication.js',
+    'src/routes/reports.js',
+    'src/routes/advisory.js',
+    'src/routes/inventory.js',
+    'src/routes/remediation.js'
   ]) assert.ok(fs.existsSync(path.join(root, file)), 'Missing module file: ' + file);
 });
 
@@ -72,6 +82,13 @@ test('frontend markup loads its stylesheet and JavaScript as external assets', (
   assert.ok(markup.includes('<link rel="stylesheet" href="/css/app.css">'));
   const scriptPaths = [...markup.matchAll(/<script\b[^>]*src="(\/js\/[^"]+\.js)"[^>]*><\/script>/g)].map(match => match[1]);
   assert.equal(scriptPaths.length, 18, 'All feature scripts should remain as ordered external scripts');
+  assert.deepEqual(scriptPaths.slice(0, 5), [
+    '/js/01-application-core.js',
+    '/js/01a-dashboard-render.js',
+    '/js/01b-products-inventory.js',
+    '/js/01c-threat-intelligence.js',
+    '/js/01d-advisory-remediation.js'
+  ]);
   for (const asset of scriptPaths) {
     assert.ok(fs.existsSync(path.join(root, 'src/public', asset.replace(/^\//, ''))), 'Missing frontend asset: ' + asset);
   }
@@ -85,7 +102,7 @@ test('frontend markup loads its stylesheet and JavaScript as external assets', (
 });
 
 test('all extracted frontend JavaScript files pass through build syntax validation', () => {
-  assert.ok(buildScript.includes("find src/public/js -maxdepth 1 -type f -name '*.js'"));
+  assert.ok(buildScript.includes("find src -type f -name '*.js'"));
   assert.ok(buildScript.includes('node --check "$asset"'));
 });
 
@@ -94,4 +111,18 @@ test('build copies source assets before dependency installation and tests', () =
   const install = buildScript.indexOf('npm ci --omit=dev');
   const tests = buildScript.indexOf('npm test');
   assert.ok(copy >= 0 && install > copy && tests > install);
+});
+
+test('frontend feature scripts remain small enough to review independently', () => {
+  const names = [
+    '01-application-core.js',
+    '01a-dashboard-render.js',
+    '01b-products-inventory.js',
+    '01c-threat-intelligence.js',
+    '01d-advisory-remediation.js'
+  ];
+  for (const name of names) {
+    const size = fs.statSync(path.join(root, 'src/public/js', name)).size;
+    assert.ok(size < 25000, name + ' should remain below 25 KB');
+  }
 });
