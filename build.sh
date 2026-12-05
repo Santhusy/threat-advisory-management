@@ -7,6 +7,7 @@ echo "Building Threavise from tracked application source..."
 echo "Build mode: modular source tree"
 echo "Source of truth: src/"
 echo "Modular source validation run"
+echo "Current source fixture scope validation"
 
 required_files=(
   "server.js"
