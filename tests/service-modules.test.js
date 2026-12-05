@@ -128,8 +128,10 @@ test('impact scan scheduler persists queued status and resolves a completed scan
     scan: async options => { scanned.push(options); }
   });
 
+  const keepAlive = setInterval(() => {}, 1000);
   const job = scheduler.queueImpactScanJob({ source: 'test', components: ['nginx'], debounceMs: 0 });
   const completion = await scheduler.waitForJob(job.jobId);
+  clearInterval(keepAlive);
 
   assert.equal(completion.status, 'Completed');
   assert.equal(completion.progress, 100);
