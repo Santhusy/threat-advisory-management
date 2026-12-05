@@ -68,7 +68,7 @@ function replaceOnce(source,before,after,label){
    "if(req.method==='GET'&&u.pathname==='/api/assignees')return send(res,200,{users:users.filter(x=>x.active!==false&&(isCrossTeamUser(a.user)||(x.teamIds||[]).some(id=>userTeamSet(a.user).has(String(id))))).map(cleanUser)});",
    'GET /api/assignees');
   src=replaceRoute(src,"if(req.method==='POST'&&u.pathname==='/api/scan')",
-   "if(req.method==='POST'&&u.pathname==='/api/scan'){if(!requireRole(a,res,['admin','analyst']))return;const r=scan();return send(res,200,{ok:true,results:teamScopedResults(a.user),updatedAt:db.updatedAt})}",
+   "if(req.method==='POST'&&u.pathname==='/api/scan'){if(!requireRole(a,res,['admin','analyst','superadmin']))return;const r=scan();return send(res,200,{ok:true,results:teamScopedResults(a.user),updatedAt:db.updatedAt})}",
    'POST /api/scan');
 
   const resultRoute=routeLine(src,"if(req.method==='POST'&&u.pathname==='/api/result')",'POST /api/result');
@@ -108,7 +108,7 @@ function replaceOnce(source,before,after,label){
   const manualFeed=routeLine(src,"if(req.method==='POST'&&u.pathname==='/api/feeds/refresh')",'POST /api/feeds/refresh');
   const manualFeedLine=[
    "if(req.method==='POST'&&u.pathname==='/api/feeds/refresh'){",
-   " if(!requireRole(a,res,['admin','analyst']))return;",
+   " if(!requireRole(a,res,['admin','analyst','superadmin']))return;",
    " if(feedRunBusy){if(!feedRefreshStatus.running)beginFeedRefreshStatus('Another user','Refreshing enabled threat sources');return send(res,200,{ok:true,running:true,alreadyRunning:true,message:'A feed refresh is already running.',feedStatus:feedRefreshSnapshot()})}",
    " feedRunBusy=true;beginFeedRefreshStatus(a.user,'Fetching enabled threat feeds');",
    " try{",
@@ -125,7 +125,7 @@ function replaceOnce(source,before,after,label){
   const epssRoute=routeLine(src,"if(req.method==='POST'&&u.pathname==='/api/epss/refresh')",'POST /api/epss/refresh');
   const epssLine=[
    "if(req.method==='POST'&&u.pathname==='/api/epss/refresh'){",
-   " if(!requireRole(a,res,['admin']))return;",
+   " if(!requireRole(a,res,['admin','superadmin']))return;",
    " if(feedRunBusy){if(!feedRefreshStatus.running)beginFeedRefreshStatus('Another user','Refreshing EPSS dataset');return send(res,200,{ok:true,running:true,alreadyRunning:true,message:'A feed refresh is already running.',feedStatus:feedRefreshSnapshot()})}",
    " feedRunBusy=true;beginFeedRefreshStatus(a.user,'Downloading FIRST EPSS dataset');settings.epssLastStatus='Running';settings.epssLastError='';saveSettings();",
    " try{const result=await syncEpssScores(true);settings.epssLastStatus='Successful';settings.epssLastError='';saveSettings();feedRunBusy=false;finishFeedRefreshStatus();return send(res,200,{...result,running:false,feedStatus:feedRefreshSnapshot()})}",
@@ -181,7 +181,7 @@ function replaceOnce(source,before,after,label){
   ].join('\n');
   if(!html.includes(teamAnchor))throw new Error('Could not find dashboard render boundary for watchlist sort toolbar');
   html=html.replace(teamAnchor,'\n'+toolbar+teamAnchor);
-  const css='<style id="watchlist-sort-mobile-styles">.watchlist-sort-toolbar{display:flex;align-items:center;justify-content:flex-end;gap:8px;margin:0 0 9px;min-width:0}.watchlist-sort-toolbar label{font-size:11px;font-weight:650;color:var(--muted)}.watchlist-sort-toolbar select{min-width:180px;max-width:100%;padding:7px 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);font:inherit;font-size:11px}.watchlist-counts{grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}.watchlist-count-card{padding:9px 10px}.watchlist-count-card span{font-size:10px}.watchlist-count-card b{font-size:20px}#dashCritical{min-width:0;max-width:100%}#dashCritical .tablewrap{max-width:100%;overflow-x:auto;overscroll-behavior-x:contain}#dashCritical .tablewrap table{min-width:760px;width:100%}#dashCritical .tablewrap th{font-size:10px;line-height:1.35;white-space:normal;padding:8px 9px}#dashCritical .tablewrap td{font-size:11px;line-height:1.4;padding:8px 9px;overflow-wrap:anywhere}@media(max-width:800px){.watchlist-counts{grid-template-columns:repeat(3,minmax(0,1fr))}}@media(max-width:560px){.watchlist-counts{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.watchlist-count-card{padding:8px}.watchlist-count-card b{font-size:19px}.watchlist-sort-toolbar{justify-content:stretch;align-items:center}.watchlist-sort-toolbar label{white-space:nowrap}.watchlist-sort-toolbar select{flex:1;min-width:0;width:100%;font-size:12px;padding:9px}#dashCritical .tablewrap table{min-width:700px}#dashCritical .tablewrap th{font-size:9px;padding:7px}#dashCritical .tablewrap td{font-size:10px;padding:7px}.watchlist-count-note{font-size:10px;line-height:1.45}}@media(max-width:360px){#dashCritical .tablewrap table{min-width:660px}}</style>';
+  const css='<style id="watchlist-sort-mobile-styles">.watchlist-sort-toolbar{display:flex;align-items:center;justify-content:flex-end;gap:8px;margin:0 0 9px;min-width:0}.watchlist-sort-toolbar label{font-size:11px;font-weight:650;color:var(--muted)}.watchlist-sort-toolbar select{min-width:180px;max-width:100%;padding:7px 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);font:inherit;font-size:11px}.watchlist-counts{grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}.watchlist-count-card{padding:9px 10px}.watchlist-count-card span{font-size:10px}.watchlist-count-card b{font-size:20px}#dashCritical{min-width:0;max-width:100%}#dashCritical .tablewrap{max-width:100%;overflow-x:auto;overscroll-behavior-x:contain}#dashCritical .tablewrap table{min-width:760px;width:100%}#dashCritical .tablewrap th{font-size:10px;line-height:1.35;white-space:normal;padding:8px 9px}#dashCritical .tablewrap td{font-size:11px;line-height:1.4;padding:8px 9px;overflow-wrap:anywhere}@media(max-width:800px){.watchlist-counts{grid-template-columns:repeat(3,minmax(0,1fr))}}@media(max-width:560px){.watchlist-counts{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.watchlist-count-card{padding:8px}.watchlist-count-card b{font-size:19px}.watchlist-sort-toolbar{justify-content:stretch;align-items:center}.watchlist-sort-toolbar label{white-space:nowrap}.watchlist-sort-toolbar select{flex:1;min-width:0;width:100%;font-size:12px;padding:9px}#dashCritical .tablewrap table{min-width:700px}#dashCritical .tablewrap th{font-size:9px;padding:7px}#dashCritical .tablewrap td{font-size:10px;padding:7px}.watchlist-count-note{font-size:10px;line-height:1.45}}@media(max-width:360px){#dashCritical .tablewrap table{min-width:660px}}</style>';
   if(!html.includes('</head>'))throw new Error('Missing document head for watchlist CSS');
   html=html.replace('</head>',css+'</head>');
   fs.writeFileSync(file,html);
