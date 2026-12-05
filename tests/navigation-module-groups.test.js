@@ -26,7 +26,7 @@ test('Team Management and User Management are tabs on one page',()=>{
  assert.ok(teams.includes('id="userTable"'));
  assert.ok(!page('users'),'User Management is not a standalone page');
  assert.ok(!navigation.includes('data-page="users"'),'User Management is not a sidebar entry');
- assert.ok(teams.includes('data-module-panel="users" class="module-tab-panel adminOnly"'));
+ assert.ok(teams.includes('class="module-tab-panel adminOnly" id="usersModulePanel" data-module-panel="users"'));
 });
 test('Configurations remains the last sidebar item',()=>{
  const navigation=nav();
