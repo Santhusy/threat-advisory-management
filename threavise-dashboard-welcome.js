@@ -14,7 +14,7 @@ const banner=[
 '<div class="threavise-welcome-mark"><img src="'+logoData+'" alt="Threavise logo"></div>',
 '<div class="threavise-welcome-copy">',
 '<span class="threavise-welcome-eyebrow">YOUR SECURITY INTELLIGENCE WORKSPACE</span>',
-'<h2 id="threaviseWelcomeTitle">Welcome, <span id="threaviseWelcomeName">there</span></h2>',
+'<h2 id="threaviseWelcomeTitle">Welcome to <span id="threaviseWelcomeName">there</span></h2>',
 '<p>Beyond Detection <i>•</i> Into Context <i>•</i> Ahead of Risk</p>',
 '</div>',
 '<div class="threavise-welcome-accent" aria-hidden="true"></div>',
