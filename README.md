@@ -11,7 +11,7 @@ The application source of truth is now tracked under `src/`:
 - `src/domain/` — core domain rules, including version comparison and affected-version assessment.
 - `src/http/` — request/response helpers and CSV import/export handling.
 - `src/integrations/` — advisory and vulnerability-feed parsers.
-- `src/routes/` — API handlers for authentication, feeds/source configuration, reports, advisories, inventory and remediation audit events.
+- `src/routes/` — API handlers for authentication, feeds/source configuration, reports, advisories, inventory, remediation notifications and audit events.
 - `src/services/` — isolated feed ingestion and refresh scheduling, team access, advisory prioritization, impact scanning and scheduling, and reporting services. Services receive application state through injected dependencies.
 - `src/public/index.html` — page markup and navigation structure.
 - `src/public/css/app.css` — application styles.
