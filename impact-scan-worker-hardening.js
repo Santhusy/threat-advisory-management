@@ -83,6 +83,7 @@ function replaceOnce(source,before,after,label){
    "  if(message.type==='progress'){const total=Number(message.total)||0,scanned=Number(message.scanned)||0;impactScanJobStatus={...impactScanJobStatus,scanned,total,matches:Number(message.matches)||0,progress:total?Math.min(99,Math.floor(scanned/total*100)):0};return}",
    "  if(message.type==='error')return fail(new Error(message.error||'Impact scan worker failed.'));",
    "  if(message.type!=='complete'||!message.data)return;",
+   "  console.log('Impact scan worker result:',JSON.stringify({advisories:message.data.advisories?.length,results:message.data.results?.length,firstCves:(message.data.results||[]).slice(0,5).map(x=>x.cve)}));",
    "  const stale=impactScanSourceSignature()!==signature;",
    "  if(stale||impactScanPending){settled=true;impactScanWorker=null;impactScanPending=false;impactScanRetryCount++;if(impactScanRetryCount>5)return failImpactScanWorker(new Error('Inventory, advisories or ownership data kept changing during the scan. Run the impact scan again after updates finish.'));impactScanJobStatus={...impactScanJobStatus,status:'Queued',queued:true,running:false,progress:0,scanned:0,matches:0,lastError:'',source:impactScanPendingMeta.source||impactScanJobStatus.source,imported:Number(impactScanPendingMeta.imported)||impactScanJobStatus.imported,product:String(impactScanPendingMeta.product||impactScanJobStatus.product)};impactScanPendingMeta={};scheduleImpactScanWorker();return}",
    "  settled=true;impactScanWorker=null;",
