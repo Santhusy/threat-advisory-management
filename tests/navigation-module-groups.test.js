@@ -35,6 +35,8 @@ test('Configurations remains the last sidebar item',()=>{
 });
 test('Child pages are selected using the in-page tab controller',()=>{
  assert.ok(html.includes('function showModuleTab(parent,tab)'));
- assert.ok(html.includes("page('products');showModuleTab('products','inventory')"));
- assert.ok(html.includes("page('teams');showModuleTab('teams','users')"));
+ assert.ok(html.includes("showModuleTab('products',canManage?'products':'inventory')"));
+ assert.ok(html.includes("showModuleTab('teams','teams')"));
+ assert.ok(html.includes("showModuleTab('products','inventory')"));
+ assert.ok(html.includes("showModuleTab('teams','users')"));
 });
