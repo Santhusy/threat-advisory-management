@@ -193,6 +193,16 @@ function replaceOnce(source,before,after,label){
   html=html.replace('</head>',css+'</head>');
   fs.writeFileSync(file,html);
  }
+
+ const feedSafeTransportSource="async function feedSafeApiRequest(path,body){const headers={};if(body!==undefined)headers['content-type']='application/json';if(typeof token!=='undefined'&&token)headers.authorization='Bearer '+token;const response=await fetch(path,{method:body===undefined?'GET':'POST',headers,body:body===undefined?undefined:JSON.stringify(body),credentials:'same-origin',cache:'no-store'});let payload={};try{payload=await response.json()}catch{}if(!response.ok){const error=new Error(payload.error||('Request failed ('+response.status+')'));error.status=response.status;throw error}return payload}";
+if(!html.includes('async function feedSafeApiRequest(path,body){')){
+ const helperTag='<script id="feed-safe-request-transport-v1">'+feedSafeTransportSource+'</script>';
+ const bannerScript=html.indexOf('<script id="global-feed-refresh-status-ui-v1">');
+ if(bannerScript>=0)html=html.slice(0,bannerScript)+helperTag+html.slice(bannerScript);
+ else if(html.includes('</body>'))html=html.replace('</body>',helperTag+'</body>');
+ else html+=helperTag;
+ fs.writeFileSync(file,html);
+}
 }
 
 // Keep the scanner aligned with a feed refresh already started by another user.
@@ -289,16 +299,6 @@ function replaceOnce(source,before,after,label){
  }
 }
 
-
-const feedSafeTransportSource="async function feedSafeApiRequest(path,body){const headers={};if(body!==undefined)headers['content-type']='application/json';if(typeof token!=='undefined'&&token)headers.authorization='Bearer '+token;const response=await fetch(path,{method:body===undefined?'GET':'POST',headers,body:body===undefined?undefined:JSON.stringify(body),credentials:'same-origin',cache:'no-store'});let payload={};try{payload=await response.json()}catch{}if(!response.ok){const error=new Error(payload.error||('Request failed ('+response.status+')'));error.status=response.status;throw error}return payload}";
-if(!html.includes('async function feedSafeApiRequest(path,body){')){
- const helperTag='<script id="feed-safe-request-transport-v1">'+feedSafeTransportSource+'</script>';
- const bannerScript=html.indexOf('<script id="global-feed-refresh-status-ui-v1">');
- if(bannerScript>=0)html=html.slice(0,bannerScript)+helperTag+html.slice(bannerScript);
- else if(html.includes('</body>'))html=html.replace('</body>',helperTag+'</body>');
- else html+=helperTag;
- fs.writeFileSync(file,html);
-}
 
 const feedSafetyTest=[
  "'use strict';",
