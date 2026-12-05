@@ -5,6 +5,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$ROOT"
 echo "Building Threavise from tracked application source..."
 echo "Build mode: modular source tree"
+echo "Source of truth: src/"
 
 required_files=(
   "server.js"
