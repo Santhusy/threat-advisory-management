@@ -3,6 +3,7 @@
 const { readFrontendSource } = require('./helpers/application-source');const test=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
+const server=fs.readFileSync('src/server.js','utf8');
 
 test('inventory uploads debounce for 300 seconds and reset the due time on every upload',()=>{
  const server=fs.readFileSync('src/server.js','utf8');
