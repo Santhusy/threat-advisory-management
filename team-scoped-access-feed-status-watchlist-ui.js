@@ -190,7 +190,7 @@ function replaceOnce(source,before,after,label){
     " saveSettings();saveDb();",
     " return {ok:true,scoreDate:settings.epssScoreDate,totalScores:scoreMap.size,matchedCves:localCves.size,updatedAdvisories,updatedResults};",
     "}"
-   ].join('\\n');
+   ].join('\n');
    src=src.slice(0,epssStart)+epssFunction+src.slice(epssEnd);
   }
 
