@@ -2,43 +2,49 @@
 
 Threavise is a private Node.js application for security-advisory monitoring, product inventory impact assessment, remediation tracking and reporting.
 
-## Repository layout
+## Source layout
 
-- `application-source.zip.zip` contains the baseline application source. The build expects the files under `work479/` in that archive.
-- Root-level JavaScript files are ordered build-time transformations. They update the extracted application and add regression coverage.
-- `build.sh` is the authoritative build sequence. Keep its order intentional; some transformations update the source generator used by later steps.
-- `package.json` is the canonical application version and direct runtime dependency manifest.
-- `tests/` contains Node.js regression tests. Tests run against the generated application after the build.
+The application source of truth is now tracked under `src/`:
 
-The generated `server.js`, generated application files and local `data/` directory are build/runtime outputs, not substitutes for the baseline archive and its transformation scripts.
+- `src/server.js` — HTTP server startup and application route orchestration.
+- `src/auth/` — password verification helpers and safe user serialization.
+- `src/domain/` — core domain rules, including version comparison and affected-version assessment.
+- `src/http/` — request/response helpers and CSV import/export handling.
+- `src/integrations/` — advisory and vulnerability-feed parsers.
+- `src/public/index.html` — page markup and navigation structure.
+- `src/public/css/app.css` — application styles.
+- `src/public/js/` — ordered browser scripts, separated into feature-oriented files.
+
+The root `server.js` is a small compatibility entry point. The build copies the tracked frontend assets into `public/` for the server's static-file handler.
 
 ## Build and test locally
 
-Requirements: Node.js 18 or later, npm, Bash, `unzip` and `gzip`.
+Requirements: Node.js 18 or later, npm and Bash.
 
 ```bash
 bash -n build.sh
 bash build.sh
 npm test
-npm run check:build-pipeline
 npm start
 ```
 
-Run the build before the tests: it extracts the baseline source, applies the transformations, installs the runtime dependencies and executes the regression suite. The application listens on the port configured by the runtime environment.
+The build copies from `src/`, validates the server and browser JavaScript, installs runtime dependencies and runs the regression suite. It no longer extracts the embedded application ZIP or runs the historical patch chain.
 
 ## Change guidelines
 
-1. Make application changes in the baseline source or an explicit transformation step; do not rely on editing generated files that are recreated by the next build.
-2. Keep transformations idempotent where possible. Use a clear marker for inserted sections and fail with a useful error if an expected source anchor is missing.
-3. Add or update a regression test for each behaviour change.
-4. Do not change the application version from an individual transformation. Update the version and direct dependencies in `package.json`.
-5. Do not run the same transformation twice in succession. If a second pass is genuinely required, document why and cover it with a test.
-6. Keep secrets, credentials, local user data, `.env` files and runtime `data/` out of Git.
+1. Make application changes in `src/`; do not edit generated files under `public/`.
+2. Keep server modules focused. Place domain rules, authentication, HTTP helpers and integrations in their respective folders.
+3. Keep browser scripts in `src/public/js/` and CSS in `src/public/css/`. Preserve the script order in `src/public/index.html` because the classic scripts share global application state.
+4. Add regression tests for behaviour changes and module boundaries.
+5. Keep `package.json` as the canonical version and dependency manifest. Use the committed lockfile for repeatable installs.
+6. Keep secrets, credentials, local user data, `.env` files, `node_modules/` and runtime `data/` out of Git.
+
+The root-level transformation scripts and original ZIP are retained temporarily as historical migration material. They are no longer part of the build path and can be removed after the migration is fully verified.
 
 ## CI
 
-GitHub Actions runs the build and regression tests for branch pushes and pull requests targeting `main`. A pull request should have a successful build check before it is considered for merge.
+GitHub Actions validates the build and regression suite for branch pushes and pull requests targeting `main`. A pull request should pass CI before it is considered for merge.
 
 ## Deployment status
 
-Deployment and production hardening are tracked separately. Passing the repository build and tests does not certify the application as production-ready. See [DEPLOYMENT_STATUS.md](DEPLOYMENT_STATUS.md) for the current deployment prerequisites.
+Deployment and production hardening remain separate work. Passing the repository build and tests does not certify the application as production-ready. See [DEPLOYMENT_STATUS.md](DEPLOYMENT_STATUS.md) for the current deployment prerequisites.
