@@ -99,7 +99,7 @@ function replaceOrVerify(source,before,after,label){
    'window.waitForFeedRefresh=async function(onProgress){',
    " let state=await feedSafeApiRequest('/api/feeds/status'),attempts=0;",
    ' while(state.running&&attempts<900){',
-   '  if(typeof onProgress===\\'function\\')onProgress(state);',
+   "  if(typeof onProgress===\'function\')onProgress(state);",
    '  await new Promise(resolve=>window.setTimeout(resolve,2000));',
    "  state=await feedSafeApiRequest('/api/feeds/status');attempts++;",
    ' }',
