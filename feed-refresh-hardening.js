@@ -83,7 +83,10 @@ function replaceOrVerify(source,before,after,label){
   ["for(const source of settings.customSources||[])","if(typeof setFeedRefreshPhase==='function')setFeedRefreshPhase('Fetching configured custom sources');for(const source of settings.customSources||[])","custom source phase"],
   ["startIndex+=items.length;page++;","startIndex+=items.length;page++;if(typeof setFeedRefreshPhase==='function')setFeedRefreshPhase('NVD: '+Math.min(startIndex,total)+' / '+total+' records');","NVD page progress"]
  ];
- for(const [before,after,label] of phasePatches)server=replaceOrVerify(server,before,after,label);
+ for(const [before,after,label] of phasePatches){
+  const phase=label.replace(/ phase$| progress$/,'');
+  if(!server.includes(phase))server=replaceOnce(server,before,after,label);
+ }
 
  new vm.Script(server,{filename:'feed-refresh-hardened-server.js'});
  fs.writeFileSync(file,server);
