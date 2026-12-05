@@ -18,3 +18,14 @@ jobs:
         run: bash -n build.sh
       - name: Extract, build and run regression tests
         run: bash build.sh
+      - name: Archive generated application source for modularization
+        uses: actions/upload-artifact@v4
+        with:
+          name: threavise-generated-source
+          path: |
+            server.js
+            public/
+            tests/
+            package.json
+          if-no-files-found: error
+          retention-days: 2
