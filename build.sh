@@ -40,6 +40,7 @@ node dashboard-team-filter-watchlist-pagination.js
 node team-scoped-access-feed-status-watchlist-ui.js
 node team-scoped-access-feed-status-watchlist-ui.js
 node feed-refresh-hardening.js
+node bulk-inventory-hardening.js
 node threavise-premium-ui.js
 node threavise-dashboard-welcome.js
 node reports-module.js
