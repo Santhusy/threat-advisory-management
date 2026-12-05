@@ -139,7 +139,7 @@ const revertedInventory=confirmedInventory.map(x=>x.id==='asset-a-prod'?{...x,ve
 
 
 test('frontend startup flow defines every required authentication bootstrap helper',()=>{
- const html=fs.readFileSync(path.resolve(__dirname,'../public/index.html'),'utf8');
+ const html=readFrontendSource();
  for(const fn of ['boot','canEdit','logout','page','pill','table','teamName','paginatedTable','loadCertInLatest'])assert.match(html,new RegExp('function\\s+'+fn+'\\s*\\('),`Missing frontend function: ${fn}`);
  assert.match(html,/await\s+boot\s*\(\s*\)/,'Authentication flow must await boot() after successful setup/login');
  assert.match(html,/!\['admin','superadmin'\]\.includes\(me\.role\)/,'Admin-only modules must remain restricted to Admin and Super Admin');
