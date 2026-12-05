@@ -72,3 +72,83 @@ test('CVE 5 affected ranges and records are parsed without URL or network depend
   assert.equal(parsed.components[0].affected, '>=1.0 <2.0');
   assert.equal(normalizeRecord({ cvss: '7.5' }).severity, 'High');
 });
+
+const { handleAuthenticationRoute } = require('../src/routes/authentication');
+const { buildReportsPayload } = require('../src/routes/reports');
+const { buildCertInLatestResponse } = require('../src/routes/advisory');
+const { handleInventoryTemplateRoute } = require('../src/routes/inventory');
+const { createRemediationAudit } = require('../src/routes/remediation');
+
+test('authentication route module handles setup status using injected dependencies', async () => {
+  let response;
+  const handled = await handleAuthenticationRoute(
+    { method: 'GET' },
+    { marker: 'res' },
+    { pathname: '/api/setup-status' },
+    {
+      getUsers: () => [],
+      send: (_res, status, payload) => { response = { status, payload }; }
+    }
+  );
+  assert.equal(handled, true);
+  assert.deepEqual(response, { status: 200, payload: { needsSetup: true, setupTokenRequired: true } });
+});
+
+test('reports route module preserves terminal statuses and filters irrelevant findings', () => {
+  const payload = buildReportsPayload({
+    reportSnapshots: [{ date: '2026-12-01' }],
+    results: [
+      { id: 'a', verdict: 'IMPACTED', status: 'Open' },
+      { id: 'b', verdict: 'NOT AFFECTED', status: 'Verified Patched' },
+      { id: 'c', verdict: 'IMPACTED', status: 'Accepted risk' },
+      { id: 'd', verdict: 'IMPACTED', status: 'In Progress' }
+    ],
+    advisories: [], inventory: [], onPremInventory: [], products: [], teams: [], auditLog: []
+  }, '');
+  assert.deepEqual(payload.results.map(row => row.id), ['a', 'b', 'd']);
+  assert.equal(payload.snapshots.length, 1);
+  assert.ok(payload.generatedAt);
+});
+
+test('advisory route module builds the CERT-In latest response from saved advisories', () => {
+  const result = buildCertInLatestResponse({
+    advisories: [
+      { id: '1', source: 'CERT-In', description: 'Older advisory', publishedDate: '2026-11-01' },
+      { id: '2', source: 'CERT-IN CIVN', description: 'Newer advisory', publishedDate: '2026-12-01' },
+      { id: '3', source: 'NVD', description: 'Other source', publishedDate: '2026-12-02' }
+    ]
+  }, { sourceMeta: { certin: { lastStatus: 'Successful' } } });
+  assert.equal(result.items.length, 2);
+  assert.equal(result.items[0].id, '2');
+  assert.equal(result.status, 'Successful');
+});
+
+test('inventory route module serves the CSV template through injected response helpers', () => {
+  let downloaded;
+  const handled = handleInventoryTemplateRoute({
+    req: { method: 'GET' },
+    res: {},
+    u: { pathname: '/api/inventory-template' },
+    csvBuffer: rows => Buffer.from(JSON.stringify(rows)),
+    download: (_res, name, buffer, contentType) => { downloaded = { name, buffer: buffer.toString(), contentType }; }
+  });
+  assert.equal(handled, true);
+  assert.equal(downloaded.name, 'product-inventory-template.csv');
+  assert.match(downloaded.buffer, /nginx/);
+  assert.match(downloaded.contentType, /text\/csv/);
+});
+
+test('remediation audit module appends bounded, attributed events to shared state', () => {
+  const db = { auditLog: [] };
+  const append = createRemediationAudit({
+    getDb: () => db,
+    getTeams: () => [{ id: 'team-1', name: 'Infrastructure' }],
+    getUsers: () => [{ id: 'user-1', displayName: 'SPOC' }],
+    crypto: { randomUUID: () => 'event-1' }
+  });
+  append({ id: 'result-1', cve: 'CVE-2026-12345', teamId: 'team-1', assignedTo: 'user-1' }, 'Acknowledged', { changedBy: 'SPOC' });
+  assert.equal(db.auditLog.length, 1);
+  assert.equal(db.auditLog[0].teamName, 'Infrastructure');
+  assert.equal(db.auditLog[0].assignedTo, 'SPOC');
+  assert.equal(db.auditLog[0].changedBy, 'SPOC');
+});
