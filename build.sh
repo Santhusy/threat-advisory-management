@@ -46,6 +46,6 @@ node threavise-premium-ui.js
 node threavise-dashboard-welcome.js
 node reports-module.js
 rm -f .patch-version-verification.js
-npm install --omit=dev
+npm install --omit=dev --no-audit --no-fund
 node --check server.js
 TREAVISE_SCAN_TEST_MODE=1 npm test
