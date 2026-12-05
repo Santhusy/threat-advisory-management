@@ -10,7 +10,7 @@ test('enterprise design system is applied to the generated application', () => {
   for (const marker of [
     'threavise-enterprise-ui-v1',
     'id="threavise-enterprise-design-system"',
-    'background: #f5f7fa',
+    '--bg: #f5f7fa',
     'border-radius: 6px',
     '.tablewrap th',
     '.nav button.active',
