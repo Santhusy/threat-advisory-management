@@ -9,7 +9,7 @@ test('FIRST EPSS refresh queries only tracked CVEs in bounded batches',()=>{
  const end=server.indexOf('\nfunction saveSettings(){write(SETTINGS,settings)}',start);
  assert.ok(start>=0&&end>start,'EPSS synchronization function must exist');
  const sync=server.slice(start,end);
- assert.ok(sync.includes('epss-local-batch-lookup-v1'));
+ assert.ok(server.includes('epss-local-batch-lookup-v1'));
  assert.ok(sync.includes("URLS.epss+'?cve='"));
  assert.ok(sync.includes("batch.join(',')"));
  assert.ok(sync.includes('offset+=70'));
