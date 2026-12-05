@@ -62,4 +62,5 @@ function previewQueue(id){
  }).catch(e=>alert(e.message));
 }
 
+renderProducts();
 start();
