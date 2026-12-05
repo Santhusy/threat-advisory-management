@@ -4,6 +4,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$ROOT"
 echo "Building Threavise from tracked application source..."
+echo "Build mode: modular source tree"
 
 required_files=(
   "server.js"
