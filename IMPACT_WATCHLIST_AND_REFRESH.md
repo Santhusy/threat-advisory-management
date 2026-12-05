@@ -18,7 +18,7 @@ Team users receive dashboard results, Product Inventory, on-premises inventory, 
 
 ## Shared feed-refresh status
 
-A single server-side feed-refresh status is available to all authenticated users. A refresh already in progress returns an informational response rather than a conflict error. The dashboard displays who started the refresh, the active phase and elapsed time, and updates until the refresh completes or fails. The Impact Scanner waits for an already-running refresh before starting its scan.
+Manual feed refresh runs as a background server job and returns immediately. A single server-side feed-refresh status is available to all authenticated users. A refresh already in progress returns an informational response rather than a conflict error. The dashboard displays who started the refresh, the active phase and elapsed time, and updates until the refresh completes or fails. The Impact Scanner waits for an already-running refresh before starting its scan.
 
 ## Watchlist sorting and mobile layout
 

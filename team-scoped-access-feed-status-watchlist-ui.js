@@ -105,23 +105,30 @@ function replaceOnce(source,before,after,label){
    if(feedRoute<0)throw new Error('Could not locate POST feeds refresh');
    src=src.slice(0,feedRoute)+statusRoute+"\n  "+src.slice(feedRoute);
   }
-  const manualFeed=routeLine(src,"if(req.method==='POST'&&u.pathname==='/api/feeds/refresh')",'POST /api/feeds/refresh');
+  const manualFeed=routeLine(src,"if(req.method==='POST'&&u.pathname==='/api/feeds/refresh')",'POST /api/feeds/refresh route');
   const manualFeedLine=[
    "if(req.method==='POST'&&u.pathname==='/api/feeds/refresh'){",
    " if(!requireRole(a,res,['admin','analyst','superadmin']))return;",
-   " if(feedRunBusy){if(!feedRefreshStatus.running)beginFeedRefreshStatus('Another user','Refreshing enabled threat sources');return send(res,200,{ok:true,running:true,alreadyRunning:true,message:'A feed refresh is already running.',feedStatus:feedRefreshSnapshot()})}",
-   " feedRunBusy=true;beginFeedRefreshStatus(a.user,'Fetching enabled threat feeds');",
-   " try{",
-   "  const result=await runAllFeeds(true);setFeedRefreshPhase('Synchronizing EPSS scores');",
-   "  try{result.epss=await syncEpssScores(false)}catch(e){settings.epssLastStatus='Failed';settings.epssLastError=e.message;result.log.push('EPSS full synchronization ERROR: '+e.message);saveSettings()}",
-   "  settings.lastFeedRun=new Date().toISOString();settings.nextFeedRun=settings.autoRefresh?new Date(Date.now()+Math.max(15,Number(settings.refreshMinutes)||60)*60000).toISOString():null;saveSettings();",
-   "  feedRunBusy=false;finishFeedRefreshStatus();return send(res,200,{...result,running:false,feedStatus:feedRefreshSnapshot()})",
-   " }catch(e){feedRunBusy=false;finishFeedRefreshStatus(e);return send(res,502,{error:e.message||'Feed refresh failed.',feedStatus:feedRefreshSnapshot()})}",
-   " finally{if(feedRunBusy){feedRunBusy=false;finishFeedRefreshStatus()}}",
+   " if(feedRunBusy)return send(res,202,{ok:true,running:true,alreadyRunning:true,message:'A feed refresh is already running.',feedStatus:feedRefreshSnapshot()});",
+   " feedRunBusy=true;beginFeedRefreshStatus(a.user,'Starting threat feed refresh');",
+   " setImmediate(()=>{void (async()=>{",
+   "  let failure=null,result=null;",
+   "  try{",
+   "   setFeedRefreshPhase('Fetching CISA KEV, CVE Program, NVD, EUVD and configured feeds');",
+   "   result=await runAllFeeds(true);",
+   "   setFeedRefreshPhase('Updating EPSS scores');",
+   "   try{result.epss=await syncEpssScores(false)}catch(e){settings.epssLastStatus='Failed';settings.epssLastError=e.message||'EPSS synchronization failed';if(!Array.isArray(result.log))result.log=[];result.log.push('EPSS synchronization warning: '+settings.epssLastError)}",
+   "   settings.lastFeedRun=new Date().toISOString();",
+   "   settings.nextFeedRun=settings.autoRefresh?new Date(Date.now()+Math.max(15,Number(settings.refreshMinutes)||60)*60000).toISOString():null;",
+   "   feedRefreshStatus={...feedRefreshStatus,lastResult:{candidates:Number(result.candidates)||0,added:Number(result.added)||0,updated:Number(result.updated)||0,log:Array.isArray(result.log)?result.log.slice(-100):[]}};",
+   "   console.log('Manual threat-feed refresh completed:',JSON.stringify(feedRefreshStatus.lastResult));",
+   "  }catch(e){failure=e;console.error('Manual threat-feed refresh failed:',e.message||e)}",
+   "  finally{feedRunBusy=false;finishFeedRefreshStatus(failure);try{saveSettings()}catch(saveError){console.error('Could not save feed-refresh completion state:',saveError.message)}}",
+   " })()});",
+   " return send(res,202,{ok:true,running:true,started:true,message:'Threat feed refresh started in the background.',feedStatus:feedRefreshSnapshot()});",
    "}"
   ].join('');
   src=src.slice(0,manualFeed.start)+manualFeedLine+src.slice(manualFeed.end);
-
   const epssRoute=routeLine(src,"if(req.method==='POST'&&u.pathname==='/api/epss/refresh')",'POST /api/epss/refresh');
   const epssLine=[
    "if(req.method==='POST'&&u.pathname==='/api/epss/refresh'){",
@@ -149,8 +156,6 @@ function replaceOnce(source,before,after,label){
   src=src.replace("}finally{feedRunBusy=false}",
    "}finally{feedRunBusy=false;finishFeedRefreshStatus()}");
   src+='\n/* team-scoped-data-access-v1 */\n';
-  const debugTokens=["function runAllFeeds","runAllFeeds(","function refreshFeeds","refreshFeeds(","/api/feeds/refresh","function configureAutoRefresh","feedRunBusy=true"];
-  for(const marker of debugTokens){const at=src.indexOf(marker);if(at>=0)console.log("\n[FEED-DIAGNOSTIC "+marker+" @ "+at+"]\n"+src.slice(Math.max(0,at-450),Math.min(src.length,at+2600)).split("\n").slice(0,35).join("\n"))}
   new vm.Script(src,{filename:'team-scoped-server.js'});
   fs.writeFileSync(file,src);
  }
