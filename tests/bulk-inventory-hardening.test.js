@@ -1,11 +1,11 @@
 'use strict';
 
-const { readFrontendSource } = require('./helpers/application-source');const test=require('node:test');
+const { readFrontendSource, readServerSource } = require('./helpers/application-source');const test=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 
 test('impact scan indexes inventory components instead of searching the full inventory for every advisory',()=>{
- const server=fs.readFileSync('src/server.js','utf8');
+ const server=readServerSource();
  assert.ok(server.includes('bulk-inventory-indexed-scan-v1'));
  assert.ok(server.includes('inventoryByComponent.get(component)'));
  assert.ok(server.includes('productByName.get(norm(i.product))'));
@@ -17,7 +17,7 @@ test('impact scan indexes inventory components instead of searching the full inv
 });
 
 test('CSV inventory upload saves rows and queues impact scan instead of running scan inside the request',()=>{
- const server=fs.readFileSync('src/server.js','utf8');
+ const server=readServerSource();
  const start=server.indexOf("if(req.method==='POST'&&u.pathname==='/api/inventory-upload'){");
  const end=server.indexOf("/* bulk-inventory-async-scan-v1 */",start);
  assert.ok(start>=0&&end>start,'inventory upload route must exist');
