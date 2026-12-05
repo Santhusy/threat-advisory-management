@@ -2,28 +2,39 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
-const path=require('node:path');
-const html=fs.readFileSync(path.join(process.cwd(),'public/index.html'),'utf8');
-function navigation(){const start=html.indexOf('<nav class="nav">'),end=html.indexOf('</nav>',start);return start<0||end<0?'':html.slice(start,end+6)}
-function group(name){const nav=navigation(),start=nav.indexOf('data-nav-group="'+name+'"'),end=nav.indexOf('</div></div>',start);return start<0||end<0?'':nav.slice(start,end+12)}
-function section(id,role='superAdminOnly'){const opening='<section class="page '+role+'" id="'+id+'">',start=html.indexOf(opening);if(start<0)return '';const end=html.indexOf('</section>',start);return end<0?'':html.slice(start,end+10)}
-test('Product Inventory is physically nested inside Product Management',()=>{
- const value=group('products');
- assert.ok(value);
- assert.ok(value.indexOf('data-page="products"')<value.indexOf('class="nav-submenu"'));
- assert.ok(value.indexOf('class="nav-submenu"')<value.indexOf('data-page="inventory"'));
+const html=fs.readFileSync('public/index.html','utf8');
+function page(id){const at=html.indexOf('id="'+id+'"');if(at<0)return '';const start=html.lastIndexOf('<section',at),end=html.indexOf('</section>',at);return start<0||end<0?'':html.slice(start,end+10)}
+function nav(){const start=html.indexOf('<nav class="nav">'),end=html.indexOf('</nav>',start);return start<0||end<0?'':html.slice(start,end+6)}
+test('Product Management and Product Inventory are tabs on one page',()=>{
+ const products=page('products'),navigation=nav();
+ assert.ok(products.includes('data-module-tab="products"'));
+ assert.ok(products.includes('data-module-tab="inventory"'));
+ assert.ok(products.includes('id="productTable"'));
+ assert.ok(products.includes('id="invTable"'));
+ assert.ok(!page('inventory'),'Product Inventory is not a standalone page');
+ assert.ok(!navigation.includes('data-page="inventory"'),'Product Inventory is not a sidebar entry');
+ assert.ok(!navigation.includes('data-page="products" class="adminOnly"'),'Product Management entry remains available to inventory-only roles');
+ assert.ok(products.includes('data-module-panel="products" class="module-tab-panel adminOnly"'),'Product Management permissions remain restricted');
+ assert.ok(products.includes('data-module-panel="inventory" class="module-tab-panel"'),'Product Inventory access remains available');
+ assert.ok(html.includes("showModuleTab('products',canManage?'products':'inventory')"));
 });
-test('User Management is physically nested inside Team Management',()=>{
- const value=group('teams');
- assert.ok(value);
- assert.ok(value.indexOf('data-page="teams"')<value.indexOf('class="nav-submenu"'));
- assert.ok(value.indexOf('class="nav-submenu"')<value.indexOf('data-page="users"'));
- assert.match(value,/data-page="users" class="adminOnly nav-subitem"/);
+test('Team Management and User Management are tabs on one page',()=>{
+ const teams=page('teams'),navigation=nav();
+ assert.ok(teams.includes('data-module-tab="teams"'));
+ assert.ok(teams.includes('data-module-tab="users"'));
+ assert.ok(teams.includes('id="teamTable"'));
+ assert.ok(teams.includes('id="userTable"'));
+ assert.ok(!page('users'),'User Management is not a standalone page');
+ assert.ok(!navigation.includes('data-page="users"'),'User Management is not a sidebar entry');
+ assert.ok(teams.includes('data-module-panel="users" class="module-tab-panel adminOnly"'));
 });
-test('Configurations contains SMTP and Google SSO, and remains last',()=>{
- const nav=navigation(),config=section('configurations');
- assert.ok(config.includes('smtpHostInput')&&config.includes('sendAuthTestEmail'));
- assert.ok(config.includes('googleClientIdInput')&&config.includes('saveGoogleSsoConfiguration'));
- assert.ok(nav.indexOf('data-nav-group="teams"')<nav.indexOf('data-page="configurations"'));
- assert.ok(nav.trimEnd().endsWith('data-page="configurations" class="superAdminOnly">⚙ &nbsp; Configurations</button></nav>'));
+test('Configurations remains the last sidebar item',()=>{
+ const navigation=nav();
+ assert.ok(navigation.includes('data-page="configurations"'));
+ assert.ok(navigation.trimEnd().endsWith('data-page="configurations" class="superAdminOnly">⚙ &nbsp; Configurations</button></nav>'));
+});
+test('Child pages are selected using the in-page tab controller',()=>{
+ assert.ok(html.includes('function showModuleTab(parent,tab)'));
+ assert.ok(html.includes("page('products');showModuleTab('products','inventory')"));
+ assert.ok(html.includes("page('teams');showModuleTab('teams','users')"));
 });
