@@ -48,7 +48,12 @@ function readServerSource() {
     .filter(name => name.endsWith('.js'))
     .sort()
     .map(name => readRouteSource(name));
-  return [server, ...routes].join('\n');
+  const servicesDirectory = path.join(sourceRoot, 'services');
+  const services = fs.readdirSync(servicesDirectory)
+    .filter(name => name.endsWith('.js'))
+    .sort()
+    .map(name => readServiceSource(name));
+  return [server, ...routes, ...services].join('\n');
 }
 
 module.exports = {
