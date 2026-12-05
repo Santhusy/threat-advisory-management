@@ -106,7 +106,7 @@ if(!html.includes('threavise-reports-module-v1')){
  const ui=[
  '/* threavise-reports-module-v1 */',
  'let threaviseReportData=null,threaviseReportExportRows=[],threaviseReportLoadBusy=false;',
- 'function reportsEsc(value){return String(value===undefined||value===null?"":value).replace(/[&<>"\\']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;","\\"":"&quot;","\\'":"&#39;"}[c]})}',
+ 'function reportsEsc(value){return String(value===undefined||value===null?"":value).replace(/[&<>"]/g,function(c){if(c==="&")return "&amp;";if(c==="<")return "&lt;";if(c===">")return "&gt;";return "&quot;"})}',
  'function reportsText(value){return String(value===undefined||value===null?"":value).trim()}',
  'function reportsKey(value){return reportsText(value).toLowerCase()}',
  'function reportsDate(value){const date=new Date(value);return Number.isFinite(date.getTime())?date.toISOString().slice(0,10):""}',
