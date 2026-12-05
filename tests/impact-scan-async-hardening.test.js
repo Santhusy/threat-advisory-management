@@ -21,12 +21,12 @@ test('impact scan yields to the Node.js event loop in bounded batches',()=>{
 
 test('manual scans and bulk inventory uploads share one status-aware scan queue',()=>{
  const server=fs.readFileSync('server.js','utf8');
- assert.ok(server.includes('impact-scan-cooperative-yield-v2'));
+ assert.ok(server.includes('threavise-coordinated-scan-debounce-v1'));
  assert.ok(server.includes('function queueImpactScanJob('));
  assert.ok(server.includes('function queueInventoryUploadScan('));
  assert.ok(server.includes('settings.impactScanJobStatus=impactScanStatusSnapshot()'),'scan job status must be persisted');
  assert.ok(server.includes('Resuming an interrupted impact scan.'),'queued/running scans must be recoverable after restart');
- assert.ok(server.includes('restoredImpactScanJob.pendingComponents'),'a restart must also recover components queued during an active scan');
+ assert.ok(server.includes('function recoveredComponents(job)'),'a restart must recover components queued during an active scan');
  assert.ok(server.includes('if(impactScanJobStatus.status===\'Queued\')scheduleImpactScanJob()'),'interrupted queued scans must resume on server startup');
  assert.ok(server.includes('function waitForImpactScanJob('));
  assert.ok(server.includes("u.pathname==='/api/scan/status'"));
@@ -41,8 +41,8 @@ test('manual scans and bulk inventory uploads share one status-aware scan queue'
 
 test('feed refresh does not mutate advisories during an active impact scan',()=>{
  const server=fs.readFileSync('server.js','utf8');
- assert.ok(server.includes('if(feedRunBusy||impactScanJobStatus.running)return;'));
- assert.ok(server.includes('if(impactScanJobStatus.running)return send(res,409'));
+ assert.ok(server.includes('if(impactScanActive){feedTimer=setTimeout(configureAutoRefresh,60000);return}'));
+ assert.ok(server.includes('if(impactScanActive)return send(res,409'));
 });
 
 test('build uses the cooperative scan implementation and not the abandoned worker prototype',()=>{
