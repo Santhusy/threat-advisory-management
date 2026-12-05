@@ -4,8 +4,8 @@ const file=path.join(process.cwd(),'public/index.html');
 let html=fs.readFileSync(file,'utf8');
 if(html.includes('configurations-auth-only-v1')){console.log('Configurations already contains only authentication and is last in navigation.');process.exit(0);}
 
-function takeSection(source,id){
- const opening='<section class="page superAdminOnly" id="'+id+'">';
+function takeSection(source,id,role='superAdminOnly'){
+ const opening='<section class="page '+role+'" id="'+id+'">';
  const start=source.indexOf(opening);
  if(start<0)throw Error('Could not find Super Admin page: '+id);
  const end=source.indexOf('</section>',start);
@@ -20,7 +20,7 @@ function removeNavButton(nav,id){
 // Keep the existing Google Workspace SSO page and move it into Configurations.
 const authPage=takeSection(html,'authentication');
 const configPage=takeSection(html,'configurations');
-let googlePage=authPage.html.replace('id="authentication"','id="configurations"');
+let googlePage=authPage.html.replace('id="authentication"','id="configurations"').replace('<h1>Authentication</h1>','<h1>Configurations</h1>');
 if(!googlePage.includes('googleClientIdInput')||!googlePage.includes('saveGoogleSsoConfiguration'))throw Error('Google Workspace SSO settings are missing from the existing Authentication page');
 if(googlePage.includes('smtpHostInput')||googlePage.includes('smtpPassInput'))throw Error('Unexpected SMTP settings in the Google Workspace SSO page');
 
@@ -37,7 +37,7 @@ nav=nav.replace(teamNav,teamNav+'<button data-page="configurations" class="super
 html=html.slice(0,navStart)+nav+html.slice(navEnd+'</nav>'.length);
 
 // Put the new Configurations page after the Team Management page in document order.
-const teamsPage=takeSection(html,'teams');
+const teamsPage=takeSection(html,'teams','adminOnly');
 html=html.slice(0,teamsPage.end)+googlePage+html.slice(teamsPage.end);
 
 // Replace the old combined loader/savers with Google Workspace-only settings handlers.

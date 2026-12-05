@@ -1,0 +1,51 @@
+'use strict';
+const fs=require('node:fs'),path=require('node:path');
+const file=path.join(process.cwd(),'public/index.html');
+let html=fs.readFileSync(file,'utf8');
+if(html.includes('nested-navigation-module-groups-v1')){console.log('Product and Team navigation groups already applied.');process.exit(0);}
+const start=html.indexOf('<nav class="nav">'),end=html.indexOf('</nav>',start);
+if(start<0||end<0)throw Error('Could not locate the sidebar navigation');
+let nav=html.slice(start,end+6);
+function takeButton(id){
+ const expression=new RegExp('<button\\b(?=[^>]*data-page="'+id+'")[^>]*>[\\s\\S]*?<\\/button>');
+ const match=nav.match(expression);
+ if(!match)throw Error('Could not find navigation button: '+id);
+ nav=nav.replace(expression,'');
+ return match[0];
+}
+const dashboard=takeButton('dashboard');
+const product=takeButton('products');
+const inventory=takeButton('inventory');
+const results=takeButton('results');
+const feeds=takeButton('feeds');
+const sources=takeButton('sources');
+const queue=takeButton('queue');
+const priority=takeButton('priority');
+const users=takeButton('users');
+const teams=takeButton('teams');
+const config=takeButton('configurations');
+const withClass=(button,className)=>{
+ if(/\bclass="/.test(button))return button.replace(/\bclass="([^"]*)"/,(_,current)=>'class="'+(current+' '+className).trim()+'"');
+ return button.replace('<button ','<button class="'+className+'" ');
+};
+const productChild=withClass(inventory,'nav-subitem');
+const teamChild=withClass(users,'nav-subitem');
+const productGroup='<div class="nav-group" data-nav-group="products" role="group" aria-label="Product Management">'+product+productChild+'</div>';
+const teamGroup='<div class="nav-group" data-nav-group="teams" role="group" aria-label="Team Management">'+teams+teamChild+'</div>';
+nav=nav.replace('</nav>',dashboard+productGroup+results+feeds+sources+queue+priority+teamGroup+config+'</nav>');
+html=html.slice(0,start)+nav+html.slice(end+6);
+const style='<style id="nested-navigation-module-group-styles">.nav .nav-group{display:flex;flex-direction:column;gap:2px;width:100%;min-width:0}.nav .nav-subitem{box-sizing:border-box;width:calc(100% - 14px);margin-left:14px;padding-left:16px;border-left:2px solid rgba(255,255,255,.24);border-top-left-radius:0;border-bottom-left-radius:0;font-size:12px;opacity:.94}.nav .nav-group [data-page].active{opacity:1}</style>';
+if(!html.includes('</head>'))throw Error('Could not locate the document head for navigation styling');
+html=html.replace('</head>',style+'</head>');
+html+='\n<!-- nested-navigation-module-groups-v1 -->';
+fs.writeFileSync(file,html);
+const finalStart=html.indexOf('<nav class="nav">'),finalEnd=html.indexOf('</nav>',finalStart);
+const finalNav=html.slice(finalStart,finalEnd+6);
+const productStart=finalNav.indexOf('data-nav-group="products"'),teamStart=finalNav.indexOf('data-nav-group="teams"'),configAt=finalNav.indexOf('data-page="configurations"');
+if(productStart<0||teamStart<0||configAt<0||!(productStart<teamStart&&teamStart<configAt))throw Error('Navigation groups are missing or out of order');
+const productEnd=finalNav.indexOf('</div>',productStart),teamEnd=finalNav.indexOf('</div>',teamStart);
+const productHtml=finalNav.slice(productStart,productEnd),teamHtml=finalNav.slice(teamStart,teamEnd);
+if(!(productHtml.indexOf('data-page="products"')<productHtml.indexOf('data-page="inventory"')))throw Error('Product Inventory is not nested under Product Management');
+if(!(teamHtml.indexOf('data-page="teams"')<teamHtml.indexOf('data-page="users"')))throw Error('User Management is not nested under Team Management');
+if(!finalNav.trimEnd().endsWith('data-page="configurations" class="superAdminOnly">⚙ &nbsp; Configurations</button></nav>'))throw Error('Configurations is not the last navigation item');
+console.log('Grouped Product Inventory under Product Management and User Management under Team Management.');
