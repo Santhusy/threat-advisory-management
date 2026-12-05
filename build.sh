@@ -38,7 +38,6 @@ node remediation-lifecycle-expand.js
 node impact-watchlist-scanner-refresh.js
 node dashboard-team-filter-watchlist-pagination.js
 node team-scoped-access-feed-status-watchlist-ui.js
-node team-scoped-access-feed-status-watchlist-ui.js
 node feed-refresh-hardening.js
 node bulk-inventory-hardening.js
 node impact-scan-async-hardening.js
