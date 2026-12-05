@@ -53,6 +53,8 @@ node coordinated-refresh-scan.js
 node threavise-premium-ui.js
 node threavise-dashboard-welcome.js
 node reports-module.js
+# Keep the checked-in manifest authoritative over legacy bundled metadata writes.
+cp "$PACKAGE_MANIFEST" package.json
 rm -f .patch-version-verification.js
 npm install --omit=dev --no-audit --no-fund
 node --check server.js
