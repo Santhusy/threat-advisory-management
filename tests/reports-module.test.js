@@ -54,7 +54,7 @@ test('Reports are read-only and inventory completeness does not claim vulnerabil
 
 test('Reports API authenticates the request before using the caller role',()=>{
  const auth=server.indexOf("const a=requireAuth(req,res);if(!a)return;");
- const endpoint=server.indexOf('handleReportsRoute({req,res,u,a,requireRole,recordReportSnapshot,db,send})');
+ const endpoint=server.indexOf('if(await handleReportsRoute(');
  assert.ok(auth>=0&&endpoint>auth,'the Reports handler must be dispatched after authentication initializes the request context');
 });
 
