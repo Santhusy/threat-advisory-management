@@ -8,7 +8,7 @@ test('Logged-in dashboard welcomes users with the Threavise identity and tagline
  const page=dashboard();
  assert.ok(page,'Dashboard page exists');
  assert.ok(page.includes('class="threavise-welcome"'),'Welcome banner is visible in the dashboard markup');
- assert.ok(page.includes('Welcome, <span id="threaviseWelcomeName">there</span>'),'Dashboard uses a personalized-name placeholder');
+ assert.ok(page.includes('Welcome to <span id="threaviseWelcomeName">there</span>'),'Dashboard uses a personalized-name placeholder');
  assert.ok(page.includes('Beyond Detection <i>•</i> Into Context <i>•</i> Ahead of Risk'));
  assert.ok(page.includes('data:image/webp;base64,'),'Welcome banner uses the approved uploaded Threavise logo');
  assert.ok(page.includes('hidden aria-hidden="true"'),'Welcome is hidden until authentication is confirmed');
@@ -19,7 +19,7 @@ test('Logged-in dashboard welcomes users with the Threavise identity and tagline
  assert.ok(html.includes("window.addEventListener('threavise:login',showWelcome)"),'Successful login triggers the welcome banner');
  assert.ok(html.includes("window.sessionStorage.removeItem('threaviseWelcomePending')"),'One-time login marker is consumed to prevent display on refresh');
  assert.ok(!html.includes('window.setInterval(function(){if(shown)'),'Welcome is not polled or retriggered on ordinary page reloads');
- assert.ok(html.includes('user.displayName||user.name||user.username'),'Greeting uses the display name with username fallback');
+ assert.ok(html.includes('user.username||user.displayName||user.name'),'Greeting uses the display name with username fallback');
  assert.ok(html.includes('},2000)'),'Greeting remains visible for two seconds');
  assert.ok(html.includes('welcome.hidden=true'),'Greeting is removed after the two-second display');
 });
