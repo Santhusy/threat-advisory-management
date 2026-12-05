@@ -1,4 +1,5 @@
 const {test}=require('node:test');
+const { readFrontendSource } = require('./helpers/application-source');
 const assert=require('node:assert/strict');
 const {spawn}=require('node:child_process');
 const fs=require('node:fs');
