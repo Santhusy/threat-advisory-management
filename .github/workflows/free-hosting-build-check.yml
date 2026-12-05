@@ -15,3 +15,20 @@ jobs:
           node-version: 20
       - name: Extract, harden and test application
         run: bash build.sh
+      - name: Inspect bulk inventory upload flow
+        if: always()
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          for filename, markers in [
+              ("public/index.html", ["function showBulkComponents", "async function importInventory", "bulkInv", "FileReader", "Papa.parse", "inventoryFile"]),
+              ("server.js", ["POST'&&u.pathname==='/api/inventory-items", "onPremInventory", "POST'&&u.pathname==='/api/data", "function scan("])
+          ]:
+              source = Path(filename).read_text(errors="replace") if Path(filename).exists() else ""
+              print("\\n===== " + filename + " =====")
+              for marker in markers:
+                  pos = source.find(marker)
+                  print("\\n--- " + marker + " @ " + str(pos) + " ---")
+                  if pos >= 0:
+                      print(source[max(0, pos - 200):pos + 7000])
+          PY
