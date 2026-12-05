@@ -16,7 +16,7 @@ function extractDivBlock(source,opening,label){
  const start=source.indexOf(opening);
  if(start<0)throw Error('Could not find '+label);
  let depth=0,end=-1;
- const tags=/<\\/?div\\b[^>]*>/gi;
+ const tags=/<\/?div\b[^>]*>/gi;
  tags.lastIndex=start;
  let tag;
  while((tag=tags.exec(source))){
@@ -38,7 +38,7 @@ const emailPanel=extractDivBlock(configPage.html,'<div class="panel" id="emailCo
 let googlePage=authPage.html.replace('id="authentication"','id="configurations"').replace('<h1>Authentication</h1>','<h1>Configurations</h1>');
 const googlePanelAnchor='<div class="panel" id="googleSsoConfigurationPanel">';
 if(!googlePage.includes(googlePanelAnchor))throw Error('Google Workspace SSO panel insertion point not found');
-googlePage=googlePage.replace(googlePanelAnchor,emailPanel+'\\n'+googlePanelAnchor);
+googlePage=googlePage.replace(googlePanelAnchor,emailPanel+'\n'+googlePanelAnchor);
 if(!googlePage.includes('googleClientIdInput')||!googlePage.includes('saveGoogleSsoConfiguration'))throw Error('Google Workspace SSO settings are missing from the existing Authentication page');
 if(!googlePage.includes('smtpHostInput')||!googlePage.includes('saveEmailConfiguration')||!googlePage.includes('sendAuthTestEmail'))throw Error('SMTP email configuration settings are missing from Configurations');
 
