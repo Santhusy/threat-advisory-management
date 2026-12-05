@@ -44,8 +44,5 @@ const root=process.cwd();
  fs.writeFileSync(file,test);
 }
 
-{
- const file=path.join(root,'package.json');
- if(fs.existsSync(file)){const pkg=JSON.parse(fs.readFileSync(file,'utf8'));pkg.version='4.9.0';fs.writeFileSync(file,JSON.stringify(pkg,null,2)+'\n');}
-}
+
 console.log('Set automatic feed refresh to 15 minutes by default; admin can configure 15-1440 minutes; updated validation and smoke test');
