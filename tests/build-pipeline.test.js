@@ -85,7 +85,7 @@ test('all extracted frontend JavaScript files pass through build syntax validati
 
 test('build copies source assets before dependency installation and tests', () => {
   const copy = buildScript.indexOf('cp -a src/public/. public/');
-  const install = buildScript.indexOf('npm install --omit=dev');
+  const install = buildScript.indexOf('npm ci --omit=dev');
   const tests = buildScript.indexOf('npm test');
   assert.ok(copy >= 0 && install > copy && tests > install);
 });
