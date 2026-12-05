@@ -5,7 +5,7 @@ if [[ ! -f "$ARCHIVE" && -f "application-source.zip.zip" ]]; then
   ARCHIVE="application-source.zip.zip"
 fi
 if [[ ! -f "$ARCHIVE" ]]; then
-  echo "Missing application-source.zip. Upload the v4.8.1 source ZIP to the repository root."
+  echo "Missing application-source.zip. Add the application source ZIP to the repository root."
   exit 1
 fi
 rm -rf .app-unpack
