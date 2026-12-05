@@ -77,7 +77,7 @@ const { handleAuthenticationRoute } = require('../src/routes/authentication');
 const { buildReportsPayload } = require('../src/routes/reports');
 const { buildCertInLatestResponse } = require('../src/routes/advisory');
 const { handleInventoryTemplateRoute } = require('../src/routes/inventory');
-const { createRemediationAudit } = require('../src/routes/remediation');
+const { createRemediationAudit, handleRemediationNotificationRoutes } = require('../src/routes/remediation');
 
 test('authentication route module handles setup status using injected dependencies', async () => {
   let response;
@@ -151,4 +151,52 @@ test('remediation audit module appends bounded, attributed events to shared stat
   assert.equal(db.auditLog[0].teamName, 'Infrastructure');
   assert.equal(db.auditLog[0].assignedTo, 'SPOC');
   assert.equal(db.auditLog[0].changedBy, 'SPOC');
+});
+
+test('remediation notification route returns assigned notifications for the signed-in user', async () => {
+  let response;
+  const handled = await handleRemediationNotificationRoutes({
+    req: { method: 'GET' },
+    res: {},
+    u: { pathname: '/api/notifications' },
+    a: { user: { id: 'user-1' } },
+    assignedNotifications: user => [{ id: 'notice-1', owner: user.id }],
+    send: (_res, status, payload) => { response = { status, payload }; }
+  });
+  assert.equal(handled, true);
+  assert.deepEqual(response, { status: 200, payload: { notifications: [{ id: 'notice-1', owner: 'user-1' }] } });
+});
+
+test('remediation notification route queues manual reminders only for active team recipients with email', async () => {
+  const queued = [];
+  let response;
+  const handled = await handleRemediationNotificationRoutes({
+    req: { method: 'POST' },
+    res: {},
+    u: { pathname: '/api/admin/impact-reminder' },
+    a: { user: { role: 'admin' } },
+    requireRole: () => true,
+    body: async () => ({ teamId: 'team-1', message: 'Please review the affected component', subject: 'Action required' }),
+    getImpactNotificationSettings: () => ({ enabled: true }),
+    getUsers: () => [
+      { id: 'user-1', email: 'one@example.test', active: true, teamIds: ['team-1'] },
+      { id: 'user-2', email: '', active: true, teamIds: ['team-1'] },
+      { id: 'user-3', email: 'disabled@example.test', active: false, teamIds: ['team-1'] }
+    ],
+    getTeams: () => [{ id: 'team-1', name: 'Infrastructure' }],
+    crypto: { randomUUID: () => 'event-1' },
+    queueImpactEmailForUser: (user, type, subject, message, key) => {
+      queued.push({ user, type, subject, message, key });
+      return true;
+    },
+    saveDb: () => {},
+    processImpactEmailOutbox: () => Promise.resolve(),
+    send: (_res, status, payload) => { response = { status, payload }; }
+  });
+  assert.equal(handled, true);
+  assert.equal(queued.length, 1);
+  assert.equal(queued[0].user.id, 'user-1');
+  assert.equal(queued[0].type, 'reminder');
+  assert.equal(queued[0].subject, 'Action required');
+  assert.deepEqual(response, { status: 200, payload: { ok: true, queued: 1, recipients: 1 } });
 });
