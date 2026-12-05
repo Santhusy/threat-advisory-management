@@ -21,6 +21,43 @@ test('build uses tracked source files and no longer extracts the embedded ZIP', 
   assert.doesNotMatch(buildScript, /node (harden-for-hosting|reports-module|hybrid-auth-superadmin)\.js/);
 });
 
+
+test('obsolete ZIP source and root-level transformation chain have been removed', () => {
+  const obsolete = [
+    'application-source.zip.zip',
+    'auth-config-backend.js',
+    'auth-config-ui.js',
+    'bulk-inventory-hardening.js',
+    'configurations-auth-only.js',
+    'coordinated-refresh-scan.js',
+    'dashboard-team-filter-watchlist-pagination.js',
+    'feed-refresh-and-page-live-update.js',
+    'feed-refresh-hardening.js',
+    'harden-for-hosting.js',
+    'hybrid-auth-superadmin.js',
+    'impact-email-notifications.js',
+    'impact-scan-async-hardening.js',
+    'impact-watchlist-scanner-refresh.js',
+    'inventory-auto-update.js',
+    'navigation-module-grouping.js',
+    'patch-version-verification.js.gz',
+    'remediation-audit-trail.js',
+    'remediation-lifecycle-expand.js',
+    'remediation-workflow-fix.js',
+    'reports-module.js',
+    'set-feed-refresh-15m.js',
+    'team-impact-comparison-chart.js',
+    'team-remediation-ownership.js',
+    'team-scoped-access-feed-status-watchlist-ui.js',
+    'threavise-dashboard-welcome.js',
+    'threavise-premium-ui.js'
+  ];
+
+  for (const filename of obsolete) {
+    assert.equal(fs.existsSync(path.join(root, filename)), false, filename + ' should not remain in the source-first repository');
+  }
+});
+
 test('the root process entry point delegates to the modular server', () => {
   const entry = read('server.js');
   assert.ok(entry.includes("require('./src/server')"));
