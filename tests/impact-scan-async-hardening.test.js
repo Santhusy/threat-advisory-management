@@ -2,6 +2,7 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
+const server=fs.readFileSync('src/server.js','utf8');
 
 test('impact scan yields to the Node.js event loop in bounded batches',()=>{
  const server=fs.readFileSync('src/server.js','utf8');
