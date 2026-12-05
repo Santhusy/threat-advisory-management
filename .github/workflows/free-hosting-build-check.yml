@@ -22,7 +22,7 @@ jobs:
           from pathlib import Path
           for filename, markers in [
               ("public/index.html", ["function showBulkComponents", "async function importInventory", "bulkInv", "FileReader", "Papa.parse", "inventoryFile"]),
-              ("server.js", ["inventory-upload", "inventory-template", "inventoryItems", "b.file", "Buffer.from", "onPremInventory"])
+              ("server.js", ["function scan(){", "function findInventoryOwner", "function assess(", "async function body(req)", "function parseCsv("])
           ]:
               source = Path(filename).read_text(errors="replace") if Path(filename).exists() else ""
               print("\\n===== " + filename + " =====")
@@ -30,5 +30,5 @@ jobs:
                   pos = source.find(marker)
                   print("\\n--- " + marker + " @ " + str(pos) + " ---")
                   if pos >= 0:
-                      print(source[max(0, pos - 200):pos + 7000])
+                      print(source[max(0, pos - 200):pos + (18000 if marker == 'function scan(){' else 3000)])
           PY
