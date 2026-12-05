@@ -86,8 +86,8 @@ function replaceOnce(source,before,after,label){
    "    added.push({id:crypto.randomUUID(),productId:productMaster.id,product:productMaster.name,component,version:read('version'),usedFor:read('usedfor','used for'),environment:read('environment'),owner:read('owner'),teamId:team.id,spocId:spoc.id,scope:'product'});",
    "   });",
    "   if(errors.length)return send(res,400,{error:'Inventory file validation failed. Correct the listed rows and upload again.',errors,validRows:added.length});",
-   "   db.inventory.push(...added);saveDb();queueInventoryUploadScan(added.length,productMaster.name);",
-   "   return send(res,202,{ok:true,imported:added.length,scanQueued:true,product:productMaster.name,team:team.name,spoc:spoc.displayName});",
+   "   db.inventory.push(...added);saveDb();const scanJob=queueInventoryUploadScan(added.length,productMaster.name,added.map(x=>x.component));",
+   "   return send(res,202,{ok:true,imported:added.length,scanQueued:true,jobId:scanJob.jobId,scanStatus:scanJob.status,product:productMaster.name,team:team.name,spoc:spoc.displayName});",
    "  }",
    "  /* bulk-inventory-async-scan-v1 */"
   ].join('\n');
@@ -108,25 +108,28 @@ function replaceOnce(source,before,after,label){
    ' const csv=await file.text();',
    " const saveButton=document.getElementById('saveModal');if(saveButton){saveButton.disabled=true;saveButton.textContent='Uploading inventory…'}",
    " const result=await api('/api/inventory-upload',{csv,teamId,productId,spocId});",
-   " closeModal();document.getElementById('inventoryXlsx').value='';",
-   " if(window.showToast)window.showToast('Imported '+result.imported+' components for '+result.product+'. Impact analysis is running in the background.','info');",
-   " window.monitorInventoryUploadScan().catch(error=>{console.warn('Inventory scan status check failed:',error);if(window.showToast)window.showToast('Inventory was uploaded. Impact scan status could not be checked: '+error.message,'warning')});",
+   " closeModal();document.getElementById('inventoryXlsx').value='';try{await reload()}catch(refreshError){console.warn('Inventory saved, but list refresh failed:',refreshError);if(window.showToast)window.showToast('Inventory was uploaded, but the table could not refresh. Reload the page to view it.','warning')}",
+   " if(window.showToast)window.showToast('Imported '+result.imported+' components for '+result.product+'. Inventory is available; impact analysis is running in the background.','info');",
+   " window.monitorInventoryUploadScan(result.jobId).catch(error=>{console.warn('Inventory scan status check failed:',error);if(window.showToast)window.showToast('Inventory is available. Impact scan status could not be checked: '+error.message,'warning')});",
    "}catch(err){const saveButton=document.getElementById('saveModal');if(saveButton){saveButton.disabled=false;saveButton.textContent='Save'}alert(err.message)}"
   ].join('');
   if(!html.includes(before))throw new Error('Could not locate original base64 inventory upload handler');
   html=html.replace(before,after);
   const monitor=[
-   'window.monitorInventoryUploadScan=async function(){',
-   " let state=await api('/api/inventory-upload/status'),attempts=0;",
-   ' while((state.queued||state.running)&&attempts<600){',
+   'window.monitorInventoryUploadScan=async function(jobId){',
+   " const request=typeof feedSafeApiRequest==='function'?feedSafeApiRequest:api,readStatus=async()=>{let error;for(let attempt=0;attempt<3;attempt++){try{return await request('/api/inventory-upload/status')}catch(e){error=e;await new Promise(resolve=>window.setTimeout(resolve,1000))}}throw error};",
+   " let state=await readStatus(),attempts=0,banner=document.getElementById('inventoryScanProgressBanner');",
+   " if(!banner){banner=document.createElement('div');banner.id='inventoryScanProgressBanner';banner.setAttribute('role','status');banner.style.cssText='position:fixed;right:18px;bottom:18px;z-index:99999;max-width:440px;padding:12px 16px;border:1px solid var(--line,#334155);border-radius:12px;background:var(--panel,#111827);color:var(--ink,#f8fafc);box-shadow:0 12px 35px rgba(0,0,0,.28);font-size:12px;line-height:1.5';document.body.appendChild(banner)}",
+   " const draw=()=>{const total=Number(state.total)||0,scanned=Number(state.scanned)||0,progress=Math.max(0,Math.min(100,Number(state.progress)||0));banner.textContent=state.status==='Queued'?'Inventory saved. Impact analysis is queued.':state.status==='Running'?'Impact analysis running: '+scanned+' / '+total+' advisories evaluated ('+progress+'%). '+Number(state.matches||0)+' component matches checked.':state.status==='Failed'?'Inventory is saved, but impact analysis failed: '+(state.lastError||'Unknown error'):'Inventory and impact analysis completed.'};draw();",
+   ' while((state.queued||state.running||state.status===\'Queued\'||state.status===\'Running\')&&attempts<1800){',
    '  await new Promise(resolve=>window.setTimeout(resolve,2000));',
-   "  state=await api('/api/inventory-upload/status');attempts++;",
+   "  state=await readStatus();if(jobId&&state.jobId&&state.jobId!==jobId)break;draw();attempts++;",
    ' }',
-   " if(state.queued||state.running){if(window.showToast)window.showToast('Inventory was uploaded; impact analysis is still running.','info');return state}",
-   ' await reload();',
-   " if(state.lastError){if(window.showToast)window.showToast('Inventory uploaded, but impact analysis failed: '+state.lastError,'error')}",
-   " else if(window.showToast)window.showToast('Inventory upload and impact analysis completed. '+Number(state.scanned||0)+' impact rows evaluated.','success');",
-   ' return state;',
+   " if(state.queued||state.running||state.status==='Queued'||state.status==='Running'){banner.textContent='Inventory is saved and available. Impact analysis is still running; status will continue to be available when you revisit Product Inventory.';return state}",
+   ' try{await reload()}catch(refreshError){console.warn(\'Final inventory/impact refresh failed:\',refreshError)}',
+   " if(state.status==='Failed'||state.lastError){if(window.showToast)window.showToast('Inventory saved, but impact analysis failed: '+(state.lastError||'Unknown error'),'error');banner.textContent='Inventory saved. Impact analysis failed: '+(state.lastError||'Unknown error')}",
+   " else{if(window.showToast)window.showToast('Inventory upload and impact analysis completed. '+Number(state.scanned||0)+' advisories evaluated.','success');banner.textContent='Inventory upload and impact analysis completed.'}",
+   ' window.setTimeout(()=>banner.remove(),7000);return state;',
    '};',
    '/* bulk-inventory-text-upload-v1 */'
   ].join('\n');
