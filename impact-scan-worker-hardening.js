@@ -111,7 +111,7 @@ function replaceOnce(source,before,after,label){
   let tests=fs.readFileSync(file,'utf8');
   if(!tests.includes('impact-scan-worker-smoke-v1')){
    const missing='assert.equal(results.find(x=>x.cve===\'CVE-2026-9999\').verdict,\'IMPACTED\');assert.equal(results.find(x=>x.cve===\'CVE-2026-9999\').assignedTo,spoc);';
-   const diagnostic='const expectedWorkerFinding=results.find(x=>x.cve===\'CVE-2026-9999\');assert.ok(expectedWorkerFinding,\'Worker scan did not return the expected finding. Results: \'+JSON.stringify(results));assert.equal(expectedWorkerFinding.verdict,\'IMPACTED\');assert.equal(expectedWorkerFinding.assignedTo,spoc);';
+   const diagnostic='const debugScanStatus=await (await fetch(base+\'/api/scan/status\',{headers:{authorization:\'Bearer \'+token}})).json(),debugData=await (await fetch(base+\'/api/data\',{headers:{authorization:\'Bearer \'+token}})).json();const expectedWorkerFinding=results.find(x=>x.cve===\'CVE-2026-9999\');assert.ok(expectedWorkerFinding,\'Worker scan did not return the expected finding. Diagnostics: \'+JSON.stringify({results,debugScanStatus,advisoryCount:debugData.advisories?.length,advisories:debugData.advisories?.map(x=>x.cve+\':\'+x.component),inventory:debugData.inventory}));assert.equal(expectedWorkerFinding.verdict,\'IMPACTED\');assert.equal(expectedWorkerFinding.assignedTo,spoc);';
    if(tests.includes(missing))tests=tests.replace(missing,diagnostic);
    const before="assert.ok(inventoryScanStatus&&inventoryScanStatus.lastCompletedAt,'background inventory impact scan should finish');assert.equal(inventoryScanStatus.lastError,'');";
    const after=before+"\n assert.equal(inventoryScanStatus.status,'Completed');assert.equal(inventoryScanStatus.progress,100);";
