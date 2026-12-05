@@ -32,7 +32,6 @@ node auth-config-backend.js
 node auth-config-ui.js
 node configurations-auth-only.js
 node navigation-module-grouping.js
-node threavise-premium-ui.js
 node impact-email-notifications.js
 node remediation-audit-trail.js
 node remediation-lifecycle-expand.js
@@ -40,6 +39,7 @@ node impact-watchlist-scanner-refresh.js
 node dashboard-team-filter-watchlist-pagination.js
 node team-scoped-access-feed-status-watchlist-ui.js
 node team-scoped-access-feed-status-watchlist-ui.js
+node threavise-premium-ui.js
 rm -f .patch-version-verification.js
 npm install --omit=dev
 node --check server.js
