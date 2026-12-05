@@ -8,15 +8,16 @@ test('Threavise product branding is applied consistently',()=>{
  assert.ok(html.includes('threavise-sidebar-brand'));
  assert.ok(html.includes('threavise-login-brand'));
  assert.ok(html.includes('Beyond Detection <i>•</i> Into Context <i>•</i> Ahead of Risk'),'selected Threavise tagline must appear in the sign-in branding');
- assert.ok(html.includes('src="data:image/svg+xml,'),'sidebar and login logos must embed SVG directly');
- assert.ok(html.includes('href="data:image/svg+xml,'),'favicon must embed SVG directly');
+ assert.ok(html.includes('src="data:image/webp;base64,'),'sidebar and login logos must embed SVG directly');
+ assert.ok(html.includes('href="data:image/webp;base64,'),'favicon must embed SVG directly');
  assert.ok(!html.includes('Threat Advisory Management'));
 });
-test('Threavise logo asset is a local vector asset',()=>{
- const svg=fs.readFileSync('public/threavise-mark.svg','utf8');
- assert.match(svg,/<svg\b/);
- assert.match(svg,/linearGradient/);
- assert.match(svg,/Threavise shield/);
+test('Approved Threavise product logo is embedded consistently',()=>{
+ const logo=fs.readFileSync('public/threavise-logo.webp');
+ assert.equal(logo.toString('ascii',0,4),'RIFF');
+ assert.equal(logo.toString('ascii',8,12),'WEBP');
+ assert.ok(html.includes('src="data:image/webp;base64,'),'sidebar and login use the approved uploaded logo');
+ assert.ok(html.includes('href="data:image/webp;base64,'),'favicon uses the approved uploaded logo');
 });
 test('Premium responsive design system and mobile drawer are present',()=>{
  for(const marker of ['threavise-premium-design-system','mobileMenuToggle','mobileNavBackdrop','threavise-mobile-navigation','@media(max-width:950px)','prefers-reduced-motion'])assert.ok(html.includes(marker),'Missing UI behavior: '+marker);

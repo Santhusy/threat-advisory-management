@@ -8,11 +8,15 @@ test('Logged-in dashboard welcomes users with the Threavise identity and tagline
  const page=dashboard();
  assert.ok(page,'Dashboard page exists');
  assert.ok(page.includes('class="threavise-welcome"'),'Welcome banner is visible in the dashboard markup');
- assert.ok(page.includes('Welcome to <span id="threaviseWelcomeName">Threavise</span>'),'Dashboard uses a personalized-name placeholder');
+ assert.ok(page.includes('Welcome, <span id="threaviseWelcomeName">there</span>'),'Dashboard uses a personalized-name placeholder');
  assert.ok(page.includes('Beyond Detection <i>•</i> Into Context <i>•</i> Ahead of Risk'));
- assert.ok(page.includes('data:image/svg+xml,'),'Welcome banner uses the embedded Threavise logo');
+ assert.ok(page.includes('data:image/webp;base64,'),'Welcome banner uses the approved uploaded Threavise logo');
+ assert.ok(page.includes('hidden aria-hidden="true"'),'Welcome is hidden until authentication is confirmed');
  assert.ok(html.includes('threavise-dashboard-welcome-styles'),'Welcome banner has responsive styling');
  assert.ok(page.includes('id="threaviseWelcomeTitle"')&&page.includes('id="threaviseWelcomeName"'),'Welcome heading contains a personalized user-name slot');
  assert.ok(html.includes('id="threavise-personalized-welcome"'),'Greeting updater is included');
- assert.ok(html.includes('profile.displayName')&&html.includes('new MutationObserver(updateWelcome)'),'Greeting uses the authenticated profile and updates after sign-in');
+ assert.ok(html.includes("fetch('/api/me'")&&html.includes("localStorage.getItem('tas_token')"),'Greeting obtains the signed-in profile from the authenticated API');
+ assert.ok(html.includes('user.displayName||user.name||user.username'),'Greeting uses the display name with username fallback');
+ assert.ok(html.includes('},2000)'),'Greeting remains visible for two seconds');
+ assert.ok(html.includes('welcome.hidden=true'),'Greeting is removed after the two-second display');
 });

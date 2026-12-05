@@ -4,23 +4,9 @@ const root=process.cwd(),publicDir=path.join(root,'public'),htmlFile=path.join(p
 let html=fs.readFileSync(htmlFile,'utf8');
 if(html.includes('threavise-premium-ui-v4')){console.log('Threavise branding and premium UI already applied.');process.exit(0);}
 
-const markSvg=[
-'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-labelledby="title desc">',
-'<title id="title">Threavise shield</title><desc id="desc">A blue and violet shield with a white T, orange highlight and orbiting line</desc>',
-'<defs><linearGradient id="shield" x1="30" y1="30" x2="224" y2="222" gradientUnits="userSpaceOnUse"><stop stop-color="#20b9f2"/><stop offset=".48" stop-color="#245de8"/><stop offset="1" stop-color="#7138db"/></linearGradient><linearGradient id="orbit" x1="18" y1="165" x2="226" y2="80" gradientUnits="userSpaceOnUse"><stop stop-color="#22c4f5"/><stop offset=".55" stop-color="#3182f6"/><stop offset="1" stop-color="#7b43e7"/></linearGradient></defs>',
-'<path d="M128 14 220 51v71c0 61-34 100-92 130-58-30-92-69-92-130V51l92-37Z" fill="url(#shield)"/>',
-'<path d="M128 39 196 66v56c0 47-24 77-68 101-44-24-68-54-68-101V66l68-27Z" fill="none" stroke="#fff" stroke-opacity=".24" stroke-width="3"/>',
-'<path d="M91 83h82v25h-29v72h-28v-72H91V83Z" fill="#fff"/>',
-'<path d="M152 83h25l-18 24h-25l18-24Z" fill="#ff9c45"/>',
-'<path d="M20 159c39 37 118 29 173-12 20-15 35-32 44-49" fill="none" stroke="url(#orbit)" stroke-width="12" stroke-linecap="round"/>',
-'<path d="M19 159c39 37 118 29 173-12 20-15 35-32 44-49" fill="none" stroke="#fff" stroke-opacity=".4" stroke-width="2" stroke-linecap="round"/>',
-'<path d="M111 185v20m16-20v28m16-28v20" stroke="#fff" stroke-opacity=".6" stroke-width="5" stroke-linecap="round"/>',
-'</svg>'
-].join('');
-const iconPath=path.join(publicDir,'threavise-mark.svg');
-fs.writeFileSync(iconPath,markSvg);
-const logoDataUri='data:image/svg+xml,'+encodeURIComponent(markSvg);
-
+const logoFile=path.join(publicDir,'threavise-logo.webp');
+if(!fs.existsSync(logoFile))throw Error('Approved Threavise product logo is missing from public/threavise-logo.webp.');
+const logoDataUri='data:image/webp;base64,'+fs.readFileSync(logoFile).toString('base64');
 // Replace the inherited product labels with a single, responsive brand lockup.
 const sidebarBrand='<div class="brand threavise-sidebar-brand" aria-label="Threavise Security Intelligence"><span class="threavise-brand-lockup"><img class="threavise-mark" src="'+logoDataUri+'" alt=""><span class="threavise-wordmark">Threa<span>vise</span></span></span><small>SECURITY INTELLIGENCE</small></div>';
 const sidebarBrandPattern=/<div class="brand">[\s\S]*?<\/div>/;
@@ -38,8 +24,8 @@ html=html.replace(/<title\b[^>]*>[\s\S]*?<\/title>/i,'<title>Threavise | Securit
 html=html.replaceAll('Threat Advisory Management Platform','Threavise | Security Intelligence');
 html=html.replaceAll('Threat Advisory Management','Threavise');
 html=html.replaceAll('SECURITY OPERATIONS PLATFORM','SECURITY INTELLIGENCE');
-const favicon='<link rel="icon" type="image/svg+xml" href="'+logoDataUri+'"><meta name="application-name" content="Threavise"><meta name="theme-color" content="#111a2e"><meta name="description" content="Threavise brings threat intelligence, product impact assessment, vulnerability prioritization and remediation tracking into one security workspace.">';
-if(!html.includes('href="data:image/svg+xml,')){
+const favicon='<link rel="icon" type="image/webp" href="'+logoDataUri+'"><meta name="application-name" content="Threavise"><meta name="theme-color" content="#111a2e"><meta name="description" content="Threavise brings threat intelligence, product impact assessment, vulnerability prioritization and remediation tracking into one security workspace.">';
+if(!html.includes('href="data:image/webp;base64,')){
  if(!html.includes('</head>'))throw Error('Could not locate document head for Threavise browser branding');
  html=html.replace('</head>',favicon+'</head>');
 }
@@ -118,12 +104,12 @@ fs.writeFileSync(htmlFile,html);
 // Validate assets, branding locations and responsive interaction hooks.
 const required=[
  '<title>Threavise | Security Intelligence</title>',
- 'threavise-sidebar-brand','threavise-login-brand','src="data:image/svg+xml,','href="data:image/svg+xml,',
+ 'threavise-sidebar-brand','threavise-login-brand','src="data:image/webp;base64,','href="data:image/webp;base64,',
  'id="mobileMenuToggle"','id="mobileNavBackdrop"','id="threavise-mobile-navigation"',
  'id="threavise-premium-design-system"','Threavise'
 ];
 const missing=required.filter(value=>!html.includes(value));
 if(missing.length)throw Error('Threavise branding or responsive UI is incomplete: '+missing.join(', '));
-if(!fs.existsSync(iconPath)||!fs.readFileSync(iconPath,'utf8').includes('<svg'))throw Error('Threavise mark SVG was not generated');
+const logoBytes=fs.readFileSync(logoFile);if(logoBytes.toString('ascii',0,4)!=='RIFF'||logoBytes.toString('ascii',8,12)!=='WEBP')throw Error('Approved Threavise product logo is not a valid WebP image');
 if(/Threat Advisory Management/.test(html))throw Error('Legacy product name remains visible in the application UI');
 console.log('Applied Threavise identity, SVG logo/favicon, premium design system and responsive mobile navigation.');
