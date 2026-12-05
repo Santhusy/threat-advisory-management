@@ -38,4 +38,113 @@ function createRemediationAudit({ getDb, getTeams, getUsers, crypto }) {
   };
 }
 
-module.exports = { createRemediationAudit };
+async function handleRemediationNotificationRoutes(deps) {
+  const {
+    req, res, u, a, send, requireRole, body, assignedNotifications,
+    getImpactNotificationSettings, smtpIsConfigured, getDb, getUsers, getTeams,
+    saveDb, processImpactEmailOutbox, queueImpactEmailForUser, crypto
+  } = deps;
+
+  if (req.method === 'GET' && u.pathname === '/api/notifications') {
+    send(res, 200, { notifications: assignedNotifications(a.user) });
+    return true;
+  }
+
+  if (req.method === 'GET' && u.pathname === '/api/admin/impact-email-settings') {
+    if (!requireRole(a, res, ['admin'])) return true;
+    send(res, 200, {
+      settings: getImpactNotificationSettings(),
+      smtpConfigured: typeof smtpIsConfigured === 'function' && smtpIsConfigured()
+    });
+    return true;
+  }
+
+  if (req.method === 'POST' && u.pathname === '/api/admin/impact-email-settings') {
+    if (!requireRole(a, res, ['admin'])) return true;
+    const b = await body(req);
+    const cfg = getImpactNotificationSettings();
+    if (typeof b.enabled !== 'boolean') {
+      send(res, 400, { error: 'Specify whether email notifications should be enabled.' });
+      return true;
+    }
+    const wasEnabled = cfg.enabled;
+    cfg.enabled = b.enabled;
+    if (wasEnabled && !cfg.enabled) {
+      const db = getDb();
+      for (const item of db.impactEmailOutbox || []) {
+        if (item.status !== 'Pending') continue;
+        item.status = 'Blocked';
+        item.lastError = 'Blocked because the Admin disabled email notifications.';
+        item.updatedAt = new Date().toISOString();
+        if (item.type === 'affected') {
+          const result = (db.results || []).find(x => x.id === item.resultId);
+          if (result && result.impactEmailEventKey === item.eventKey) result.impactEmailEventKey = '';
+        }
+      }
+    }
+    const db = getDb();
+    db.impactNotificationSettings = cfg;
+    saveDb();
+    processImpactEmailOutbox().catch(() => {});
+    send(res, 200, {
+      ok: true,
+      settings: cfg,
+      smtpConfigured: typeof smtpIsConfigured === 'function' && smtpIsConfigured()
+    });
+    return true;
+  }
+
+  if (req.method === 'POST' && u.pathname === '/api/admin/impact-reminder') {
+    if (!requireRole(a, res, ['admin'])) return true;
+    const b = await body(req);
+    const cfg = getImpactNotificationSettings();
+    const message = String(b.message || '').trim().slice(0, 2000);
+    if (!cfg.enabled) {
+      send(res, 409, { error: 'Email notifications are disabled. Enable them under Notifications & Reminders before sending a manual reminder.' });
+      return true;
+    }
+    if (!message) {
+      send(res, 400, { error: 'Enter a reminder message.' });
+      return true;
+    }
+    if (b.userId && b.teamId) {
+      send(res, 400, { error: 'Select either one user or one team, not both.' });
+      return true;
+    }
+    if (!b.userId && !b.teamId) {
+      send(res, 400, { error: 'Select a user or a team to receive the reminder.' });
+      return true;
+    }
+    const users = getUsers();
+    const teams = getTeams();
+    let targets = [];
+    if (b.userId) {
+      const target = users.find(x => x.id === b.userId && x.active !== false);
+      if (target) targets = [target];
+    } else {
+      if (!teams.some(x => x.id === b.teamId)) {
+        send(res, 400, { error: 'Select a valid team.' });
+        return true;
+      }
+      targets = users.filter(x => x.active !== false && (x.teamIds || []).includes(b.teamId));
+    }
+    targets = targets.filter(x => String(x.email || '').trim());
+    if (!targets.length) {
+      send(res, 400, { error: 'No active users with email addresses were found for the selected recipient.' });
+      return true;
+    }
+    const subject = String(b.subject || 'Reminder from Threavise').trim().slice(0, 160);
+    let queued = 0;
+    for (const target of targets) {
+      if (queueImpactEmailForUser(target, 'reminder', subject, message, 'reminder:' + crypto.randomUUID() + ':' + target.id)) queued++;
+    }
+    saveDb();
+    processImpactEmailOutbox().catch(() => {});
+    send(res, 200, { ok: true, queued, recipients: targets.length });
+    return true;
+  }
+
+  return false;
+}
+
+module.exports = { createRemediationAudit, handleRemediationNotificationRoutes };
