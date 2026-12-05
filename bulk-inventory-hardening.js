@@ -138,5 +138,5 @@ function replaceOnce(source,before,after,label){
   console.log('Inventory CSV now uses UTF-8 text and background scan monitoring');
  }
 }
-if(fs.existsSync('tests/smoke-test.js'))console.log('BULK INVENTORY SMOKE TEST BLOCK:\\n'+fs.readFileSync('tests/smoke-test.js','utf8').split('\\n').slice(45,65).join('\\n'));
+if(fs.existsSync('tests/smoke-test.js')){const lines=fs.readFileSync('tests/smoke-test.js','utf8').split(String.fromCharCode(10));console.log('BULK INVENTORY SMOKE TEST BLOCK: '+lines.slice(48,64).join(' | '))}
 console.log('Applied bulk inventory upload hardening.');
