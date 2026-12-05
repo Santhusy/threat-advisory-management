@@ -54,9 +54,4 @@ if (!hardener.includes('team-impact-comparison-chart-v1')) {
   console.log('Updated source generator for the team-wise impacted versus verified-patched chart');
 }
 
-const packageFile = path.join(root, 'package.json');
-if (fs.existsSync(packageFile)) {
-  const pkg = JSON.parse(fs.readFileSync(packageFile, 'utf8'));
-  pkg.version = '4.8.7';
-  fs.writeFileSync(packageFile, JSON.stringify(pkg, null, 2) + '\n');
-}
+
