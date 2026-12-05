@@ -41,15 +41,7 @@ node team-scoped-access-feed-status-watchlist-ui.js
 node team-scoped-access-feed-status-watchlist-ui.js
 node feed-refresh-hardening.js
 node bulk-inventory-hardening.js
-node <<'NODE'
-const s=require('node:fs').readFileSync('server.js','utf8');
-const names=['dedupeAdvisoryRecords','legacyResultTrackingKey','resultTrackingKey','norm','assess','isActionableVerdict','verCmp','logAutomaticRemediationChange','appendRemediationAudit','queueAutomaticAffectedEmail','priorityFor','exploitationSignal','processImpactEmailOutbox','saveDb','getImpactNotificationSettings','queueImpactEmailForUser'];
-for(const n of names){
- const re=new RegExp('(?:async\\s+)?function\\s+'+n+'\\s*\\(');const m=re.exec(s);
- if(m){let q=s.indexOf('\nfunction ',m.index+1);if(q<0)q=s.length;console.log('DEPENDENCY_SOURCE_'+n+'_BEGIN');console.log(s.slice(m.index,q));console.log('DEPENDENCY_SOURCE_'+n+'_END');}
- else {const rx=new RegExp('(?:const|let|var)\\s+'+n+'\\s*=');const v=rx.exec(s);console.log('DEPENDENCY_SOURCE_'+n+'_DECLARATION_'+(v?'FOUND':'NOT_FOUND'));if(v){const line=s.slice(v.index,s.indexOf('\n',v.index));console.log(line)}}
-}
-NODE
+node impact-scan-worker-hardening.js
 node threavise-premium-ui.js
 node threavise-dashboard-welcome.js
 node reports-module.js
