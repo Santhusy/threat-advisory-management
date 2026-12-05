@@ -26,13 +26,20 @@ function readFrontendSource() {
   return [readMarkup(), readStyles(), ...readScripts()].join('\n');
 }
 
+function readRouteSource(filename) {
+  if (typeof filename !== 'string' || !/^[a-z0-9-]+\.js$/i.test(filename)) {
+    throw new TypeError('Route filename must be a simple JavaScript filename.');
+  }
+  return fs.readFileSync(path.join(sourceRoot, 'routes', filename), 'utf8');
+}
+
 function readServerSource() {
   const server = fs.readFileSync(path.join(sourceRoot, 'server.js'), 'utf8');
   const routesDirectory = path.join(sourceRoot, 'routes');
   const routes = fs.readdirSync(routesDirectory)
     .filter(name => name.endsWith('.js'))
     .sort()
-    .map(name => fs.readFileSync(path.join(routesDirectory, name), 'utf8'));
+    .map(name => readRouteSource(name));
   return [server, ...routes].join('\n');
 }
 
@@ -41,5 +48,6 @@ module.exports = {
   readStyles,
   readScripts,
   readFrontendSource,
+  readRouteSource,
   readServerSource
 };
