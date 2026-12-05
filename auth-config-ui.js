@@ -2,6 +2,10 @@
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const htmlFile=path.join(process.cwd(),'public/index.html');
 let html=fs.readFileSync(htmlFile,'utf8');
+const __navStart=html.indexOf('<nav class="nav">'),__navEnd=html.indexOf('</nav>',__navStart);
+console.log('NAV_DISCOVERY_BEGIN\\n'+(__navStart>=0&&__navEnd>__navStart?html.slice(__navStart,__navEnd+6):'NAV_NOT_FOUND')+'\\nNAV_DISCOVERY_END');
+const __usersStart=html.indexOf('<section class="page adminOnly" id="users">');
+console.log('USERS_DISCOVERY_BEGIN\\n'+(__usersStart>=0?html.slice(__usersStart,__usersStart+1500):'USERS_NOT_FOUND')+'\\nUSERS_DISCOVERY_END');
 if(html.includes('auth-settings-console-ui-v2')){console.log('Authentication settings UI already applied.');process.exit(0);}
 
 const panelStart=html.indexOf('<div class="panel" id="authEmailPanel">');
