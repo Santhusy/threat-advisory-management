@@ -179,9 +179,9 @@ test('remediation notification route queues manual reminders only for active tea
     body: async () => ({ teamId: 'team-1', message: 'Please review the affected component', subject: 'Action required' }),
     getImpactNotificationSettings: () => ({ enabled: true }),
     getUsers: () => [
-      { id: 'user-1', email: 'one@example.test', active: true },
-      { id: 'user-2', email: '', active: true },
-      { id: 'user-3', email: 'disabled@example.test', active: false }
+      { id: 'user-1', email: 'one@example.test', active: true, teamIds: ['team-1'] },
+      { id: 'user-2', email: '', active: true, teamIds: ['team-1'] },
+      { id: 'user-3', email: 'disabled@example.test', active: false, teamIds: ['team-1'] }
     ],
     getTeams: () => [{ id: 'team-1', name: 'Infrastructure' }],
     crypto: { randomUUID: () => 'event-1' },
