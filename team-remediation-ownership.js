@@ -11,8 +11,7 @@ const serverFile=path.join(root,'server.js');
 let server=fs.readFileSync(serverFile,'utf8');
 server=server.replaceAll('IT-reported','team-reported');
 fs.writeFileSync(serverFile,server);
-const packageFile=path.join(root,'package.json');
-if(fs.existsSync(packageFile)){const pkg=JSON.parse(fs.readFileSync(packageFile,'utf8'));pkg.version='4.8.3';fs.writeFileSync(packageFile,JSON.stringify(pkg,null,2)+'\n');}
+
 if(!html.includes('Remediation status and notes saved successfully.'))throw new Error('Remediation save confirmation text is missing');
 if(html.includes('IT-reported'))throw new Error('Team-neutral remediation wording was not applied');
 if(server.includes('IT-reported'))throw new Error('Team-neutral server wording was not applied');
