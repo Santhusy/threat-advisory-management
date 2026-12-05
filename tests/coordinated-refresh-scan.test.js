@@ -52,8 +52,10 @@ test('automatic page data refresh is paused during feed and scan activity and re
  assert.ok(html.includes("window.refreshThreaviseDataOnce('scan:'+jobId+':'+state.lastCompletedAt)"));
 });
 
-test('build installs the coordinator and uses the short debounce override only for CI tests',()=>{
+test('coordinated scan scheduling is part of tracked server source and CI uses the short test debounce',()=>{
  const build=fs.readFileSync('build.sh','utf8');
- assert.ok(build.includes('node coordinated-refresh-scan.js'));
+ assert.ok(server.includes('threavise-coordinated-scan-debounce-v1'));
+ assert.ok(server.includes("process.env.TREAVISE_SCAN_TEST_MODE==='1'?25:300000"));
+ assert.ok(build.includes('cp -a src/public/. public/'));
  assert.ok(build.includes('TREAVISE_SCAN_TEST_MODE=1 npm test'));
 });
