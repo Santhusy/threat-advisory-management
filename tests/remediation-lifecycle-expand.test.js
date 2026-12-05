@@ -1,10 +1,11 @@
 'use strict';
-const test=require('node:test');
+
+const { readFrontendSource } = require('./helpers/application-source');const test=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 test('Latest Impact Findings expands into a complete remediation lifecycle',()=>{
- const html=fs.readFileSync('public/index.html','utf8');
- const server=fs.readFileSync('server.js','utf8');
+ const html=readFrontendSource();
+ const server=fs.readFileSync('src/server.js','utf8');
  assert.ok(html.includes('remediation-lifecycle-expand-ui-v1'),'the lifecycle UI script must be included');
  for(const marker of ['impact-lifecycle-toggle','impact-lifecycle-detail-row','Remediation lifecycle','Assignment tracking started','Patch submitted by team','Comment:','Finding closed','Finding reopened','MutationObserver'])assert.ok(html.includes(marker),'missing lifecycle UI feature: '+marker);
  assert.ok(server.includes('remediation-lifecycle-close-events-v1'),'server must record finding closure events');
