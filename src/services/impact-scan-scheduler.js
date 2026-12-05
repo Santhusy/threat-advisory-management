@@ -1,6 +1,9 @@
 'use strict';
 
 const crypto = require('node:crypto');
+const { norm } = require('../domain/versioning');
+
+/* threavise-coordinated-scan-debounce-v1 */
 
 function createImpactScanScheduler({ getSettings, saveSettings, isFeedRunBusy, scan }) {
   if (typeof getSettings !== 'function' || typeof saveSettings !== 'function' ||
