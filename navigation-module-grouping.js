@@ -44,8 +44,8 @@ const users=extractSection(html,'users');
 const productOpen=removeClassToken(products.open,'adminOnly');
 const productTabs=[
  '<div class="module-tabs" role="tablist" aria-label="Product Management modules">',
- '<button type="button" class="module-tab adminOnly" role="tab" aria-selected="false" data-module-tab="products" aria-controls="productsModulePanel" onclick="showModuleTab(\\'products\\',\\'products\\')">Product Management</button>',
- '<button type="button" class="module-tab" role="tab" aria-selected="false" data-module-tab="inventory" aria-controls="inventoryModulePanel" onclick="showModuleTab(\\'products\\',\\'inventory\\')">Product Inventory</button>',
+ '<button type="button" class="module-tab adminOnly" role="tab" aria-selected="false" data-module-tab="products" aria-controls="productsModulePanel" onclick="showModuleTab(\'products\',\'products\')">Product Management</button>',
+ '<button type="button" class="module-tab" role="tab" aria-selected="false" data-module-tab="inventory" aria-controls="inventoryModulePanel" onclick="showModuleTab(\'products\',\'inventory\')">Product Inventory</button>',
  '</div>'
 ].join('');
 const productPage=productOpen+productTabs+
@@ -56,8 +56,8 @@ const productPage=productOpen+productTabs+
 // User Management becomes a tab inside Team Management. Both remain Admin/Super Admin-only.
 const teamTabs=[
  '<div class="module-tabs" role="tablist" aria-label="Team Management modules">',
- '<button type="button" class="module-tab" role="tab" aria-selected="false" data-module-tab="teams" aria-controls="teamsModulePanel" onclick="showModuleTab(\\'teams\\',\\'teams\\')">Team Management</button>',
- '<button type="button" class="module-tab adminOnly" role="tab" aria-selected="false" data-module-tab="users" aria-controls="usersModulePanel" onclick="showModuleTab(\\'teams\\',\\'users\\')">User Management</button>',
+ '<button type="button" class="module-tab" role="tab" aria-selected="false" data-module-tab="teams" aria-controls="teamsModulePanel" onclick="showModuleTab(\'teams\',\'teams\')">Team Management</button>',
+ '<button type="button" class="module-tab adminOnly" role="tab" aria-selected="false" data-module-tab="users" aria-controls="usersModulePanel" onclick="showModuleTab(\'teams\',\'users\')">User Management</button>',
  '</div>'
 ].join('');
 const teamPage=teams.open+teamTabs+
