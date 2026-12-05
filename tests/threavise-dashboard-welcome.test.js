@@ -1,8 +1,9 @@
 'use strict';
-const {test}=require('node:test');
+
+const { readFrontendSource } = require('./helpers/application-source');const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
-const html=fs.readFileSync('public/index.html','utf8');
+const html=readFrontendSource();
 function dashboard(){const start=html.indexOf('<section class="page active" id="dashboard">');if(start<0)return '';const end=html.indexOf('</section>',start);return end<0?'':html.slice(start,end);}
 test('Logged-in dashboard welcomes users with the Threavise identity and tagline',()=>{
  const page=dashboard();

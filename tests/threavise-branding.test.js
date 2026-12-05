@@ -1,8 +1,9 @@
 'use strict';
-const {test}=require('node:test');
+
+const { readFrontendSource } = require('./helpers/application-source');const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
-const html=fs.readFileSync('public/index.html','utf8');
+const html=readFrontendSource();
 test('Threavise product branding is applied consistently',()=>{
  assert.match(html,/<title>Threavise \| Security Intelligence<\/title>/);
  assert.ok(html.includes('threavise-sidebar-brand'));

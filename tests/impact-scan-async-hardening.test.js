@@ -1,10 +1,12 @@
 'use strict';
-const test=require('node:test');
+
+const { readServerSource } = require('./helpers/application-source');const test=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
+const server=readServerSource();
 
 test('impact scan yields to the Node.js event loop in bounded batches',()=>{
- const server=fs.readFileSync('server.js','utf8');
+ const server=readServerSource();
  const start=server.indexOf('async function scan(options={}){');
  const end=server.indexOf('\nconst IMPACT_NOTIFICATION_DEFAULTS',start);
  assert.ok(start>=0&&end>start,'the existing scan function must be async');
@@ -20,7 +22,7 @@ test('impact scan yields to the Node.js event loop in bounded batches',()=>{
 });
 
 test('manual scans and bulk inventory uploads share one status-aware scan queue',()=>{
- const server=fs.readFileSync('server.js','utf8');
+ const server=readServerSource();
  assert.ok(server.includes('threavise-coordinated-scan-debounce-v1'));
  assert.ok(server.includes('function queueImpactScanJob('));
  assert.ok(server.includes('function queueInventoryUploadScan('));
@@ -29,8 +31,8 @@ test('manual scans and bulk inventory uploads share one status-aware scan queue'
  assert.ok(server.includes('function recoveredComponents(job)'),'a restart must recover components queued during an active scan');
  assert.ok(server.includes('if(impactScanJobStatus.status===\'Queued\')scheduleImpactScanJob()'),'interrupted queued scans must resume on server startup');
  assert.ok(server.includes('function waitForImpactScanJob('));
- assert.ok(server.includes("u.pathname==='/api/scan/status'"));
- assert.ok(server.includes("u.pathname==='/api/inventory-upload/status'"));
+ assert.ok(server.includes("u.pathname === '/api/scan/status'"));
+ assert.ok(server.includes("u.pathname === '/api/inventory-upload/status'"));
  const manual=server.slice(server.indexOf("if(req.method==='POST'&&u.pathname==='/api/scan'){"));
  assert.ok(manual.includes("queueImpactScanJob({source:'manual'})"));
  assert.ok(manual.includes('await waitForImpactScanJob(job.jobId)'));
@@ -40,13 +42,15 @@ test('manual scans and bulk inventory uploads share one status-aware scan queue'
 });
 
 test('feed refresh does not mutate advisories during an active impact scan',()=>{
- const server=fs.readFileSync('server.js','utf8');
+ const server=readServerSource();
  assert.ok(server.includes('if(impactScanActive){feedTimer=setTimeout(configureAutoRefresh,60000);return}'));
  assert.ok(server.includes('if(impactScanActive)return send(res,409'));
 });
 
-test('build uses the cooperative scan implementation and not the abandoned worker prototype',()=>{
+test('tracked server source contains the cooperative scan implementation without the abandoned worker prototype',()=>{
  const build=fs.readFileSync('build.sh','utf8');
- assert.ok(build.includes('node impact-scan-async-hardening.js'));
- assert.equal(build.includes('impact-scan-worker-hardening.js'),false);
+ assert.ok(server.includes('bulk-inventory-async-scan-v1'));
+ assert.ok(server.includes('threavise-coordinated-scan-debounce-v1'));
+ assert.ok(build.includes('cp -a src/public/. public/'));
+ assert.equal(server.includes('impact-scan-worker-hardening.js'),false);
 });

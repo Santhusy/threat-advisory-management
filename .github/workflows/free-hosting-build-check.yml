@@ -16,5 +16,5 @@ jobs:
           node-version: 20
       - name: Validate build script syntax
         run: bash -n build.sh
-      - name: Extract, build and run regression tests
+      - name: Build from tracked source and run regression tests
         run: bash build.sh

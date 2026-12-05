@@ -3,7 +3,8 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
-const html=fs.readFileSync(path.join(process.cwd(),'public/index.html'),'utf8');
+const { readFrontendSource } = require('./helpers/application-source');
+const html=readFrontendSource();
 function getSection(id,role='superAdminOnly'){const marker='id="'+id+'"',at=html.indexOf(marker);if(at<0)return '';const start=html.lastIndexOf('<section',at),end=html.indexOf('</section>',at);if(start<0||end<0)return '';return html.slice(start,end+10)}
 function getNav(){const start=html.indexOf('<nav class="nav">'),end=html.indexOf('</nav>',start);return start<0||end<0?'':html.slice(start,end+6)}
 test('Configurations contains SMTP email and Google Workspace authentication settings',()=>{

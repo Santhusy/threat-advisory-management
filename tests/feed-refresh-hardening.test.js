@@ -1,10 +1,11 @@
 'use strict';
-const test=require('node:test');
+
+const { readFrontendSource, readServerSource } = require('./helpers/application-source');const test=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 
 test('FIRST EPSS refresh queries only tracked CVEs in bounded batches',()=>{
- const server=fs.readFileSync('server.js','utf8');
+ const server=readServerSource();
  const start=server.indexOf('async function syncEpssScores(force=true){');
  const end=server.indexOf('\nfunction saveSettings(){write(SETTINGS,settings)}',start);
  assert.ok(start>=0&&end>start,'EPSS synchronization function must exist');
@@ -20,7 +21,7 @@ test('FIRST EPSS refresh queries only tracked CVEs in bounded batches',()=>{
 });
 
 test('feed provider requests have timeouts and expose their current processing phase',()=>{
- const server=fs.readFileSync('server.js','utf8');
+ const server=readServerSource();
  assert.ok(server.includes("signal:AbortSignal.timeout(30000)"));
  assert.ok(server.includes('Fetching CISA KEV'));
  assert.ok(server.includes('Fetching CVE Program updates'));
@@ -31,7 +32,7 @@ test('feed provider requests have timeouts and expose their current processing p
 });
 
 test('Feeds page refresh is non-blocking and polls status through the safe transport',()=>{
- const html=fs.readFileSync('public/index.html','utf8');
+ const html=readFrontendSource();
  assert.ok(html.includes('feed-refresh-nonblocking-ui-v1'));
  assert.ok(html.includes('window.waitForFeedRefresh=async function'));
  assert.ok(html.includes("feedSafeApiRequest('/api/feeds/refresh',{})"));
@@ -45,7 +46,7 @@ test('Feeds page refresh is non-blocking and polls status through the safe trans
 });
 
 test('Impact Scanner waits for feed completion before scanning',()=>{
- const html=fs.readFileSync('public/index.html','utf8');
+ const html=readFrontendSource();
  const marker='/* feed-refresh-nonblocking-scan-v1 */';
  const end=html.indexOf(marker);
  const start=end>=0?html.lastIndexOf('async function scan(){',end):-1;

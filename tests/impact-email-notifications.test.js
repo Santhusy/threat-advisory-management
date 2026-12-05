@@ -1,10 +1,11 @@
 'use strict';
-const test=require('node:test');
+
+const { readFrontendSource, readServerSource } = require('./helpers/application-source');const test=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 
 test('automatic emails are limited to affected inventory findings and use automatic ownership',()=>{
- const server=fs.readFileSync('server.js','utf8');
+ const server=readServerSource();
  assert.ok(server.includes('queueAutomaticAffectedEmail(result,old)'));
  assert.ok(server.includes("['IMPACTED','LIKELY IMPACTED'].includes(result.verdict)"));
  assert.ok(server.includes('productSpoc?.id||teamSpoc?.id||owner?.id'));
@@ -14,8 +15,8 @@ test('automatic emails are limited to affected inventory findings and use automa
 });
 
 test('one global default-off setting controls automatic emails and manual reminders',()=>{
- const server=fs.readFileSync('server.js','utf8');
- const html=fs.readFileSync('public/index.html','utf8');
+ const server=readServerSource();
+ const html=readFrontendSource();
  assert.ok(server.includes('enabled:false'));
  assert.ok(server.includes("if(!cfg.enabled)return send(res,409,{error:'Email notifications are disabled."));
  assert.ok(server.includes('/api/admin/impact-email-settings'));

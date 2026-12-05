@@ -1,61 +1,54 @@
 #!/usr/bin/env bash
 set -euo pipefail
-ARCHIVE="application-source.zip"
-if [[ ! -f "$ARCHIVE" && -f "application-source.zip.zip" ]]; then
-  ARCHIVE="application-source.zip.zip"
-fi
-if [[ ! -f "$ARCHIVE" ]]; then
-  echo "Missing application-source.zip. Add the application source ZIP to the repository root."
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "$ROOT"
+echo "Building Threavise from tracked application source..."
+echo "Build mode: modular source tree"
+echo "Source of truth: src/"
+echo "Server module restoration validation"
+echo "Dependency lockfile validation"
+
+required_files=(
+  "server.js"
+  "package-lock.json"
+  "src/server.js"
+  "src/domain/versioning.js"
+  "src/http/csv.js"
+  "src/http/http-utils.js"
+  "src/auth/passwords.js"
+  "src/auth/user-serializer.js"
+  "src/integrations/advisory-parsers.js"
+  "src/routes/authentication.js"
+  "src/routes/reports.js"
+  "src/routes/advisory.js"
+  "src/routes/inventory.js"
+  "src/routes/remediation.js"
+  "src/public/index.html"
+  "src/public/css/app.css"
+)
+
+for file in "${required_files[@]}"; do
+  if [[ ! -f "$file" ]]; then
+    echo "Missing application source file: $file"
+    exit 1
+  fi
+done
+
+if [[ ! -d src/public/js ]] || ! find src/public/js -maxdepth 1 -type f -name '*.js' -print -quit | grep -q .; then
+  echo "Missing external frontend JavaScript assets under src/public/js."
   exit 1
 fi
-PACKAGE_MANIFEST="$(mktemp)"
-cleanup() {
-  rm -rf .app-unpack
-  rm -f "$PACKAGE_MANIFEST" .patch-version-verification.js
-}
-trap cleanup EXIT
-cp package.json "$PACKAGE_MANIFEST"
-rm -rf .app-unpack
-mkdir .app-unpack
-unzip -q "$ARCHIVE" -d .app-unpack
-if [[ ! -f .app-unpack/work479/server.js || ! -f .app-unpack/work479/public/index.html ]]; then
-  echo "The source ZIP does not contain the expected work479 application files."
-  exit 1
-fi
-cp -a .app-unpack/work479/. .
-cp "$PACKAGE_MANIFEST" package.json
-rm -rf .app-unpack
-node team-impact-comparison-chart.js
-node harden-for-hosting.js
-gzip -dc patch-version-verification.js.gz > .patch-version-verification.js
-node .patch-version-verification.js
-node team-remediation-ownership.js
-node inventory-auto-update.js
-node remediation-workflow-fix.js
-node team-impact-comparison-chart.js
-node feed-refresh-and-page-live-update.js
-node set-feed-refresh-15m.js
-node hybrid-auth-superadmin.js
-node auth-config-backend.js
-node auth-config-ui.js
-node configurations-auth-only.js
-node navigation-module-grouping.js
-node impact-email-notifications.js
-node remediation-audit-trail.js
-node remediation-lifecycle-expand.js
-node impact-watchlist-scanner-refresh.js
-node dashboard-team-filter-watchlist-pagination.js
-node team-scoped-access-feed-status-watchlist-ui.js
-node feed-refresh-hardening.js
-node bulk-inventory-hardening.js
-node impact-scan-async-hardening.js
-node coordinated-refresh-scan.js
-node threavise-premium-ui.js
-node threavise-dashboard-welcome.js
-node reports-module.js
-# Keep the checked-in manifest authoritative over legacy bundled metadata writes.
-cp "$PACKAGE_MANIFEST" package.json
-rm -f .patch-version-verification.js
-npm install --omit=dev --no-audit --no-fund
+
+mkdir -p public
+cp -a src/public/. public/
+
+npm ci --omit=dev --no-audit --no-fund
+
 node --check server.js
+node --check src/server.js
+while IFS= read -r -d '' asset; do
+  node --check "$asset"
+done < <(find src -type f -name '*.js' -print0 | sort -z)
+
 TREAVISE_SCAN_TEST_MODE=1 npm test

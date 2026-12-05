@@ -6,76 +6,124 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const root = process.cwd();
-const buildScript = fs.readFileSync(path.join(root, 'build.sh'), 'utf8');
-const packageJson = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+const read = file => fs.readFileSync(path.join(root, file), 'utf8');
+const buildScript = read('build.sh');
+const packageJson = JSON.parse(read('package.json'));
+const server = read('src/server.js');
+const markup = read('src/public/index.html');
 
-test('every JavaScript transform invoked by the build exists in the repository', () => {
-  const invoked = Array.from(buildScript.matchAll(/^node\s+([^\s]+\.js)\s*$/gm), match => match[1]);
-  assert.ok(invoked.length > 0, 'build.sh should invoke JavaScript transformation scripts');
-
-  for (const script of invoked) {
-    if (script === '.patch-version-verification.js') {
-      assert.ok(buildScript.includes('gzip -dc patch-version-verification.js.gz > .patch-version-verification.js'),
-        'the compressed verification script must be expanded before execution');
-      continue;
-    }
-    assert.ok(fs.existsSync(path.join(root, script)), 'Missing build step: ' + script);
-  }
+test('build uses tracked source files and no longer extracts the embedded ZIP', () => {
+  assert.ok(buildScript.includes('cp -a src/public/. public/'));
+  assert.ok(buildScript.includes('npm ci --omit=dev'));
+  assert.ok(fs.existsSync(path.join(root, 'package-lock.json')));
+  assert.ok(buildScript.includes('node --check src/server.js'));
+  assert.doesNotMatch(buildScript, /unzip|application-source\.zip|\.app-unpack/);
+  assert.doesNotMatch(buildScript, /node (harden-for-hosting|reports-module|hybrid-auth-superadmin)\.js/);
 });
 
-test('the same build transformation is not invoked twice consecutively', () => {
-  const invoked = Array.from(buildScript.matchAll(/^node\s+([^\s]+\.js)\s*$/gm), match => match[1]);
-  for (let index = 1; index < invoked.length; index += 1) {
-    assert.notEqual(invoked[index], invoked[index - 1],
-      'Duplicate consecutive build step: ' + invoked[index]);
-  }
-  assert.equal(invoked.filter(script => script === 'team-scoped-access-feed-status-watchlist-ui.js').length, 1);
+test('the root process entry point delegates to the modular server', () => {
+  const entry = read('server.js');
+  assert.ok(entry.includes("require('./src/server')"));
 });
 
-test('package.json is the canonical source for app version and runtime dependencies', () => {
+test('package.json remains the canonical application manifest', () => {
   assert.equal(packageJson.name, 'threavise-security-intelligence');
   assert.equal(packageJson.version, '5.0.0');
   assert.equal(packageJson.dependencies['google-auth-library'], '^9.15.1');
   assert.equal(packageJson.dependencies.nodemailer, '^7.0.7');
+  assert.equal(packageJson.scripts.start, 'node server.js');
 });
 
-test('build transforms do not overwrite the canonical application version', () => {
-  const transforms = [
-    'harden-for-hosting.js',
-    'team-remediation-ownership.js',
-    'inventory-auto-update.js',
-    'remediation-workflow-fix.js',
-    'team-impact-comparison-chart.js',
-    'feed-refresh-and-page-live-update.js',
-    'set-feed-refresh-15m.js',
-    'hybrid-auth-superadmin.js',
-    'threavise-premium-ui.js'
-  ];
-
-  for (const filename of transforms) {
-    const source = fs.readFileSync(path.join(root, filename), 'utf8');
-    assert.doesNotMatch(source, /(?:pkg|package|manifest)\.version\s*=/,
-      filename + ' must not change package.json version during a build');
+test('server imports focused domain, authentication, HTTP and feed modules', () => {
+  for (const modulePath of [
+    './domain/versioning',
+    './auth/passwords',
+    './auth/user-serializer',
+    './http/csv',
+    './http/http-utils',
+    './integrations/advisory-parsers',
+    './routes/authentication',
+    './routes/reports',
+    './routes/advisory',
+    './routes/inventory',
+    './routes/remediation'
+  ]) {
+    assert.ok(server.includes("require('" + modulePath + "')"), 'Missing module import: ' + modulePath);
   }
+  for (const file of [
+    'src/domain/versioning.js',
+    'src/auth/passwords.js',
+    'src/auth/user-serializer.js',
+    'src/http/csv.js',
+    'src/http/http-utils.js',
+    'src/integrations/advisory-parsers.js',
+    'src/routes/authentication.js',
+    'src/routes/reports.js',
+    'src/routes/advisory.js',
+    'src/routes/inventory.js',
+    'src/routes/remediation.js'
+  ]) assert.ok(fs.existsSync(path.join(root, file)), 'Missing module file: ' + file);
 });
 
-test('build preserves the repository package manifest after extracting the source archive', () => {
-  const archiveCopy = buildScript.indexOf('cp -a .app-unpack/work479/. .');
-  const manifestBackup = buildScript.indexOf('cp package.json "$PACKAGE_MANIFEST"');
-  const manifestRestore = buildScript.indexOf('cp "$PACKAGE_MANIFEST" package.json');
-  assert.ok(manifestBackup >= 0 && manifestBackup < archiveCopy,
-    'the repository manifest must be backed up before extraction');
-  assert.ok(manifestRestore > archiveCopy,
-    'the repository manifest must be restored after the archive is copied');
-  const finalTransform = buildScript.lastIndexOf('node reports-module.js');
-  const finalManifestRestore = buildScript.lastIndexOf('cp "$PACKAGE_MANIFEST" package.json');
-  assert.ok(finalManifestRestore > finalTransform,
-    'the canonical manifest must be restored after all legacy transforms finish');
+test('shared helpers have been removed from the server entry module', () => {
+  for (const marker of [
+    'function norm(x){',
+    'function verCmp(a,b){',
+    'function csvEscape(v){',
+    'function parseCsv(text){',
+    'function hash(pass,',
+    'function cleanXml(x){',
+    'function parseNvdItem(item){',
+    'function send(res,status,obj'
+  ]) assert.equal(server.includes(marker), false, 'Server should import rather than define ' + marker);
 });
 
-test('runtime dependency installation happens after source transformations', () => {
-  const installStep = buildScript.lastIndexOf('npm install --omit=dev');
-  const finalTransform = buildScript.lastIndexOf('node reports-module.js');
-  assert.ok(finalTransform >= 0, 'Reports transform must remain in the build pipeline');
-  assert.ok(installStep > finalTransform, 'dependencies must be installed after transforms finish');
+test('frontend markup loads its stylesheet and JavaScript as external assets', () => {
+  assert.ok(markup.includes('<link rel="stylesheet" href="/css/app.css">'));
+  const scriptPaths = [...markup.matchAll(/<script\b[^>]*src="(\/js\/[^"]+\.js)"[^>]*><\/script>/g)].map(match => match[1]);
+  assert.equal(scriptPaths.length, 18, 'All feature scripts should remain as ordered external scripts');
+  assert.deepEqual(scriptPaths.slice(0, 6), [
+    '/js/00-theme-preload.js',
+    '/js/01-application-core.js',
+    '/js/01a-dashboard-render.js',
+    '/js/01b-products-inventory.js',
+    '/js/01c-threat-intelligence.js',
+    '/js/01d-advisory-remediation.js'
+  ]);
+  for (const asset of scriptPaths) {
+    assert.ok(fs.existsSync(path.join(root, 'src/public', asset.replace(/^\//, ''))), 'Missing frontend asset: ' + asset);
+  }
+  assert.ok(fs.existsSync(path.join(root, 'src/public/css/app.css')));
+  for (const feature of [
+    '01a-dashboard-render.js',
+    '01b-products-inventory.js',
+    '01c-threat-intelligence.js',
+    '01d-advisory-remediation.js'
+  ]) assert.ok(scriptPaths.includes('/js/' + feature), 'Missing feature script: ' + feature);
+});
+
+test('all extracted frontend JavaScript files pass through build syntax validation', () => {
+  assert.ok(buildScript.includes("find src -type f -name '*.js'"));
+  assert.ok(buildScript.includes('node --check "$asset"'));
+});
+
+test('build copies source assets before dependency installation and tests', () => {
+  const copy = buildScript.indexOf('cp -a src/public/. public/');
+  const install = buildScript.indexOf('npm ci --omit=dev');
+  const tests = buildScript.indexOf('npm test');
+  assert.ok(copy >= 0 && install > copy && tests > install);
+});
+
+test('frontend feature scripts remain small enough to review independently', () => {
+  const names = [
+    '01-application-core.js',
+    '01a-dashboard-render.js',
+    '01b-products-inventory.js',
+    '01c-threat-intelligence.js',
+    '01d-advisory-remediation.js'
+  ];
+  for (const name of names) {
+    const size = fs.statSync(path.join(root, 'src/public/js', name)).size;
+    assert.ok(size < 25000, name + ' should remain below 25 KB');
+  }
 });
