@@ -28,9 +28,7 @@ if(!server.includes('remediation-audit-trail-auto-events-v1')){
 }
 if(!server.includes('remediation-audit-trail-route-v1')){
  const routeStart=server.indexOf("if(req.method==='POST'&&u.pathname==='/api/result'){");
- const routeEnd=routeStart<0?-1:server.indexOf('\n',routeStart);
- if(routeStart<0||routeEnd<0)throw new Error('Audit trail patch: remediation API route not found');
- let route=server.slice(routeStart,routeEnd);
+ if(routeStart<0)throw new Error('Audit trail patch: remediation API route not found');
  const saveAnchor='saveDb();const persisted=read(DB,null);';
  const auditRoute=[
  "r.remediationUpdatedBy=String((typeof a!=='undefined'&&a&&a.user&&(a.user.displayName||a.user.username||a.user.email||a.user.id))||'Authenticated application user');",
@@ -41,11 +39,10 @@ if(!server.includes('remediation-audit-trail-route-v1')){
  "const remediationLastStatusEvent=(db.auditLog||[]).filter(x=>x.resultId===r.id&&x.status).sort((x,y)=>Date.parse(y.changedAt||0)-Date.parse(x.changedAt||0))[0],remediationPriorStatus=remediationLastStatusEvent?.status||'Open';",
  "if(remediationPriorStatus!==String(r.status||'')){const remediationEventName=r.status==='Acknowledged'?'Acknowledged':r.status==='Verified Patched'?'Patch verified':remediationPriorStatus==='Verified Patched'&&r.status==='Open'?'Finding reopened':'Status updated';appendRemediationAudit(r,remediationEventName,{previousStatus:remediationPriorStatus,status:r.status,changedBy:r.remediationUpdatedBy,changedById:r.remediationUpdatedById,comment:r.notes||'',reason:r.status==='Acknowledged'?'The assigned owner acknowledged the finding.':''});if(r.status==='Acknowledged')r.acknowledgedAt=r.remediationUpdatedAt;}",
  "const remediationLastPatchEvent=(db.auditLog||[]).filter(x=>x.resultId===r.id&&x.event==='Patch details submitted').sort((x,y)=>Date.parse(y.changedAt||0)-Date.parse(x.changedAt||0))[0];",
- "if((r.patchedVersion&&String(remediationLastPatchEvent?.patchedVersion||'')!==String(r.patchedVersion))||(r.status==='Patch Applied'&&remediationPriorStatus!=='Patch Applied'))appendRemediationAudit(r,'Patch details submitted',{patchedVersion:r.patchedVersion||'',previousStatus,status:r.status,changedBy:r.remediationUpdatedBy,changedById:r.remediationUpdatedById,comment:r.notes||'',reason:'The owning team submitted remediation details.'});",
+ "if((r.patchedVersion&&String(remediationLastPatchEvent?.patchedVersion||'')!==String(r.patchedVersion))||(r.status==='Patch Applied'&&remediationPriorStatus!=='Patch Applied'))appendRemediationAudit(r,'Patch details submitted',{patchedVersion:r.patchedVersion||'',previousStatus:remediationPriorStatus,status:r.status,changedBy:r.remediationUpdatedBy,changedById:r.remediationUpdatedById,comment:r.notes||'',reason:'The owning team submitted remediation details.'});",
  "const remediationLastNoteEvent=(db.auditLog||[]).find(x=>x.resultId===r.id&&x.event==='Remediation update saved');if(r.notes&&remediationLastNoteEvent?.comment!==r.notes)appendRemediationAudit(r,'Remediation update saved',{status:r.status,changedBy:r.remediationUpdatedBy,changedById:r.remediationUpdatedById,comment:r.notes});"
  ].join('');
- route=need(route,saveAnchor,auditRoute+saveAnchor,'capture user, acknowledgement, status and patch events');
- server=server.slice(0,routeStart)+route+server.slice(routeEnd);
+ server=need(server,saveAnchor,auditRoute+saveAnchor,'capture user, acknowledgement, status and patch events');
  server+='\n/* remediation-audit-trail-route-v1 */\n';
 }
 new vm.Script(server,{filename:'remediation-audit-trail-server.js'});
