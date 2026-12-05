@@ -1,11 +1,12 @@
 'use strict';
 
-const { readFrontendSource, readServerSource } = require('./helpers/application-source');const test=require('node:test');
-const assert=require('node:assert/strict');
-const fs=require('node:fs');
-const vm=require('node:vm');
+const { readFrontendSource, readRouteSource, readServerSource } = require('./helpers/application-source');
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const vm = require('node:vm');
 const html=readFrontendSource();
 const server=readServerSource();
+const reportsRoute = readRouteSource('reports.js');
 
 test('Reports is a separate Admin and Super Admin-only sidebar module',()=>{
  assert.ok(html.includes('data-page="reports" class="adminOnly"'));
@@ -13,7 +14,7 @@ test('Reports is a separate Admin and Super Admin-only sidebar module',()=>{
  assert.ok(html.includes("reports:'Reports'"));
  assert.ok(html.includes("document.querySelector(\"[data-page=\\\"reports\\\"]\")?.addEventListener(\"click\",loadThreaviseReports)"));
  assert.ok(server.includes("u.pathname !== '/api/reports/data'"));
- assert.ok(server.includes("if(!requireRole(a,res,['admin']))return;"));
+ assert.ok(reportsRoute.includes("requireRole(a, res, ['admin'])"));
 });
 
 test('Reports includes Security Posture and Inventory Health metrics',()=>{
@@ -53,7 +54,7 @@ test('Reports are read-only and inventory completeness does not claim vulnerabil
 
 test('Reports API authenticates the request before using the caller role',()=>{
  const auth=server.indexOf("const a=requireAuth(req,res);if(!a)return;");
- const endpoint=server.indexOf("u.pathname==='/api/reports/data'");
+ const endpoint=server.indexOf('handleReportsRoute({req,res,u,a,requireRole,recordReportSnapshot,db,send})');
  assert.ok(auth>=0&&endpoint>auth,'the Reports handler must be dispatched after authentication initializes the request context');
 });
 
