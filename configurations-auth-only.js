@@ -25,7 +25,8 @@ if(!googlePage.includes('googleClientIdInput')||!googlePage.includes('saveGoogle
 if(googlePage.includes('smtpHostInput')||googlePage.includes('smtpPassInput'))throw Error('Unexpected SMTP settings in the Google Workspace SSO page');
 
 // Remove the two old pages before appending the single final Configurations page.
-html=html.slice(0,Math.max(authPage.start,configPage.start))+html.slice(Math.min(authPage.end,configPage.end));
+const firstPageStart=Math.min(authPage.start,configPage.start),lastPageEnd=Math.max(authPage.end,configPage.end);
+html=html.slice(0,firstPageStart)+html.slice(lastPageEnd);
 const navStart=html.indexOf('<nav class="nav">'),navEnd=html.indexOf('</nav>',navStart);
 if(navStart<0||navEnd<0)throw Error('Could not locate application navigation');
 let nav=html.slice(navStart,navEnd+'</nav>'.length);
