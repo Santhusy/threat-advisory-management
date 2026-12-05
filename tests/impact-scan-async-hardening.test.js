@@ -24,7 +24,7 @@ test('manual scans and bulk inventory uploads share one status-aware scan queue'
  assert.ok(server.includes("u.pathname==='/api/scan/status'"));
  assert.ok(server.includes("u.pathname==='/api/inventory-upload/status'"));
  const manual=server.slice(server.indexOf("if(req.method==='POST'&&u.pathname==='/api/scan'){"));
- assert.ok(manual.includes('queueImpactScanJob({source:\\'manual\\'})'));
+ assert.ok(manual.includes("queueImpactScanJob({source:'manual'})"));
  assert.ok(manual.includes('await waitForImpactScanJob(job.jobId)'));
  const upload=server.slice(server.indexOf("if(req.method==='POST'&&u.pathname==='/api/inventory-upload'){"));
  assert.ok(upload.includes('const scanJob=queueInventoryUploadScan(added.length,productMaster.name)'));
