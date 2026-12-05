@@ -33,7 +33,7 @@ function readServerSource() {
     .filter(name => name.endsWith('.js'))
     .sort()
     .map(name => fs.readFileSync(path.join(routesDirectory, name), 'utf8'));
-  return [server, ...routes].join('\\n');
+  return [server, ...routes].join('\n');
 }
 
 module.exports = {
