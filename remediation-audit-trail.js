@@ -12,13 +12,15 @@ if(!server.includes('remediation-audit-trail-v1')){
  "if(db.remediationAuditVersion!==1){for(const item of db.results||[])if(item.assignedTo&&!db.auditLog.some(x=>x.resultId===item.id&&['Assigned','Reassigned','Assignment tracking started'].includes(x.event)))appendRemediationAudit(item,'Assignment tracking started',{newAssignee:item.assignedTo,changedBy:'System - audit migration',reason:'Existing assignment found. Its original assignment date was not available.'});db.remediationAuditVersion=1;saveDb()}"
  ].join('\n');
  server=need(server,anchor,anchor+'\n'+helper,'install audit event helper');
- const scanAnchor='out.push(result);if(actionable)queueDraft(result,result.scope);';
+ const scanStart=server.indexOf('function scan(){');
+ const scanEnd=server.indexOf('db.results=out;',scanStart);
+ const pushAt=scanEnd<0?-1:server.lastIndexOf('out.push(result);',scanEnd);
+ if(scanStart<0||scanEnd<0||pushAt<0)throw new Error('Audit trail patch: result insertion point in scan was not found');
  const scanCode=[
- "if(!old){appendRemediationAudit(result,'Finding identified',{status:result.status||'Open',changedBy:'System - impact scan'});if(result.assignedTo){result.assignedAt=new Date().toISOString();appendRemediationAudit(result,'Assigned',{newAssignee:result.assignedTo,status:result.status||'Open',changedBy:'System - automatic ownership resolution',reason:'Owner selected using the existing Product SPOC, Team SPOC and inventory-owner rules.'})}}",
- "else if(String(old.assignedTo||'')!==String(result.assignedTo||'')||String(old.teamId||'')!==String(result.teamId||'')){result.assignedAt=new Date().toISOString();appendRemediationAudit(result,old.assignedTo||old.teamId?'Reassigned':'Assigned',{previousAssignee:old.assignedTo||'Unassigned',newAssignee:result.assignedTo||'Unassigned',status:result.status||'Open',changedBy:'System - automatic ownership resolution'})}",
- scanAnchor
+ "if(!old){appendRemediationAudit(result,'Finding identified',{status:result.status||'Open',changedBy:'System - impact scan'});if(result.assignedTo){result.assignedAt=new Date().toISOString();appendRemediationAudit(result,'Assigned',{newAssignee:(users.find(u=>u.id===result.assignedTo)||{}).displayName||result.assignedTo,status:result.status||'Open',changedBy:'System - automatic ownership resolution',reason:'Owner selected using the existing Product SPOC, Team SPOC and inventory-owner rules.'})}}",
+ "else if(String(old.assignedTo||'')!==String(result.assignedTo||'')||String(old.teamId||'')!==String(result.teamId||'')){result.assignedAt=new Date().toISOString();appendRemediationAudit(result,old.assignedTo||old.teamId?'Reassigned':'Assigned',{previousAssignee:(users.find(u=>u.id===old.assignedTo)||{}).displayName||old.assignedTo||'Unassigned',newAssignee:(users.find(u=>u.id===result.assignedTo)||{}).displayName||result.assignedTo||'Unassigned',status:result.status||'Open',changedBy:'System - automatic ownership resolution'})}"
  ].join('');
- server=need(server,scanAnchor,scanCode,'record finding identification and assignment changes');
+ server=server.slice(0,pushAt)+scanCode+'\n'+server.slice(pushAt);
 }
 if(!server.includes('remediation-audit-trail-auto-events-v1')){
  server=need(server,"source:'Automatic inventory rescan'});","event:status==='Verified Patched'?'Patch verified':status==='Open'&&previousStatus==='Verified Patched'?'Finding reopened':'Status updated',action:status==='Verified Patched'?'Patch verified':status==='Open'&&previousStatus==='Verified Patched'?'Finding reopened':'Status updated',source:'Automatic inventory rescan'});",'label automatic scan audit events');
