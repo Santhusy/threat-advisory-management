@@ -41,6 +41,8 @@ test('package.json is the canonical source for app version and runtime dependenc
 
 test('build transforms do not overwrite the canonical application version', () => {
   const transforms = [
+    'harden-for-hosting.js',
+    'team-remediation-ownership.js',
     'inventory-auto-update.js',
     'remediation-workflow-fix.js',
     'team-impact-comparison-chart.js',
