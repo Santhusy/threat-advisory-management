@@ -140,11 +140,9 @@ function replaceOrVerify(source,before,after,label){
  html=html.slice(0,refreshStart)+refreshFunction+html.slice(refreshEnd);
 
  // The Impact Scanner must wait for feed completion before scanning the refreshed advisory set.
- const scanMarker='/* impact-scan-fetch-feeds-first-v1 */';
- const markerAt=html.indexOf(scanMarker);
- const scanStart=markerAt>=0?html.lastIndexOf('async function scan(){',markerAt):-1;
- const scanEnd=markerAt>=0?markerAt+scanMarker.length:-1;
- if(scanStart<0||scanEnd<0)throw new Error('Could not locate Impact Scanner refresh function');
+ const scanStart=html.lastIndexOf('async function scan(){');
+ const scanEnd=scanStart>=0?html.indexOf('\nfunction modal(',scanStart):-1;
+ if(scanStart<0||scanEnd<0)throw new Error('Could not locate Impact Scanner refresh function by its function boundary');
  const scanFunction=[
   'async function scan(){',
   ' if(!canEdit())return;',
