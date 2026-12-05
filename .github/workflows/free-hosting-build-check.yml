@@ -22,7 +22,7 @@ jobs:
           from pathlib import Path
           for filename, markers in [
               ("public/index.html", ["function showBulkComponents", "async function importInventory", "bulkInv", "FileReader", "Papa.parse", "inventoryFile"]),
-              ("server.js", ["POST'&&u.pathname==='/api/inventory-items", "onPremInventory", "POST'&&u.pathname==='/api/data", "function scan("])
+              ("server.js", ["inventory-upload", "inventory-template", "inventoryItems", "b.file", "Buffer.from", "onPremInventory"])
           ]:
               source = Path(filename).read_text(errors="replace") if Path(filename).exists() else ""
               print("\\n===== " + filename + " =====")
