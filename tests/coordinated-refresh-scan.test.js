@@ -9,6 +9,7 @@ const fs = require('node:fs');
 
 const server = readServerSource();
 const scheduler = readServiceSource('impact-scan-scheduler.js');
+const feedScheduler = readServiceSource('feed-refresh-scheduler.js');
 
 test('inventory uploads debounce for 300 seconds and reset the due time on every upload', () => {
   assert.ok(scheduler.includes('function queueInventoryUploadScan(imported,productName,components)'));
@@ -32,7 +33,9 @@ test('feed refresh has priority and scan scheduling resumes only after feed comp
   assert.ok(server.includes('if(impactScanScheduler)impactScanScheduler.schedule()'));
   assert.ok(server.includes('impactScanScheduler.isActive()'));
   assert.ok(server.includes('impactScanScheduler.status().running'));
-  assert.ok(server.includes('if(impactScanScheduler.isActive()){feedTimer=setTimeout(configureAutoRefresh,60000);return}'));
+  assert.ok(feedScheduler.includes('impactScanScheduler.isActive()'));
+  assert.ok(feedScheduler.includes('setTimeoutImpl(configureAutoRefresh, 60000)'));
+  assert.ok(feedScheduler.includes('impactScanScheduler.status().running'));
 });
 
 test('incremental follow-up scans merge uploads and retain the same visible job until all queued components finish', () => {

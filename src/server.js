@@ -1,4 +1,4 @@
-const http=require('node:http'),fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),zlib=require('node:zlib');
+const http=require('node:http'),fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
 const { send, body, download } = require('./http/http-utils');
 const { hash, verify, safeSecretEqual } = require('./auth/passwords');
 const { cleanUser } = require('./auth/user-serializer');
@@ -15,6 +15,9 @@ const { createAdvisoryRules } = require('./services/advisory-rules');
 const { createImpactScanner } = require('./services/impact-scanner');
 const { createImpactScanScheduler } = require('./services/impact-scan-scheduler');
 const { createReportingService } = require('./services/reporting');
+const { createFeedIngestionService } = require('./services/feed-ingestion');
+const { createFeedRefreshScheduler } = require('./services/feed-refresh-scheduler');
+const { handleFeedRoutes } = require('./routes/feeds');
 const PORT=Number(process.env.PORT||3000),HOST=process.env.HOST||'0.0.0.0',ROOT=path.resolve(__dirname,'..'),PUBLIC=path.join(ROOT,'public'),DATA=process.env.DATA_DIR||path.join(ROOT,'data');
 fs.mkdirSync(DATA,{recursive:true});
 const DB=path.join(DATA,'workspace.json'),USERS=path.join(DATA,'users.json'),TEAMS=path.join(DATA,'teams.json'),SETTINGS=path.join(DATA,'settings.json');
@@ -69,7 +72,7 @@ settings.customSources=settings.customSources||[];
 if(!settings.customSources.some(x=>x.id==='certin'))settings.customSources.push({id:'certin',name:'CERT-In',type:'Website Monitoring',url:'https://www.cert-in.org.in/',listingUrl:'https://www.cert-in.org.in/s2cMainServlet?pageid=PUBADVLIST',parser:'certin',intervalMinutes:30,enabled:true});
  settings.sourceEnabled=settings.sourceEnabled||{cisaKev:true,cveProgram:true,nvd:true,euvd:true,epss:true};
 settings.priorityRules=settings.priorityRules||{critical:{cvss:9},high:{cvss:7},medium:{cvss:4},low:{cvss:0.1},epssThreshold:0.1};settings.priorityRules.epssThreshold=Number.isFinite(Number(settings.priorityRules.epssThreshold))?Number(settings.priorityRules.epssThreshold):0.1;
-let feedTimer=null,feedRunBusy=false;
+let feedRunBusy=false;
 let impactScanScheduler = null;
 const teamAccess = createTeamAccessService({
  getDb:()=>db,getTeams:()=>teams,getSettings:()=>settings,norm,cleanUser
@@ -87,6 +90,7 @@ function feedRefreshSnapshot(){return {...feedRefreshStatus,running:!!feedRunBus
 function beginFeedRefreshStatus(actor,phase){feedRefreshStatus={...feedRefreshStatus,running:true,startedAt:new Date().toISOString(),startedBy:actor?.displayName||actor?.username||String(actor||"System"),phase:phase||"Refreshing threat feeds",lastError:""}}
 function setFeedRefreshPhase(phase){feedRefreshStatus={...feedRefreshStatus,phase:String(phase||"Refreshing threat feeds")}}
 function finishFeedRefreshStatus(error){feedRefreshStatus={...feedRefreshStatus,running:false,phase:error?"Failed":"Completed",lastCompletedAt:new Date().toISOString(),lastError:error?String(error.message||error):""};if(impactScanScheduler)impactScanScheduler.schedule()}
+const feedRefreshState={snapshot:feedRefreshSnapshot,begin:beginFeedRefreshStatus,setPhase:setFeedRefreshPhase,finish:finishFeedRefreshStatus,isBusy:()=>feedRunBusy,setBusy:value=>{feedRunBusy=!!value},setLastResult:result=>{feedRefreshStatus={...feedRefreshStatus,lastResult:result}}};
 function cookieToken(req){const h=req.headers.authorization||'';if(h.startsWith('Bearer '))return h.slice(7);const c=req.headers.cookie||'';const m=c.match(/(?:^|;\s*)tas_session=([^;]+)/);return m?decodeURIComponent(m[1]):''}
 function auth(req){const t=cookieToken(req),key=sessionKey(t),sid=sessions.get(key),expires=sessionExpires.get(key)||0;if(!sid)return null;if(expires<=Date.now()){sessions.delete(key);sessionExpires.delete(key);persistSessions();return null}const u=users.find(x=>x.id===sid&&x.active!==false);return u?{user:u,token:t,sessionKey:key}:null}
 function requireAuth(req,res){const a=auth(req);if(!a){send(res,401,{error:'Please sign in again.'});return null}return a}
@@ -116,6 +120,9 @@ const impactScanner = createImpactScanner(() => ({
  queueAutomaticAffectedEmail,saveDb,processImpactEmailOutbox
 }));
 const {scan}=impactScanner;
+const feedIngestion=createFeedIngestionService({db,settings,DATA,read,write,path,crypto,norm,cleanXml,feedItems,cvesIn,parseCve5,parseNvdItem,parseEuvdIds,normalizeRecord,priorityFor,exploitationSignal,scan,saveDb,saveSettings,setFeedRefreshPhase});
+const {URLS,syncEpssScores,runAllFeeds,certInAdvisoryRows}=feedIngestion;
+let feedRefreshScheduler=null;
 
 const IMPACT_NOTIFICATION_DEFAULTS={enabled:false};
 function getImpactNotificationSettings(){const current=db.impactNotificationSettings&&typeof db.impactNotificationSettings==='object'?db.impactNotificationSettings:{};const enabled=typeof current.enabled==='boolean'?current.enabled:(current.affectedEmailEnabled===true||current.manualReminderEnabled===true);db.impactNotificationSettings={enabled};return db.impactNotificationSettings}
@@ -126,262 +133,16 @@ async function processImpactEmailOutbox(){if(impactEmailWorkerBusy||typeof smtpI
 getImpactNotificationSettings();
 setInterval(()=>processImpactEmailOutbox().catch(()=>{}),15000).unref?.();
 function saveDb(){db.updatedAt=new Date().toISOString();write(DB,db)}
+function saveSettings(){write(SETTINGS,settings)}
 const reportingService = createReportingService({getDb:()=>db,saveDb:()=>saveDb()});
 const {reportsMetricSnapshot,recordReportSnapshot,configureDailyReportSnapshots}=reportingService;
 /* remediation-audit-trail-v1 */
 const appendRemediationAudit=createRemediationAudit({getDb:()=>db,getTeams:()=>teams,getUsers:()=>users,crypto});
 db.auditLog=Array.isArray(db.auditLog)?db.auditLog:[];
 if(db.remediationAuditVersion!==1){for(const item of db.results||[])if(item.assignedTo&&!db.auditLog.some(x=>x.resultId===item.id&&['Assigned','Reassigned','Assignment tracking started'].includes(x.event)))appendRemediationAudit(item,'Assignment tracking started',{newAssignee:item.assignedTo,changedBy:'System - audit migration',reason:'Existing assignment found. Its original assignment date was not available.'});db.remediationAuditVersion=1;saveDb()}
-async function fetchJson(url){const r=await fetch(url,{headers:{'user-agent':'ThreatAdvisoryImpactScanner/2.0','accept':'application/json'},signal:AbortSignal.timeout(30000)});if(!r.ok)throw Error('Upstream HTTP '+r.status);return r.json()}
 function teamValid(id){return !id||teams.some(t=>t.id===id)}
 const mime={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.js':'text/javascript; charset=utf-8','.json':'application/json'};
 
-const URLS={
- cveDelta:'https://raw.githubusercontent.com/CVEProject/cvelistV5/main/cves/delta.json',
- cveDeltaLog:'https://raw.githubusercontent.com/CVEProject/cvelistV5/main/cves/deltaLog.json',
- cveRaw:'https://raw.githubusercontent.com/CVEProject/cvelistV5/main/cves/',
- cveApi:'https://cveawg.mitre.org/api/cve/',
- kev:'https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json',
- epss:'https://api.first.org/data/v1/epss',
- nvd:'https://services.nvd.nist.gov/rest/json/cves/2.0',
- euvd:'https://euvdservices.enisa.europa.eu/api/'
-};
-const EPSS_CSV='https://epss.empiricalsecurity.com/epss_scores-current.csv.gz';
-/* epss-local-batch-lookup-v1 */
-async function syncEpssScores(force=true){
- if(settings.sourceEnabled?.epss===false)throw Error('FIRST EPSS is disabled in Source Catalog. Enable it before refreshing.');
- const last=Date.parse(settings.epssLastSync||'');
- if(!force&&last&&Date.now()-last<20*60*60*1000)return {skipped:true,reason:'A successful EPSS synchronization was completed within the last 20 hours.',updated:0,scoreDate:settings.epssScoreDate||null};
- const cves=Array.from(new Set([...(db.advisories||[]),...(db.results||[])].map(x=>String(x.cve||'').trim().toUpperCase()).filter(x=>/^CVE-\d{4}-\d{4,7}$/.test(x))));
- if(!cves.length)return {skipped:true,reason:'No tracked CVEs are available for EPSS lookup.',updated:0,scoreDate:settings.epssScoreDate||null};
- const scoreMap=new Map();let scoreDate='';
- for(let offset=0;offset<cves.length;offset+=70){
-  const batch=cves.slice(offset,offset+70),url=URLS.epss+'?cve='+encodeURIComponent(batch.join(','));
-  const response=await fetch(url,{headers:{'user-agent':'ThreatAdvisoryManagement/5.0','accept':'application/json'},signal:AbortSignal.timeout(30000)});
-  if(!response.ok)throw Error('FIRST EPSS API returned HTTP '+response.status);
-  const payload=await response.json();
-  if(payload.status&&String(payload.status).toLowerCase()!=='ok')throw Error('FIRST EPSS API returned status '+payload.status);
-  const rows=Array.isArray(payload.data)?payload.data:(Array.isArray(payload.results)?payload.results:[]);
-  for(const row of rows){
-   const cve=String(row.cve||'').trim().toUpperCase(),epss=Number(row.epss),percentile=Number(row.percentile);
-   if(!batch.includes(cve)||row.epss===undefined||row.epss===null||row.epss===''||row.percentile===undefined||row.percentile===null||row.percentile===''||!Number.isFinite(epss)||epss<0||epss>1||!Number.isFinite(percentile)||percentile<0||percentile>1)continue;
-   scoreMap.set(cve,{epss,percentile});if(!scoreDate&&row.date)scoreDate=String(row.date).slice(0,10);
-  }
-  if(typeof setFeedRefreshPhase==='function')setFeedRefreshPhase('FIRST EPSS: '+Math.min(offset+batch.length,cves.length)+' / '+cves.length+' tracked CVEs checked');
- }
- let updatedAdvisories=0,updatedResults=0;const localCves=new Set();
- for(const a of db.advisories||[]){const id=String(a.cve||'').toUpperCase(),score=scoreMap.get(id);if(!score)continue;localCves.add(id);Object.assign(a,{epss:score.epss,epssPercentile:score.percentile,epssDate:scoreDate||new Date().toISOString().slice(0,10),epssSource:'FIRST EPSS',epssUpdatedAt:new Date().toISOString()});updatedAdvisories++;}
- for(const r of db.results||[]){const id=String(r.cve||'').toUpperCase(),score=scoreMap.get(id);if(!score)continue;Object.assign(r,{epss:score.epss,epssPercentile:score.percentile,epssDate:scoreDate||new Date().toISOString().slice(0,10)});r.priority=priorityFor(r);updatedResults++;}
- const completedAt=new Date().toISOString();settings.epssLastSync=completedAt;settings.epssNextSync=new Date(Date.now()+24*60*60*1000).toISOString();settings.epssScoreDate=scoreDate||completedAt.slice(0,10);settings.epssLastStatus='Successful';settings.epssLastError='';settings.epssScoresDownloaded=scoreMap.size;settings.epssAdvisoriesUpdated=updatedAdvisories;settings.epssResultsUpdated=updatedResults;
- saveSettings();saveDb();
- return {ok:true,scoreDate:settings.epssScoreDate,totalScores:scoreMap.size,matchedCves:localCves.size,updatedAdvisories,updatedResults};
-}
-function saveSettings(){write(SETTINGS,settings)}
-function markSource(id,status,error='',records=0){settings.sourceMeta=settings.sourceMeta||{};settings.sourceMeta[id]={lastChecked:new Date().toISOString(),lastStatus:status,lastError:error||'',lastRecords:Number(records)||0};}
-function cveRawUrl(id){const m=String(id).match(/^CVE-(\d{4})-(\d+)$/i);return m?URLS.cveRaw+m[1]+'/'+Math.floor(Number(m[2])/1000)+'xxx/'+id.toUpperCase()+'.json':URLS.cveApi+id}
-async function getCveRecord(id){try{return parseCve5(await fetchJson(cveRawUrl(id)),id)}catch{try{return parseCve5(await fetchJson(URLS.cveApi+id),id)}catch{return null}}}
-async function enrichFromNvd(ids){
- const out=new Map(),headers=settings.nvdApiKey?{'apiKey':settings.nvdApiKey}:{};
- for(let i=0;i<ids.length;i++){
-  const id=ids[i];
-  try{const data=await fetchJsonWithHeaders(URLS.nvd+'?cveId='+encodeURIComponent(id),headers);const item=(data.vulnerabilities||[])[0];const r=item?parseNvdItem(item):null;if(r)out.set(r.cve,r)}catch{}
-  if(!settings.nvdApiKey&&i+1<ids.length)await new Promise(resolve=>setTimeout(resolve,6000));
- }
- return out;
-}
-async function fetchNvdPublishedCandidates(since,log){
- const records=new Map(),now=Date.now(),maxDays=Math.max(1,Number(settings.lookbackDays)||30),start=Math.max(0,now-maxDays*86400000),windowMs=119*86400000;
- const headers=settings.nvdApiKey?{'apiKey':settings.nvdApiKey}:{};
- for(let chunkStart=start;chunkStart<now;chunkStart+=windowMs){
-  const chunkEnd=Math.min(now,chunkStart+windowMs),from=new Date(chunkStart).toISOString(),to=new Date(chunkEnd).toISOString();
-  let startIndex=0,total=0,page=0;
-  do{
-   const url=URLS.nvd+'?pubStartDate='+encodeURIComponent(from)+'&pubEndDate='+encodeURIComponent(to)+'&resultsPerPage=2000&startIndex='+startIndex;
-   const data=await fetchJsonWithHeaders(url,headers),items=data.vulnerabilities||[];
-   total=Number(data.totalResults)||items.length;
-   for(const item of items){if(!item.cve?.id)continue;const parsed=parseNvdItem(item);if(parsed?.cve)records.set(parsed.cve.toUpperCase(),parsed)}
-   startIndex+=items.length;page++;if(typeof setFeedRefreshPhase==='function')setFeedRefreshPhase('NVD: '+Math.min(startIndex,total)+' / '+total+' records');setFeedRefreshPhase('NVD: '+Math.min(startIndex,total)+' / '+total+' records');
-   if(!items.length||startIndex>=total)break;
-   if(!settings.nvdApiKey)await new Promise(resolve=>setTimeout(resolve,6500));
-  }while(page<1000);
-  log.push(`NVD ${from.slice(0,10)} to ${to.slice(0,10)}: ${Math.min(startIndex,total)} / ${total} records paged`);
- }
- return records;
-}
-async function fetchJsonWithHeaders(url,headers={}){
- const host=new URL(url).host;let lastError;
- for(let attempt=0;attempt<4;attempt++){
-  try{
-   const r=await fetch(url,{headers:{'user-agent':'ThreatAdvisoryImpactScanner/3.5','accept':'application/json',...headers},signal:AbortSignal.timeout(30000)});
-   if(r.ok)return await r.json();
-   if(r.status!==429&&r.status<500)throw Error('HTTP '+r.status+' from '+host);
-   const retryAfter=Number(r.headers.get('retry-after'))||0;
-   const wait=Math.max(retryAfter*1000,[7000,14000,28000,45000][attempt]);
-   lastError=Error('HTTP '+r.status+' from '+host+(attempt<3?`; retry ${attempt+1}/3 in ${Math.ceil(wait/1000)}s`:''));
-   if(attempt<3)await new Promise(resolve=>setTimeout(resolve,wait));
-  }catch(e){lastError=e;if(attempt<3&&/fetch failed|ECONNRESET|ETIMEDOUT|socket/i.test(e.message))await new Promise(resolve=>setTimeout(resolve,[2000,5000,10000][attempt]));else if(attempt===3)break;else if(!/retry \d/.test(e.message))throw e}
- }
- throw lastError||Error('Request failed: '+host);
-}
-function isMajorComponent(comps){const hay=' '+String(comps||'').toLowerCase().replace(/[^a-z0-9.+#]+/g,' ').replace(/\s+/g,' ').trim()+' ';return String(settings.majorList||'').split(/[,;\n]+/).some(x=>{const n=' '+x.toLowerCase().trim()+' ';return n.trim()&&hay.includes(n)})}
-function trackRecord(r,kev,euvd){const score=Number(r.cvss),has=Number.isFinite(score),critical=has&&score>=Number(settings.minCvss??9);return {passes:true,watch:!critical,why:critical?'CVSS threshold':euvd?'ENISA EUVD critical list':kev?'CISA KEV':'Below configured CVSS threshold; retained for tracking'}}
-function upsertAdvisory(r,epss,kev,news,feedSource){
- const cve=r.cve,refs=[...(r.references||[]),{url:r.url||('https://www.cve.org/CVERecord?id='+cve),name:'Primary vulnerability record',tags:[]}].filter((x,i,a)=>x.url&&a.findIndex(y=>y.url===x.url)===i),comps=(r.components&&r.components.length)?r.components:(kev?.product?[{vendor:kev.vendorProject||'',product:kev.product,name:kev.product,affected:'',fixed:''}]:[]);
- if(!comps.length){let prior=db.advisories.find(a=>String(a.cve||'').toUpperCase()===cve&&!a.component);if(!prior){prior={id:'FEED-'+cve,component:'',aliases:'',cve,scanStatus:'Pending',needsComponent:true,feedComponents:[]};db.advisories.push(prior)}Object.assign(prior,{severity:r.severity||prior.severity,cvss:r.cvss!==''&&r.cvss!==undefined?r.cvss:prior.cvss,epss:epss??prior.epss,kev:kev?'Yes':prior.kev||'No',affected:prior.affected||'',fixed:prior.fixed||'',url:r.url||prior.url,source:feedSource||r.source||prior.source,description:r.description||prior.description,publishedDate:r.published||r.publishedDate||prior.publishedDate||'',lastModifiedDate:r.lastModified||r.lastModifiedDate||prior.lastModifiedDate||'',references:refs.length?refs:prior.references,feedComponents:r.components||prior.feedComponents||[],discoverySources:r.discoverySources||prior.discoverySources||[],lastEnrichedAt:new Date().toISOString()});return}
- for(const cp of comps){
-  const component=String(cp.name||cp.product||'').trim();if(!component)continue;
-  let existing=db.advisories.find(a=>String(a.cve||'').toUpperCase()===cve&&norm(a.component)===norm(component));
-  const aliases=[cp.vendor?cp.vendor+' '+String(cp.product||component).replace(/_/g,' '):'',String(cp.product||'').replace(/_/g,' ')].filter(Boolean).filter((x,i,a)=>a.indexOf(x)===i&&norm(x)!==norm(component)).join(', ');
-  if(!existing){existing={id:'FEED-'+cve+'-'+crypto.randomUUID().slice(0,8),component,aliases,cve,severity:r.severity,cvss:r.cvss,epss:epss??'',kev:kev?'Yes':'No',affected:cp.affected||'',fixed:cp.fixed||'',url:r.url,source:feedSource||r.source,description:r.description,publishedDate:r.published||r.publishedDate||'',lastModifiedDate:r.lastModified||r.lastModifiedDate||'',references:refs,scanStatus:'Pending',needsComponent:false,discoverySources:r.discoverySources||[feedSource||r.source].filter(Boolean)};db.advisories.push(existing)}
-  else{if(r.cvss!==''&&r.cvss!==undefined)existing.cvss=r.cvss;if(r.severity)existing.severity=r.severity;if(epss!==undefined)existing.epss=epss;if(kev)existing.kev='Yes';if(cp.affected!==undefined&&cp.affected!=='')existing.affected=cp.affected;if(cp.fixed!==undefined&&cp.fixed!=='')existing.fixed=cp.fixed;if(aliases)existing.aliases=[...new Set([...(existing.aliases||'').split(',').map(x=>x.trim()).filter(Boolean),...aliases.split(',').filter(Boolean)])].join(', ');existing.description=r.description||existing.description;if(r.published||r.publishedDate)existing.publishedDate=r.published||r.publishedDate;if(r.lastModified||r.lastModifiedDate)existing.lastModifiedDate=r.lastModified||r.lastModifiedDate;existing.references=refs.length?refs:existing.references;existing.url=r.url||existing.url;existing.source=[...new Set([...(existing.source||'').split(', '),feedSource||r.source].filter(Boolean))].join(', ');existing.discoverySources=[...new Set([...(existing.discoverySources||[]),...(r.discoverySources||[]),feedSource||r.source].filter(Boolean))]}
-  existing.newsSources=[...new Set([...(existing.newsSources||[]),...(news||[]).map(x=>x.source)])];existing.lastSeenAt=new Date().toISOString();existing.lastUpdatedAt=new Date().toISOString();
- }
-}
-function promoteAndScan(){if(settings.autoPromote===false)return 0;const before=db.advisories.filter(a=>String(a.id||'').startsWith('FEED-')&&a.scanStatus!=='Scanned'&&!a.needsComponent).length;if(settings.autoScan!==false){const rows=scan();return rows.length}return before}
-
-function certInAdvisoryRows(html,base,kind='CIVN'){
- const out=[],seen=new Set(),re=/<a\b([^>]*?)href=["']([^"']+)["']([^>]*)>([\s\S]*?)<\/a>/gi;let m;
- while((m=re.exec(html))){
-  const href=(m[2]||'').replace(/&amp;/g,'&'),anchorText=cleanXml(m[4]),near=html.slice(Math.max(0,m.index-900),Math.min(html.length,m.index+1800));
-  const all=anchorText+' '+href+' '+near;
-  const idMatch=all.match(/\b(CIVN|CIAD)-\d{4}-\d{4,6}\b/i);if(!idMatch)continue;
-  const id=idMatch[0].toUpperCase();if(seen.has(id))continue;seen.add(id);
-  let url;try{url=new URL(href,base).href}catch{continue}
-  if(!/VLCODE=/i.test(url)){const code=id;url=new URL(`?VLCODE=${code}&pageid=${code.startsWith('CIVN')?'PUBVLNOTES01':'PUBVLNOTES02'}`,base).href}
-  const nextAnchor=html.indexOf('<a',m.index+m[0].length),afterEnd=nextAnchor>m.index?nextAnchor:Math.min(html.length,m.index+m[0].length+900);
-  const date=(cleanXml(html.slice(m.index,afterEnd)).match(/\b(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{1,2},?\s+\d{4}\b|\b\d{1,2}\s+(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{4}\b|\b\d{1,2}[\/.-]\d{1,2}[\/.-]\d{4}\b/i)||[])[0]||'';
-  const after=cleanXml(html.slice(m.index+m[0].length,afterEnd));
-  let title=anchorText.replace(/CERT-In\s+(?:Vulnerability Note|Advisory)\s*/i,'').replace(id,'').trim();
-  if(!title||title.length<8||/^(?:CIVN|CIAD)/i.test(title)){
-   title=after.replace(/^\s*\(?\s*(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{1,2},?\s+\d{4}\s*\)?\s*/i,'').replace(/CERT-In\s+(?:Vulnerability Note|Advisory)\s*/ig,'').replace(/\b(?:CIVN|CIAD)-\d{4}-\d{4,6}\b/ig,'').trim().slice(0,240);
-  }
-  out.push({id,title:title||id,url,publishedAt:date,source:'CERT-In'});
- }
- return out;
-}
-
-function certInPlainText(html){
- return String(html||'')
-  .replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi,' ')
-  .replace(/<(br|\/p|\/div|\/li|\/tr|\/h[1-6]|\/td|\/th)\b[^>]*>/gi,'\n')
-  .replace(/<[^>]+>/g,' ')
-  .replace(/&nbsp;|&#160;/gi,' ').replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&#39;|&apos;/g,"'")
-  .replace(/[ \t]+/g,' ').replace(/\n\s*/g,'\n').trim();
-}
-function parseCertInDetail(html,row){
- const text=certInPlainText(html);
- const section=(start,end)=>{const re=new RegExp(start+'\\s*:?\\s*([\\s\\S]*?)'+(end?'(?='+end+'|$)':'$'),'i');return (text.match(re)||[])[1]?.trim()||''};
- const published=(text.match(/Original Issue Date\s*:\s*([^\n]+)/i)||[])[1]?.trim()||row.publishedAt||'';
- const severityText=(text.match(/Severity Rating\s*:\s*([^\n]+)/i)||[])[1]?.trim()||'';
- let software=section('Software Affected','Overview|Target Audience|Risk Assessment|Impact Assessment|Description|Solution|References');
- let lines=software.split(/\n|•/).map(x=>x.replace(/^[\s\-*]+/,'').trim()).filter(x=>x.length>4);
- if(!lines.length&&software)lines=[software];
- const components=lines.map(line=>{
-  const m=line.match(/^(.+?)\s+(?:versions?\s+)?(?:prior to|before|up to and including|up to|through|from)\s+(.+)$/i);
-  let name=(m?m[1]:line).replace(/\s+versions?$/i,'').replace(/[.;,]+$/,'').trim();
-  return {name,product:name,vendor:'',affected:m?line.slice(name.length).trim():line,fixed:''};
- }).filter(x=>x.name&&x.name.length>2);
- const overview=section('Overview','Target Audience|Risk Assessment|Impact Assessment|Description|Solution|References');
- const description=section('Description','Solution|Workaround|References|Disclaimer|For Further Information');
- const solution=section('Solution','References|Disclaimer|For Further Information');
- const references=[...html.matchAll(/<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)].map(m=>{try{return {url:new URL(m[1].replace(/&amp;/g,'&'),row.url).href,name:cleanXml(m[2]),tags:[]}}catch{return null}}).filter(x=>x&&/^https?:/i.test(x.url));
- return {published,severity:severityText,components,overview,description,solution,references,text};
-}
-
-function certInPlainText(html){
- return String(html||'').replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi,' ')
- .replace(/<(br|\/p|\/div|\/li|\/tr|\/h[1-6]|\/td|\/th)\b[^>]*>/gi,'\n').replace(/<[^>]+>/g,' ')
- .replace(/&nbsp;|&#160;/gi,' ').replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&#39;|&apos;/g,"'")
- .replace(/[ \t]+/g,' ').replace(/\n\s*/g,'\n').trim();
-}
-function parseCertInDetail(html,row){
- const text=certInPlainText(html);
- const section=(start,end)=>{const re=new RegExp(start+'\\s*:?\\s*([\\s\\S]*?)'+(end?'(?='+end+'|$)':'$'),'i');return (text.match(re)||[])[1]?.trim()||''};
- const published=(text.match(/Original Issue Date\s*:\s*([^\n]+)/i)||[])[1]?.trim()||row.publishedAt||'';
- const severityText=(text.match(/Severity Rating\s*:\s*([^\n]+)/i)||[])[1]?.trim()||'';
- let software=section('Software Affected','Overview|Target Audience|Risk Assessment|Impact Assessment|Description|Solution|References');
- let lines=software.split(/\n|•/).map(x=>x.replace(/^[\s\-*]+/,'').trim()).filter(x=>x.length>4);
- if(!lines.length&&software)lines=[software];
- const components=lines.map(line=>{
-  const m=line.match(/^(.+?)\s+(?:versions?\s+)?(?:prior to|before|up to and including|up to|through|from)\s+(.+)$/i);
-  const name=(m?m[1]:line).replace(/\s+versions?$/i,'').replace(/[.;,]+$/,'').trim();
-  let affected=line;
-  const range=line.match(/\b(prior to|before|up to and including|up to|through|from)\s+v?([0-9][0-9A-Za-z.+_-]*)/i);
-  if(range){const op=/prior to|before/i.test(range[1])?'<':/from/i.test(range[1])?'>=':'<=';affected=op+range[2]}
-  const parts=name.split(/\s+/),vendor=parts.length>1?parts[0]:'',product=parts.length>1?parts.slice(1).join(' '):name;
-  return {name,product,vendor,affected,fixed:'',affectedText:line};
- }).filter(x=>x.name&&x.name.length>2);
- const overview=section('Overview','Target Audience|Risk Assessment|Impact Assessment|Description|Solution|References');
- const description=section('Description','Solution|Workaround|References|Disclaimer|For Further Information');
- const solution=section('Solution','References|Disclaimer|For Further Information');
- const references=[...html.matchAll(/<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)].map(m=>{try{return {url:new URL(m[1].replace(/&amp;/g,'&'),row.url).href,name:cleanXml(m[2]),tags:[]}}catch{return null}}).filter(x=>x&&/^https?:/i.test(x.url));
- return {published,severity:severityText,components,overview,description,solution,references,text};
-}
-async function runWebsiteParser(source,log){
- const headers={'user-agent':'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36','accept':'text/html,application/xhtml+xml'};
- const currentYear=new Date().getFullYear(),years=[currentYear,currentYear-1];
- const endpoints=source.parser?.toLowerCase().includes('cert')
-  ?[...years.map(y=>({kind:'CIVN',url:`https://www.cert-in.org.in/s2cMainServlet?pageid=VLNLIST02&year=${y}`})),...years.map(y=>({kind:'CIAD',url:`https://www.cert-in.org.in/s2cMainServlet?pageid=PUBADVLIST02&year=${y}`})),{kind:'CIVN',url:'https://www.cert-in.org.in/s2cMainServlet?pageid=VLNLIST'},{kind:'CIAD',url:'https://www.cert-in.org.in/s2cMainServlet?pageid=PUBADVLIST'}]
-  :[{kind:'CIVN',url:source.listingUrl||source.url}];
- const rows=[],errors=[];
- for(const ep of endpoints){try{const r=await fetch(ep.url,{headers,redirect:'follow',signal:AbortSignal.timeout(30000)});if(!r.ok)throw Error(`HTTP ${r.status}`);const page=await r.text(),found=certInAdvisoryRows(page,ep.url,ep.kind);rows.push(...found);log.push(`${source.name} ${ep.kind}: ${found.length} listings (${ep.url})`)}catch(e){errors.push(`${ep.kind}: ${e.message}`)}}
- const dedup=new Map();for(const row of rows)if(!dedup.has(row.id))dedup.set(row.id,row);
- let count=0,updated=0,componentCount=0,failedDetails=0;
- for(const row of dedup.values()){
-  let detail='';try{const d=await fetch(row.url,{headers,redirect:'follow',signal:AbortSignal.timeout(30000)});if(!d.ok)throw Error(`HTTP ${d.status}`);detail=await d.text()}catch(e){failedDetails++;log.push(`${row.id} detail page ERROR: ${e.message}`)}
-  if(!detail){let old=db.advisories.find(a=>(a.advisoryId||a.id)===row.id);if(!old){old={id:row.id,advisoryId:row.id,cve:'',component:'',severity:'',cvss:'',description:row.title,publishedDate:row.publishedAt||'',affected:'',fixed:'',url:row.url,references:[{url:row.url,name:'CERT-In detail page',tags:[]}],source:source.name,needsComponent:true,scanStatus:'Pending'};db.advisories.push(old);count++}else{old.source=source.name;old.url=row.url;old.publishedDate=row.publishedAt||old.publishedDate;updated++}continue}
-  const parsed=parseCertInDetail(detail,row),cves=cvesIn(row.title+' '+parsed.text),pdfs=[...detail.matchAll(/href=["']([^"']+\.pdf(?:\?[^"']*)?)["']/gi)].map(m=>{try{return {url:new URL(m[1],row.url).href,name:'CERT-In PDF advisory',tags:['PDF']}}catch{return null}}).filter(Boolean);
-  const refs=[{url:row.url,name:'CERT-In detail page',tags:[]},...pdfs,...parsed.references].filter((x,i,a)=>x.url&&a.findIndex(y=>y.url===x.url)===i);
-  const comps=parsed.components.length?parsed.components:[{name:'',product:'',vendor:'',affected:''}];
-  if(parsed.components.length)db.advisories=db.advisories.filter(a=>!((a.advisoryId||a.id)===row.id&&!a.component));
-  for(const cp of comps){
-   const component=cp.name||'',old=db.advisories.find(a=>(a.advisoryId||a.id)===row.id&&norm(a.component||'')===norm(component));
-   const rec={id:old?.id||(component?`${row.id}::${norm(component).replace(/\s+/g,'-')}`:row.id),advisoryId:row.id,cve:cves[0]||old?.cve||'',component,aliases:cp.product&&norm(cp.product)!==norm(component)?cp.product:'',severity:parsed.severity||old?.severity||'',cvss:old?.cvss??'',description:[row.title,parsed.overview,parsed.description,parsed.solution].filter(Boolean).join('\n\n'),publishedDate:parsed.published||row.publishedAt||'',affected:cp.affected||'',fixed:cp.fixed||'',url:row.url,references:refs,source:source.name,needsComponent:!component,scanStatus:old?.scanStatus||'Pending',sourceDetails:{listingUrl:source.url,pdfUrl:pdfs[0]?.url||'',softwareAffected:parsed.components.map(x=>x.name),affectedText:cp.affectedText||''}};
-   if(old){Object.assign(old,rec);updated++}else{db.advisories.push(rec);count++}if(component)componentCount++;
-  }
- }
- if(!rows.length&&errors.length)throw Error(errors.join(' | '));
- log.push(`${source.name}: ${dedup.size} unique entries; ${count} new; ${updated} enriched/updated; ${componentCount} components; ${failedDetails} detail failures`);
- markSource(source.id||'certin','Successful','',dedup.size);
- return count;
-}
-async function runAllFeeds(forceSources=false){const log=[],since=Date.now()-Math.max(1,Number(settings.lookbackDays)||30)*86400000,candidates=new Set(),candidateSources=new Map(),kevMap=new Map(),newsMap=new Map();let nvdRecords=new Map();const addCandidate=(id,source)=>{if(!id)return;candidates.add(id);const a=candidateSources.get(id)||[];if(source&&!a.includes(source))a.push(source);candidateSources.set(id,a)};let added=0,updated=0;
- setFeedRefreshPhase('Fetching CISA KEV');if(settings.useKev!==false && settings.sourceEnabled?.cisaKev!==false){try{const j=await fetchJson(URLS.kev);for(const v of j.vulnerabilities||[]){const id=String(v.cveID||'').toUpperCase(),addedAt=Date.parse(v.dateAdded||'');if(id&&(!addedAt||addedAt>=since)){kevMap.set(id,v);addCandidate(id,'CISA KEV')}}log.push('CISA KEV: '+kevMap.size+' CVEs');markSource('cisaKev','Successful','',kevMap.size)}catch(e){log.push('CISA KEV ERROR: '+e.message);markSource('cisaKev','Failed',e.message,0)}}
- setFeedRefreshPhase('Fetching CVE Program updates');if(settings.sourceEnabled?.cveProgram!==false)try{let cveProgramCount=0;const d=await fetchJson(URLS.cveDelta);for(const x of d.new||[])if(x.cveId){addCandidate(x.cveId.toUpperCase(),'CVE Program');cveProgramCount++}let last=read(path.join(DATA,'feed-state.json'),{}).lastDelta||0;const dt=Date.parse(d.fetchTime||'');if(!last||!dt||dt-last>75*60000){const dl=await fetchJson(URLS.cveDeltaLog);for(const batch of dl||[]){const t=Date.parse(batch.fetchTime||'');if(t>=Math.max(since,last-60000))for(const x of batch.new||[])if(x.cveId){addCandidate(x.cveId.toUpperCase(),'CVE Program');cveProgramCount++}}}if(dt)write(path.join(DATA,'feed-state.json'),{lastDelta:dt});log.push('CVE Program delta: '+cveProgramCount+' new/updated CVE IDs');markSource('cveProgram','Successful','',cveProgramCount)}catch(e){log.push('CVE Program ERROR: '+e.message);markSource('cveProgram','Failed',e.message,0)}
- // NVD discovery uses all result pages in the configured lookback period.
- setFeedRefreshPhase('Fetching NVD published vulnerabilities');if(settings.sourceEnabled?.nvd!==false){try{nvdRecords=await fetchNvdPublishedCandidates(since,log);for(const id of nvdRecords.keys())addCandidate(id,'NIST NVD');log.push(`NVD discovery complete: ${nvdRecords.size} CVEs with full NVD records added to candidate set`);markSource('nvd','Successful','',nvdRecords.size)}catch(e){log.push('NVD discovery ERROR: '+e.message);markSource('nvd','Failed',e.message,0)}}
- setFeedRefreshPhase('Fetching ENISA EUVD vulnerabilities');let euvdSet=new Set();if(settings.useEuvd!==false && settings.sourceEnabled?.euvd!==false){try{const data=await fetchJson(URLS.euvd+'criticalvulnerabilities');for(const id of parseEuvdIds(data)){euvdSet.add(id);addCandidate(id,'ENISA EUVD')}log.push('ENISA EUVD critical vulnerabilities: '+euvdSet.size+' CVE IDs');markSource('euvd','Successful','',euvdSet.size)}catch(e){log.push('ENISA EUVD ERROR: '+e.message);markSource('euvd','Failed',e.message,0)}}
- setFeedRefreshPhase('Fetching configured RSS feeds');for(const feed of settings.rssFeeds||[]){if(!feed.enabled)continue;try{const resp=await fetch(feed.url,{headers:{'user-agent':'ThreatAdvisoryImpactScanner/2.1','accept':'application/rss+xml, application/atom+xml, application/xml, text/xml'},signal:AbortSignal.timeout(30000)});if(!resp.ok)throw Error('HTTP '+resp.status);const xml=await resp.text(),items=feedItems(xml);let count=0;for(const it of items){if(it.date&&it.date<since)continue;const ids=cvesIn(it.title+' '+it.text);for(const id of ids){addCandidate(id,feed.name||new URL(feed.url).hostname);let a=newsMap.get(id)||[];a.push({source:feed.name||new URL(feed.url).hostname,title:it.title,url:it.link});newsMap.set(id,a);count++}}feed.lastChecked=new Date().toISOString();feed.lastStatus='Successful';feed.lastError='';feed.lastRecords=count;log.push((feed.name||feed.url)+': '+count+' CVE mentions')}catch(e){feed.lastChecked=new Date().toISOString();feed.lastStatus='Failed';feed.lastError=e.message;log.push((feed.name||feed.url)+' ERROR: '+e.message)}}
-
- setFeedRefreshPhase('Fetching configured custom sources');for(const source of settings.customSources||[]){if(source.enabled===false)continue;const last=Date.parse(source.lastChecked||'');if(!forceSources&&last&&Date.now()-last<(Number(source.intervalMinutes)||30)*60000)continue;try{
-  if(source.type==='Website Monitoring'){const n=await runWebsiteParser(source,log);added+=n}
-  else if(source.type==='API / JSON'){const data=await fetchJson(source.url);const arr=Array.isArray(data)?data:(data.advisories||data.items||data.vulnerabilities||[]);let n=0;for(const x of arr){const id=String(x.id||x.advisoryId||x.cve||'').toUpperCase();if(!id||db.advisories.some(a=>String(a.id||a.cve||'').toUpperCase()===id))continue;db.advisories.push({id,cve:cvesIn(id)[0]||'',component:x.component||'',severity:x.severity||'',cvss:x.cvss||x.cvssScore||'',description:x.title||x.description||'',affected:x.affected||x.affectedVersions||'',fixed:x.fixed||x.fixedVersion||'',url:x.url||x.link||source.url,references:x.references||[x.url||x.link||source.url],source:source.name,needsComponent:!x.component,scanStatus:'Pending'});n++}added+=n;log.push(`${source.name}: ${arr.length} records, ${n} new advisories`)}
-  else if(source.type==='RSS / Atom'){const rr=await fetch(source.url,{headers:{'user-agent':'ThreatAdvisoryManagement/3.0'}});if(!rr.ok)throw Error('HTTP '+rr.status);const its=feedItems(await rr.text());let n=0;for(const it of its){if(it.date&&it.date<since)continue;const idsIn=cvesIn(it.title+' '+it.text);for(const cv of idsIn){addCandidate(cv,source.name);let ar=newsMap.get(cv)||[];ar.push({source:source.name,title:it.title,url:it.link});newsMap.set(cv,ar)} }log.push(`${source.name}: ${its.length} feed entries`)}
- source.lastChecked=new Date().toISOString();source.lastStatus='Successful';source.lastError='';
- }catch(e){source.lastChecked=new Date().toISOString();source.lastStatus='Failed';source.lastError=e.message;log.push(`${source.name} ERROR: ${e.message}`)}}
-
- saveSettings();
- const ids=[...candidates].filter(id=>/^CVE-\d{4}-\d{4,7}$/.test(id));let cveRecords=new Map(),fetchCveIds=[];
- for(const id of ids){
-  const rows=db.advisories.filter(a=>String(a.cve||'').toUpperCase()===id);
-  const changedInCveProgram=(candidateSources.get(id)||[]).includes('CVE Program');
-  if(!rows.length||changedInCveProgram){fetchCveIds.push(id);continue}
-  const componentRows=rows.filter(a=>a.component).map(a=>({vendor:'',product:a.component,name:a.component,affected:a.affected||'',fixed:a.fixed||''}));
-  const cachedComponents=componentRows.length?componentRows:(rows.find(a=>Array.isArray(a.feedComponents)&&a.feedComponents.length)?.feedComponents||[]);
-  const placeholder=rows.find(a=>!a.component);
-  const lastEnriched=Date.parse(placeholder?.lastEnrichedAt||'');
-  if(!cachedComponents.length&&(!lastEnriched||Date.now()-lastEnriched>7*86400000)){fetchCveIds.push(id);continue}
-  const first=rows[0];
-  cveRecords.set(id,{cve:id,components:cachedComponents,cvss:first.cvss??'',severity:first.severity||'',url:first.url||`https://www.cve.org/CVERecord?id=${id}`,description:first.description||'',published:first.publishedDate||'',lastModified:first.lastModifiedDate||'',references:first.references||[],source:first.source||'CVE Program'});
- }
- log.push(`CVE Program detail retrieval: ${fetchCveIds.length} new or stale records; ${ids.length-fetchCveIds.length} reused from local cache`);
- if(settings.sourceEnabled?.cveProgram!==false){for(let i=0;i<fetchCveIds.length;i+=30){const chunk=fetchCveIds.slice(i,i+30);const records=await Promise.all(chunk.map(async id=>[id,await getCveRecord(id)]));for(const [id,r] of records)if(r)cveRecords.set(id,r)}}else log.push('CVE Program detail enrichment skipped: disabled in source configuration');
- // NVD enrichment supplements missing CVE Program metrics/configurations; batches capped at 100.
- const missing=ids.filter(id=>!cveRecords.get(id)&&!nvdRecords.has(id));if(settings.sourceEnabled?.nvd!==false)log.push(`NVD enrichment: ${nvdRecords.size} full records available from paginated discovery; ${missing.length} CVE Program records have no NVD record in the selected publication window`);else log.push('NVD discovery/enrichment skipped: disabled in workbook-aligned configuration');
- let epssMap=new Map();if(settings.sourceEnabled?.epss!==false){for(const a of db.advisories){if(a.cve&&a.epss!==''&&a.epss!==undefined)epssMap.set(String(a.cve).toUpperCase(),Number(a.epss))}if(!ids.length)markSource('epss','Successful','No newly discovered CVEs; existing scores retained',epssMap.size);else{for(let i=0;i<ids.length;i+=100){try{const j=await fetchJson(URLS.epss+'?cve='+encodeURIComponent(ids.slice(i,i+100).join(',')));for(const x of j.data||[])epssMap.set(String(x.cve).toUpperCase(),Number(x.epss));markSource('epss','Successful','API lookup for newly discovered CVEs; use Refresh EPSS for full database synchronization',epssMap.size)}catch(e){log.push('EPSS LOOKUP ERROR: '+e.message);markSource('epss','Failed',e.message,0);break}}}}else markSource('epss','Disabled','Disabled in source configuration',0);
- for(const id of ids){const kev=kevMap.get(id),news=newsMap.get(id)||[],euvd=euvdSet.has(id);let r=cveRecords.get(id)||nvdRecords.get(id);const nr=nvdRecords.get(id);if(r&&nr){if((r.cvss===''||r.cvss===undefined)&&nr.cvss!=='')r.cvss=nr.cvss;if(!r.components.length&&nr.components.length)r.components=nr.components;if(!r.description)r.description=nr.description}if(!r){const existing=db.advisories.find(a=>String(a.cve||'').toUpperCase()===id);if(existing)r={cve:id,components:existing.feedComponents||[],cvss:existing.cvss,severity:existing.severity,url:existing.url,description:existing.description,published:existing.publishedDate};else if(kev)r={cve:id,components:kev.product?[{vendor:kev.vendorProject||'',product:kev.product,name:kev.product,affected:'',fixed:''}]:[],cvss:'',severity:'',url:kev.notes||('https://www.cisa.gov/known-exploited-vulnerabilities-catalog'),description:kev.shortDescription||kev.notes||'Known exploited vulnerability',published:kev.dateAdded||'',references:[{url:'https://www.cisa.gov/known-exploited-vulnerabilities-catalog',name:'CISA KEV',tags:[]}]};else continue}
- const dec=trackRecord(r,!!kev,euvd);const rec=normalizeRecord(r);rec.priority=priorityFor({...rec,kev:kev?'Yes':'No',epss:epssMap.get(id)??''});rec.exploitationSignal=exploitationSignal({...rec,kev:kev?'Yes':'No',epss:epssMap.get(id)??''});rec.priorityReason=dec.why;rec.priorityWatch=dec.watch;rec.kev=kev?'Yes':'No';rec.euvd=euvd?'Yes':'No';rec.discoverySources=[...new Set([...(candidateSources.get(id)||[]),rec.source,...news.map(x=>x.source),...(kev?['CISA KEV']:[]),...(euvd?['ENISA EUVD']:[])].filter(Boolean))];const old=db.advisories.find(a=>String(a.cve||'').toUpperCase()===id);if(old)updated++;else added++;upsertAdvisory(rec,epssMap.get(id),kev,news,rec.source)}
- db.feedLog.unshift({source:'Integrated feed refresh',time:new Date().toISOString(),added,updated,candidates:ids.length,log});db.feedLog=db.feedLog.slice(0,100);saveSettings();saveDb();let scanned=0;if(settings.autoScan!==false&&settings.autoPromote!==false)scanned=promoteAndScan();return {ok:true,candidates:ids.length,added,updated,scanned,log,completedAt:db.updatedAt}}
 
 const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://${req.headers.host||'localhost'}`);try{
  if(req.method==='OPTIONS'){res.writeHead(204,{'access-control-allow-origin':'*','access-control-allow-methods':'GET,POST,PUT,DELETE,OPTIONS','access-control-allow-headers':'content-type,authorization'});return res.end()}
@@ -403,6 +164,7 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
   if(handleAdvisoryRoute({req,res,u,db,settings,send}))return;
   if(handleInventoryTemplateRoute({req,res,u,download,csvBuffer}))return;
   if(handleInventoryStatusRoutes({req,res,u,send,impactScanStatusSnapshot:impactScanScheduler.snapshot}))return;
+   if(await handleFeedRoutes({req,res,u,a,requireRole,body,send,settings,db,saveSettings,saveDb,feedIngestion,feedRefreshScheduler,feedRefreshState,impactScanScheduler,crypto,feedItems,priorityFor,exploitationSignal}))return;
   if(req.method==='POST'&&u.pathname==='/api/logout'){sessions.delete(a.sessionKey);sessionExpires.delete(a.sessionKey);persistSessions();return send(res,200,{ok:true})}
   if(req.method==='GET'&&u.pathname==='/api/me')return send(res,200,{user:cleanUser(a.user),teams:isCrossTeamUser(a.user)?teams:teams.filter(t=>userTeamSet(a.user).has(String(t.id||'')))});
   if(req.method==='GET'&&u.pathname==='/api/admin/auth-config'){if(a.user.role!=='superadmin')return send(res,403,{error:'Only a Super Admin can view authentication settings.'});return send(res,200,{googleSsoEnabled:googleSsoIsConfigured(),allowedGoogleDomains:allowedGoogleDomains(),googleRedirectUri:googleRedirectUri(),googleClientId:authSetting('GOOGLE_CLIENT_ID')||'',googleClientSecretSet:authSettingSaved('GOOGLE_CLIENT_SECRET'),smtpConfigured:smtpIsConfigured(),smtpHost:authSetting('SMTP_HOST')||'',smtpPort:Number(authSetting('SMTP_PORT'))||587,smtpSecure:String(authSetting('SMTP_SECURE')||'').toLowerCase()==='true',smtpUser:authSetting('SMTP_USER')||'',smtpPasswordSet:authSettingSaved('SMTP_PASS'),smtpFrom:authSetting('SMTP_FROM')||'',sessionTtlDays:Math.round(SESSION_TTL_MS/86400000)})}
@@ -419,77 +181,12 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
    saveAuthSettings(values);return send(res,200,{ok:true,smtpConfigured:smtpIsConfigured(),googleSsoEnabled:googleSsoIsConfigured(),message:'Authentication settings saved securely.'});
   }
 
-  /* feed-refresh-15m-default-v1 */
-if(req.method==='GET'&&u.pathname==='/api/schedule'){
-   if(!requireRole(a,res,['admin']))return;
-   return send(res,200,{autoRefresh:!!settings.autoRefresh,refreshMinutes:Number(settings.refreshMinutes)||10,lastRun:settings.lastFeedRun||null,nextRun:settings.nextFeedRun||null});
-  }
-  if(req.method==='POST'&&u.pathname==='/api/schedule'){
-   if(!requireRole(a,res,['admin']))return;
-   const b=await body(req),mins=Number(b.refreshMinutes);
-   if(!Number.isInteger(mins)||mins<15||mins>1440)return send(res,400,{error:'Refresh interval must be a whole number between 15 and 1440 minutes.'});
-   settings.refreshMinutes=mins;settings.autoRefresh=!!b.autoRefresh;
-function configureDailyEpssSync(){
- const dayMs=24*60*60*1000;
- const runIfDue=async()=>{
-  if(settings.sourceEnabled?.epss===false)return;
-  const last=Date.parse(settings.epssLastSync||'');
-  const next=Date.parse(settings.epssNextSync||'');
-  if((Number.isFinite(last)&&Date.now()-last<dayMs)||(Number.isFinite(next)&&Date.now()<next))return;
-  if(feedRunBusy)return;
-  feedRunBusy=true;
-  beginFeedRefreshStatus('Automatic scheduler','Refreshing FIRST EPSS dataset');
-  settings.epssLastStatus='Running';
-  settings.epssLastError='';
-  saveSettings();
-  try{
-   const result=await syncEpssScores(true);
-   settings.epssLastStatus='Successful';
-   settings.epssLastError='';
-   settings.epssNextSync=new Date(Date.now()+dayMs).toISOString();
-   settings.epssLastAutoSync=result;
-   saveSettings();
-   console.log('Daily FIRST EPSS synchronization completed:',JSON.stringify(result));
-  }catch(e){
-   settings.epssLastStatus='Failed';
-   settings.epssLastError=e.message||'Unknown EPSS synchronization error';
-   settings.epssNextSync=new Date(Date.now()+60*60*1000).toISOString();
-   saveSettings();
-   console.error('Daily FIRST EPSS synchronization failed:',settings.epssLastError);
-  }finally{feedRunBusy=false;finishFeedRefreshStatus()}
- };
- const last=Date.parse(settings.epssLastSync||'');
- const scheduled=Date.parse(settings.epssNextSync||'');
- settings.epssNextSync=Number.isFinite(scheduled)&&scheduled>Date.now()?new Date(scheduled).toISOString():(last&&Date.now()-last<dayMs?new Date(last+dayMs).toISOString():new Date().toISOString());
- saveSettings();
- runIfDue().catch(e=>console.error('Initial daily EPSS check:',e.message));
- const timer=setInterval(()=>runIfDue().catch(e=>console.error('Daily EPSS check:',e.message)),60*1000);
- if(timer.unref)timer.unref();
-}
-
-configureDailyEpssSync();
-configureAutoRefresh();
-   return send(res,200,{ok:true,autoRefresh:settings.autoRefresh,refreshMinutes:settings.refreshMinutes,nextRun:settings.nextFeedRun||null});
-  }
-  if(req.method==='GET'&&u.pathname==='/api/config'){if(!requireRole(a,res,['admin']))return;const safe={...settings,nvdApiKey:settings.nvdApiKey?'********':''};return send(res,200,{settings:safe})}
-  if(req.method==='POST'&&u.pathname==='/api/config'){if(!requireRole(a,res,['admin']))return;const b=await body(req);if(b.refreshMinutes!==undefined&&(!Number.isInteger(Number(b.refreshMinutes))||Number(b.refreshMinutes)<15||Number(b.refreshMinutes)>1440))return send(res,400,{error:'Refresh interval must be a whole number between 15 and 1440 minutes.'});for(const k of ['minCvss','lookbackDays','useKev','useEuvd','includeAllKev','autoPromote','autoScan','autoRefresh','refreshMinutes','watchMin','majorMin','newsNeeded','majorList','rssFeeds','sourceEnabled','priorityRules','notifyPriorities'])if(b[k]!==undefined)settings[k]=b[k];if(b.nvdApiKey!==undefined&&b.nvdApiKey!=='********')settings.nvdApiKey=b.nvdApiKey;settings.refreshMinutes=Number(settings.refreshMinutes)||10;settings.rssFeeds=(settings.rssFeeds||[]).filter(x=>x&&/^https?:\/\//i.test(x.url||'')).map(x=>({name:String(x.name||new URL(x.url).hostname).slice(0,80),url:x.url,enabled:x.enabled!==false}));saveSettings();configureAutoRefresh();return send(res,200,{ok:true,settings:{...settings,nvdApiKey:settings.nvdApiKey?'********':''}})}
-  if(req.method==='GET'&&u.pathname==='/api/epss/status'){if(!requireRole(a,res,['admin']))return;return send(res,200,{enabled:settings.sourceEnabled?.epss!==false,autoDaily:true,intervalHours:24,nextSync:settings.epssNextSync||null,lastSync:settings.epssLastSync||null,scoreDate:settings.epssScoreDate||null,lastStatus:settings.epssLastStatus||'Not run',lastError:settings.epssLastError||'',scoresDownloaded:settings.epssScoresDownloaded||0,advisoriesUpdated:settings.epssAdvisoriesUpdated||0,resultsUpdated:settings.epssResultsUpdated||0})}
-  if(req.method==='POST'&&u.pathname==='/api/epss/refresh'){ if(!requireRole(a,res,['admin','superadmin']))return; if(feedRunBusy){if(!feedRefreshStatus.running)beginFeedRefreshStatus('Another user','Refreshing EPSS dataset');return send(res,200,{ok:true,running:true,alreadyRunning:true,message:'A feed refresh is already running.',feedStatus:feedRefreshSnapshot()})} feedRunBusy=true;beginFeedRefreshStatus(a.user,'Downloading FIRST EPSS dataset');settings.epssLastStatus='Running';settings.epssLastError='';saveSettings(); try{const result=await syncEpssScores(true);settings.epssLastStatus='Successful';settings.epssLastError='';saveSettings();feedRunBusy=false;finishFeedRefreshStatus();return send(res,200,{...result,running:false,feedStatus:feedRefreshSnapshot()})} catch(e){settings.epssLastStatus='Failed';settings.epssLastError=e.message;saveSettings();feedRunBusy=false;finishFeedRefreshStatus(e);return send(res,502,{error:e.message,lastSync:settings.epssLastSync||null,feedStatus:feedRefreshSnapshot()})} finally{if(feedRunBusy){feedRunBusy=false;finishFeedRefreshStatus()}}}
-  if(req.method==='GET'&&u.pathname==='/api/feeds/status'){return send(res,200,feedRefreshSnapshot());}
-  if(req.method==='POST'&&u.pathname==='/api/feeds/refresh'){ if(!requireRole(a,res,['admin','analyst','superadmin']))return;
- if(impactScanScheduler.isActive())return send(res,409,{error:'An impact scan is running. Retry feed refresh after it completes.'}); if(impactScanScheduler.status().running)return send(res,409,{error:'An impact scan is running. Wait for it to finish before refreshing threat feeds.'});if(feedRunBusy)return send(res,202,{ok:true,running:true,alreadyRunning:true,message:'A feed refresh is already running.',feedStatus:feedRefreshSnapshot()}); feedRunBusy=true;beginFeedRefreshStatus(a.user,'Starting threat feed refresh'); setImmediate(()=>{void (async()=>{  let failure=null,result=null;  try{   setFeedRefreshPhase('Fetching CISA KEV, CVE Program, NVD, EUVD and configured feeds');   result=await runAllFeeds(true);   setFeedRefreshPhase('Updating EPSS scores');   try{result.epss=await syncEpssScores(false)}catch(e){settings.epssLastStatus='Failed';settings.epssLastError=e.message||'EPSS synchronization failed';if(!Array.isArray(result.log))result.log=[];result.log.push('EPSS synchronization warning: '+settings.epssLastError)}   settings.lastFeedRun=new Date().toISOString();   settings.nextFeedRun=settings.autoRefresh?new Date(Date.now()+Math.max(15,Number(settings.refreshMinutes)||60)*60000).toISOString():null;   feedRefreshStatus={...feedRefreshStatus,lastResult:{candidates:Number(result.candidates)||0,added:Number(result.added)||0,updated:Number(result.updated)||0,log:Array.isArray(result.log)?result.log.slice(-100):[]}};   console.log('Manual threat-feed refresh completed:',JSON.stringify(feedRefreshStatus.lastResult));  }catch(e){failure=e;console.error('Manual threat-feed refresh failed:',e.message||e)}  finally{feedRunBusy=false;finishFeedRefreshStatus(failure);try{saveSettings()}catch(saveError){console.error('Could not save feed-refresh completion state:',saveError.message)}} })()}); return send(res,202,{ok:true,running:true,started:true,message:'Threat feed refresh started in the background.',feedStatus:feedRefreshSnapshot()});}
-  if(req.method==='POST'&&u.pathname==='/api/feeds/test-rss'){if(!requireRole(a,res,['admin']))return;const b=await body(req);const r=await fetch(b.url,{headers:{'user-agent':'ThreatAdvisoryImpactScanner/2.1'}});if(!r.ok)throw Error('HTTP '+r.status);const items=feedItems(await r.text());return send(res,200,{ok:true,items:items.length,examples:items.slice(0,3).map(x=>({title:x.title,link:x.link}))})}
 
   if(req.method==='POST'&&u.pathname==='/api/onprem-inventory'){if(!requireRole(a,res,['admin','analyst']))return;const b=await body(req);if(!b.product?.trim()||!b.component?.trim())return send(res,400,{error:'Product and component are required.'});const t=teams.find(x=>x.id===b.teamId);if(b.teamId&&!t)return send(res,400,{error:'Invalid team.'});const item={id:crypto.randomUUID(),product:String(b.product).trim(),component:String(b.component).trim(),version:String(b.version||'').trim(),usedFor:String(b.usedFor||'').trim(),environment:String(b.environment||'On-premises').trim(),owner:String(b.owner||'').trim(),teamId:b.teamId||'',scope:'onprem'};db.onPremInventory.push(item);saveDb();scan();return send(res,200,{ok:true,item})}
   if(req.method==='DELETE'&&u.pathname.startsWith('/api/onprem-inventory/')){if(!requireRole(a,res,['admin','analyst']))return;const id=u.pathname.split('/').pop();db.onPremInventory=db.onPremInventory.filter(x=>x.id!==id);saveDb();scan();return send(res,200,{ok:true})}
   if(req.method==='POST'&&u.pathname==='/api/notification-queue/generate'){if(!requireRole(a,res,['admin','analyst']))return;const results=scan();const pending=(db.notificationQueue||[]).filter(x=>x.status==='Pending review').length;saveDb();return send(res,200,{ok:true,scanned:results.length,pending,created:(db.notificationQueue||[]).filter(x=>x.createdAt&&Date.now()-new Date(x.createdAt).getTime()<5000).length})}
   if(req.method==='GET'&&u.pathname==='/api/notification-queue'){if(!requireRole(a,res,['admin']))return;return send(res,200,{items:db.notificationQueue||[]})}
   if(req.method==='POST'&&u.pathname.startsWith('/api/notification-queue/')){if(!requireRole(a,res,['admin']))return;const id=u.pathname.split('/').pop(),b=await body(req),item=(db.notificationQueue||[]).find(x=>x.id===id);if(!item)return send(res,404,{error:'Notification draft not found'});if(!['approve','hold','reject'].includes(b.action))return send(res,400,{error:'Invalid review action'});item.status=b.action==='approve'?'Approved - awaiting email setup':b.action==='hold'?'On hold':'Rejected';item.reviewedBy=a.user.displayName||a.user.username;item.reviewedAt=new Date().toISOString();if(b.subject!==undefined)item.subject=String(b.subject).slice(0,250);if(b.body!==undefined)item.body=String(b.body).slice(0,12000);if(b.recipients!==undefined)item.recipients=Array.isArray(b.recipients)?b.recipients.filter(x=>/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x)):item.recipients;saveDb();return send(res,200,{ok:true,item})}
-  if(req.method==='POST'&&u.pathname==='/api/source-test'){if(!requireRole(a,res,['admin']))return;const b=await body(req);if(!b.url)return send(res,400,{error:'Source URL is required'});const rr=await fetch(b.url,{headers:{'user-agent':'Mozilla/5.0 ThreatAdvisoryManagement/3.0','accept':'application/rss+xml,application/atom+xml,application/json,text/html,*/*'}});if(!rr.ok)throw Error('HTTP '+rr.status);const ct=rr.headers.get('content-type')||'',txt=await rr.text();let found=0;if(b.type==='RSS / Atom')found=feedItems(txt).length;else if(b.type==='Website Monitoring')found=(b.parser==='certin'?certInAdvisoryRows(txt,b.listingUrl||b.url):certInAdvisoryRows(txt,b.url)).length;else{try{const j=JSON.parse(txt);found=Array.isArray(j)?j.length:(j.advisories||j.items||j.vulnerabilities||[]).length}catch{found=0}}return send(res,200,{ok:true,status:rr.status,contentType:ct,recordsFound:found})}
-  if(req.method==='GET'&&u.pathname==='/api/source-catalog'){if(!requireRole(a,res,['admin']))return;return send(res,200,{sources:[{id:'certin',name:'CERT-In',type:'Website Monitoring',url:'https://www.cert-in.org.in/',listingUrl:'https://www.cert-in.org.in/s2cMainServlet?pageid=PUBADVLIST',parser:'certin',enabled:(settings.customSources||[]).some(x=>x.id==='certin')?(settings.customSources||[]).find(x=>x.id==='certin').enabled:true,intervalMinutes:30,...(settings.sourceMeta?.certin||{}),builtIn:true},{id:'cisaKev',name:'CISA Known Exploited Vulnerabilities',type:'JSON feed',url:URLS.kev,enabled:settings.sourceEnabled?.cisaKev!==false,...(settings.sourceMeta?.cisaKev||{}),builtIn:true},{id:'cveProgram',name:'CVE Program',type:'JSON API',url:'https://github.com/CVEProject/cvelistV5',enabled:settings.sourceEnabled?.cveProgram!==false,...(settings.sourceMeta?.cveProgram||{}),builtIn:true},{id:'nvd',name:'NIST NVD',type:'REST API',url:URLS.nvd,enabled:settings.sourceEnabled?.nvd!==false,...(settings.sourceMeta?.nvd||{}),builtIn:true},{id:'euvd',name:'ENISA EUVD',type:'REST API',url:URLS.euvd,enabled:settings.sourceEnabled?.euvd!==false,...(settings.sourceMeta?.euvd||{}),builtIn:true},{id:'epss',name:'FIRST EPSS',type:'REST API',url:URLS.epss,enabled:settings.sourceEnabled?.epss!==false,...(settings.sourceMeta?.epss||{}),builtIn:true},...(settings.rssFeeds||[]).map((x,i)=>({...x,id:x.id||'custom-'+i,type:'RSS / Atom',builtIn:false})),...(settings.customSources||[]).filter(x=>x.id!=='certin').map((x,i)=>({...x,id:x.id||'custom-source-'+i,builtIn:false}))]})}
-  if(req.method==='POST'&&u.pathname==='/api/source-catalog'){if(!requireRole(a,res,['admin']))return;const b=await body(req);if(b.sourceEnabled){settings.sourceEnabled={...settings.sourceEnabled,...Object.fromEntries(Object.entries(b.sourceEnabled).filter(([k,v])=>['cisaKev','cveProgram','nvd','euvd','epss'].includes(k)).map(([k,v])=>[k,!!v]))};}if(b.customSources){const legacy=(settings.rssFeeds||[]).map(x=>({...x,type:'RSS / Atom',parser:'generic-rss',intervalMinutes:settings.refreshMinutes||60}));settings.customSources=[...b.customSources.filter(x=>x&&x.name&&x.url),...legacy.filter(x=>!b.customSources.some(y=>y.url===x.url))].map(x=>({...x,enabled:x.enabled!==false}));settings.rssFeeds=[];}if(b.rssFeeds)settings.rssFeeds=b.rssFeeds.filter(x=>x&&/^https?:\/\//i.test(x.url||'')).map(x=>({id:x.id||crypto.randomUUID(),name:String(x.name||new URL(x.url).hostname).slice(0,80),url:x.url,enabled:x.enabled!==false}));saveSettings();return send(res,200,{ok:true,sourceEnabled:settings.sourceEnabled})}
-  if(req.method==='GET'&&u.pathname==='/api/priority-rules'){if(!requireRole(a,res,['admin']))return;return send(res,200,{priorityRules:settings.priorityRules,notifyPriorities:settings.notifyPriorities||['Critical','High']})}
-  if(req.method==='POST'&&u.pathname==='/api/priority-rules'){if(!requireRole(a,res,['admin']))return;const b=await body(req),rules=b.priorityRules||settings.priorityRules||{};const threshold=Number(rules.epssThreshold??0.1);if(!Number.isFinite(threshold)||threshold<0||threshold>1)return send(res,400,{error:'EPSS threshold must be between 0 and 1 (0% to 100%).'});for(const [key,fallback] of [['critical',9],['high',7],['medium',4],['low',0.1]]){const value=Number(rules[key]?.cvss??fallback);if(!Number.isFinite(value)||value<0||value>10)return send(res,400,{error:'CVSS thresholds must be between 0 and 10.'});rules[key]={cvss:value};}rules.epssThreshold=threshold;settings.priorityRules=rules;settings.notifyPriorities=b.notifyPriorities||settings.notifyPriorities;for(const r of db.advisories){r.priority=priorityFor(r);r.exploitationSignal=exploitationSignal(r)}for(const r of db.results){r.priority=priorityFor(r);r.exploitationSignal=exploitationSignal(r)}for(const q of (db.notificationQueue||[])){const linked=db.results.find(r=>r.id===q.resultId);if(linked)q.priority=linked.priority;}saveSettings();saveDb();return send(res,200,{ok:true,updatedAdvisories:db.advisories.length,updatedResults:db.results.length})}
 
   if(req.method==='GET'&&u.pathname==='/api/products'){
    if(!requireAuth(req,res))return;
@@ -645,17 +342,17 @@ r.remediationUpdatedBy=String((typeof a!=='undefined'&&a&&a.user&&(a.user.displa
   if(req.method==='POST'&&u.pathname==='/api/teams'){if(!requireRole(a,res,['admin']))return;const b=await body(req);if(!b.name?.trim())return send(res,400,{error:'Team name is required.'});if(teams.some(t=>norm(t.name)===norm(b.name)))return send(res,409,{error:'Team already exists.'});const t={id:crypto.randomUUID(),name:b.name.trim(),description:b.description||'',createdAt:new Date().toISOString()};teams.push(t);write(TEAMS,teams);return send(res,200,{ok:true,team:t})}
   if(req.method==='PUT'&&u.pathname.startsWith('/api/teams/')){if(!requireRole(a,res,['admin']))return;const id=u.pathname.split('/').pop(),b=await body(req),t=teams.find(x=>x.id===id);if(!t)return send(res,404,{error:'Team not found'});if(b.name)t.name=b.name.trim();if(b.description!==undefined)t.description=b.description;write(TEAMS,teams);return send(res,200,{ok:true})}
   if(req.method==='DELETE'&&u.pathname.startsWith('/api/teams/')){if(!requireRole(a,res,['admin']))return;const id=u.pathname.split('/').pop();teams=teams.filter(t=>t.id!==id);write(TEAMS,teams);users.forEach(x=>x.teamIds=(x.teamIds||[]).filter(t=>t!==id));write(USERS,users);db.results.forEach(x=>{if(x.teamId===id)x.teamId=''});saveDb();return send(res,200,{ok:true})}
-  if(req.method==='POST'&&['/api/feeds/kev','/api/feeds/cve-delta','/api/feeds/epss'].includes(u.pathname)){if(!requireRole(a,res,['admin','analyst']))return;const result=await runAllFeeds(true);return send(res,200,result)}
   return send(res,404,{error:'API route not found'});
  }
  const file=u.pathname==='/'?path.join(PUBLIC,'index.html'):path.join(PUBLIC,path.normalize(u.pathname).replace(/^[/\\]+/,''));if(!file.startsWith(PUBLIC))return send(res,403,{error:'Forbidden'});fs.readFile(file,(e,d)=>{if(e){res.writeHead(404);res.end('Not found')}else{res.writeHead(200,{'content-type':mime[path.extname(file)]||'application/octet-stream'});res.end(d)}})
  }catch(e){send(res,500,{error:e.message||'Unexpected error'})}});
-function configureAutoRefresh(){if(feedTimer)clearInterval(feedTimer);feedTimer=null;settings.nextFeedRun=settings.autoRefresh?new Date(Date.now()+Math.max(15,Number(settings.refreshMinutes)||15)*60000).toISOString():null;saveSettings();if(settings.autoRefresh){feedTimer=setInterval(async()=>{if(feedRunBusy||impactScanScheduler.status().running)return;if(impactScanScheduler.isActive()){feedTimer=setTimeout(configureAutoRefresh,60000);return}feedRunBusy=true;beginFeedRefreshStatus('Automatic scheduler','Refreshing enabled threat sources');try{await runAllFeeds();setFeedRefreshPhase('Synchronizing EPSS scores');try{await syncEpssScores(false)}catch(e){settings.epssLastStatus='Failed';settings.epssLastError=e.message;saveSettings();console.error('Scheduled EPSS synchronization:',e.message)}settings.lastFeedRun=new Date().toISOString();settings.nextFeedRun=new Date(Date.now()+Math.max(15,Number(settings.refreshMinutes)||15)*60000).toISOString();saveSettings()}catch(e){console.error('Scheduled feed refresh:',e.message)}finally{settings.nextFeedRun=new Date(Date.now()+Math.max(15,Number(settings.refreshMinutes)||15)*60000).toISOString();saveSettings();feedRunBusy=false;finishFeedRefreshStatus()}},Math.max(15,Number(settings.refreshMinutes)||15)*60000);if(feedTimer.unref)feedTimer.unref()}}
-configureAutoRefresh();
 configureDailyReportSnapshots();
 impactScanScheduler = createImpactScanScheduler({
  getSettings:()=>settings,saveSettings,isFeedRunBusy:()=>feedRunBusy,scan
 });
+feedRefreshScheduler=createFeedRefreshScheduler({getSettings:()=>settings,saveSettings,isFeedRunBusy:()=>feedRunBusy,setFeedRunBusy:value=>{feedRunBusy=!!value},beginFeedRefreshStatus,finishFeedRefreshStatus,setFeedRefreshPhase,runAllFeeds,syncEpssScores,getImpactScanScheduler:()=>impactScanScheduler});
+feedRefreshScheduler.configureDailyEpssSync();
+feedRefreshScheduler.configureAutoRefresh();
 
 /* threavise-coordinated-scan-debounce-v1 */
 server.listen(PORT,'0.0.0.0',()=>{console.log(`Threat Advisory Impact Scanner listening on ${HOST}:${PORT}`);impactScanScheduler.resume()});

@@ -12,7 +12,7 @@ test('non-admin users receive only their own team data while Admin and Super Adm
 });
 test('feed refresh status is shared and concurrent clicks do not report an error',()=>{
  const server=readServerSource();
- for(const marker of ['feedRefreshSnapshot','beginFeedRefreshStatus','finishFeedRefreshStatus','/api/feeds/status','alreadyRunning:true','A feed refresh is already running.','setImmediate(()=>{void (async()=>{','Threat feed refresh started in the background.'])assert.ok(server.includes(marker),'missing shared feed status: '+marker);
+ for(const marker of ['feedRefreshSnapshot','beginFeedRefreshStatus','finishFeedRefreshStatus','/api/feeds/status','alreadyRunning: true','A feed refresh is already running.','setImmediate(() => {','Threat feed refresh started in the background.'])assert.ok(server.includes(marker),'missing shared feed status: '+marker);
  const html=readFrontendSource();
  for(const marker of ['global-feed-refresh-status-ui-v1','Threat feed refresh in progress','/api/feeds/status','Feed refreshing…','feed-refresh-nonblocking-scan-v1'])assert.ok(html.includes(marker),'missing live refresh UI: '+marker);
 });
