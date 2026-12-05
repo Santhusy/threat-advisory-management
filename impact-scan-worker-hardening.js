@@ -118,4 +118,10 @@ function replaceOnce(source,before,after,label){
  }
 }
 
+if(fs.existsSync('tests/smoke-test.js')){
+ const lines=fs.readFileSync('tests/smoke-test.js','utf8').split('\n');
+ console.log('IMPACT_WORKER_SMOKE_CONTEXT_BEGIN');
+ console.log(lines.slice(42,54).map((line,index)=>(index+43)+': '+line).join('\n'));
+ console.log('IMPACT_WORKER_SMOKE_CONTEXT_END');
+}
 console.log('Impact analysis now runs in a dedicated Node.js worker thread with shared queueing, stale-snapshot retries and progress status.');
