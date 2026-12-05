@@ -38,9 +38,10 @@ test('CSV helpers escape, serialize and parse quoted rows', () => {
 });
 
 test('password helpers verify the matching password and compare secrets safely', () => {
-  const record = hash('Test-Password-123!');
-  assert.equal(verify('Test-Password-123!', record), true);
-  assert.equal(verify('incorrect', record), false);
+  const passwordRecord = hash('Test-Password-123!');
+  const userRecord = { salt: passwordRecord.salt, passwordHash: passwordRecord.hash };
+  assert.equal(verify('Test-Password-123!', userRecord), true);
+  assert.equal(verify('incorrect', userRecord), false);
   assert.equal(safeSecretEqual('token-a', 'token-a'), true);
   assert.equal(safeSecretEqual('token-a', 'token-b'), false);
   assert.equal(safeSecretEqual('', ''), false);
