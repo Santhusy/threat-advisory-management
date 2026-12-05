@@ -1,7 +1,8 @@
 'use strict';
-const test=require('node:test');const assert=require('node:assert/strict');const fs=require('node:fs');const vm=require('node:vm');
+
+const { readFrontendSource } = require('./helpers/application-source');const test=require('node:test');const assert=require('node:assert/strict');const fs=require('node:fs');const vm=require('node:vm');
 test('Reports renders populated data for posture, inventory and trend views without runtime errors',()=>{
- const html=fs.readFileSync('public/index.html','utf8'),marker='/* threavise-reports-module-v1 */',start=html.indexOf(marker),endMarker='updateReportsCustomDates();',end=html.lastIndexOf(endMarker);
+ const html=readFrontendSource(),marker='/* threavise-reports-module-v1 */',start=html.indexOf(marker),endMarker='updateReportsCustomDates();',end=html.lastIndexOf(endMarker);
  assert.ok(start>=0&&end>start,'Reports client code must be present');
  const code=html.slice(start,end+endMarker.length),nodes=new Map(),defaults={reportsPeriod:'12',reportsGranularity:'monthly',reportsType:'posture'};
  const getNode=id=>{if(!nodes.has(id))nodes.set(id,{value:defaults[id]||'',innerHTML:'',textContent:'',hidden:false,selectedOptions:[{textContent:'Last 12 months'}],classList:{add(){}},addEventListener(){}});return nodes.get(id)};
