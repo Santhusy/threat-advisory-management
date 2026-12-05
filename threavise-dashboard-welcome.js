@@ -2,7 +2,7 @@
 const fs=require('node:fs'),path=require('node:path');
 const root=process.cwd(),htmlFile=path.join(root,'public/index.html'),logoFile=path.join(root,'public/threavise-logo.webp');
 let html=fs.readFileSync(htmlFile,'utf8');
-const marker='threavise-dashboard-welcome-v4';
+const marker='threavise-dashboard-welcome-v5';
 if(html.includes(marker)){console.log('Threavise dashboard welcome banner already applied.');process.exit(0);}
 if(!fs.existsSync(logoFile))throw Error('Threavise logo asset is missing; run the branding generator first.');
 const logo=fs.readFileSync(logoFile);
@@ -10,11 +10,11 @@ const logoData='data:image/webp;base64,'+logo.toString('base64');
 const dashboardStart='<section class="page active" id="dashboard">';
 if(!html.includes(dashboardStart))throw Error('Could not locate the logged-in dashboard page.');
 const banner=[
-'<section class="threavise-welcome" hidden aria-hidden="true" aria-label="Welcome to Threavise">',
+'<section class="threavise-welcome" hidden aria-hidden="true" aria-label="Welcome to Threavise Platform">',
 '<div class="threavise-welcome-mark"><img src="'+logoData+'" alt="Threavise logo"></div>',
 '<div class="threavise-welcome-copy">',
 '<span class="threavise-welcome-eyebrow">YOUR SECURITY INTELLIGENCE WORKSPACE</span>',
-'<h2 id="threaviseWelcomeTitle">Welcome to <span id="threaviseWelcomeName">there</span></h2>',
+'<h2 id="threaviseWelcomeTitle">Welcome to Threavise Platform, <span id="threaviseWelcomeName">there</span></h2>',
 '<p>Beyond Detection <i>•</i> Into Context <i>•</i> Ahead of Risk</p>',
 '</div>',
 '<div class="threavise-welcome-accent" aria-hidden="true"></div>',
