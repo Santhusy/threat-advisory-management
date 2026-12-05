@@ -304,6 +304,6 @@ const feedSafetyTest=[
  " assert.equal(error,'Temporary upstream failure');assert.equal(seen.options.headers.authorization,'Bearer session-token');assert.equal(seen.options.method,'GET');assert.equal(tokenCleared,false,'transient feed status errors must not clear the login token');",
  "});"
 ].join('\\n');
-fs.mkdirSync(path.join(process.cwd(),'tests'),{recursive:true});
-fs.writeFileSync(path.join(process.cwd(),'tests','feed-refresh-session.test.js'),feedSafetyTest);
+fs.mkdirSync('tests',{recursive:true});
+fs.writeFileSync('tests/feed-refresh-session.test.js',feedSafetyTest);
 console.log('Applied team-scoped data access, shared live feed-refresh status, watchlist sorting and responsive layout.');
