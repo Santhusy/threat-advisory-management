@@ -29,15 +29,15 @@ const welcomeScript=[
 '(function(){',
 "var welcome=document.querySelector('.threavise-welcome'),nameNode=document.getElementById('threaviseWelcomeName');",
 "if(!welcome||!nameNode)return;",
-"var shown=false,pollId=null;",
-"async function showWelcome(){if(shown)return;var token=window.localStorage.getItem('tas_token');if(!token)return;try{var response=await window.fetch('/api/me',{method:'GET',headers:{authorization:'Bearer '+token},cache:'no-store'});if(!response.ok)return;var data=await response.json(),user=data.user||{},name=String(user.displayName||user.name||user.username||'').trim();if(!name)return;nameNode.textContent=name;welcome.hidden=false;welcome.setAttribute('aria-hidden','false');window.requestAnimationFrame(function(){welcome.classList.add('is-visible')});shown=true;window.setTimeout(function(){welcome.classList.remove('is-visible');window.setTimeout(function(){welcome.hidden=true;welcome.setAttribute('aria-hidden','true')},320)},2000);}catch(error){}}",
+"var shown=false,checking=false,pollId=null;",
+"async function showWelcome(){if(shown||checking)return;var token=window.localStorage.getItem('tas_token');if(!token)return;checking=true;try{var response=await window.fetch('/api/me',{method:'GET',headers:{authorization:'Bearer '+token},cache:'no-store'});if(!response.ok)return;var data=await response.json(),user=data.user||{},name=String(user.displayName||user.name||user.username||'').trim();if(!name||shown)return;nameNode.textContent=name;welcome.hidden=false;welcome.setAttribute('aria-hidden','false');window.requestAnimationFrame(function(){welcome.classList.add('is-visible')});shown=true;window.setTimeout(function(){welcome.classList.remove('is-visible');window.setTimeout(function(){welcome.hidden=true;welcome.setAttribute('aria-hidden','true')},320)},2000);}catch(error){}finally{checking=false}}",
 "function start(){showWelcome();pollId=window.setInterval(function(){if(shown){window.clearInterval(pollId);return;}showWelcome()},300);window.setTimeout(function(){if(pollId)window.clearInterval(pollId)},60000)}",
 "if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start,{once:true});else start();",
 "window.addEventListener('storage',function(event){if(event.key==='tas_token'&&event.newValue)showWelcome()});",
 "})();",
 '</script>'
 ].join('');
-if(!html.includes("fetch('/api/me'")||!html.includes("localStorage.getItem('tas_token')"))throw Error('Authenticated profile lookup for the personalized welcome is missing.');
+if(!welcomeScript.includes("fetch('/api/me'")||!welcomeScript.includes("localStorage.getItem('tas_token')"))throw Error('Authenticated profile lookup for the personalized welcome is missing.');
 if(!html.includes('id="threavise-personalized-welcome"'))html=html.replace('</body>',welcomeScript+'</body>');
 html+='\\n<!-- '+marker+' -->';
 fs.writeFileSync(htmlFile,html);

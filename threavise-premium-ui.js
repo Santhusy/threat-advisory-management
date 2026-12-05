@@ -98,7 +98,7 @@ if(fs.existsSync(packageFile)){
  fs.writeFileSync(packageFile,JSON.stringify(pkg,null,2)+'\n');
 }
 
-html+='\n<!-- threavise-premium-ui-v3 -->';
+html+='\n<!-- threavise-premium-ui-v4 -->';
 fs.writeFileSync(htmlFile,html);
 
 // Validate assets, branding locations and responsive interaction hooks.
@@ -112,4 +112,4 @@ const missing=required.filter(value=>!html.includes(value));
 if(missing.length)throw Error('Threavise branding or responsive UI is incomplete: '+missing.join(', '));
 const logoBytes=fs.readFileSync(logoFile);if(logoBytes.toString('ascii',0,4)!=='RIFF'||logoBytes.toString('ascii',8,12)!=='WEBP')throw Error('Approved Threavise product logo is not a valid WebP image');
 if(/Threat Advisory Management/.test(html))throw Error('Legacy product name remains visible in the application UI');
-console.log('Applied Threavise identity, SVG logo/favicon, premium design system and responsive mobile navigation.');
+console.log('Applied Threavise identity with the approved uploaded logo, favicon, premium design system and responsive mobile navigation.');
