@@ -13,17 +13,22 @@ test('automatic emails are limited to affected inventory findings and use automa
  assert.ok(!server.includes('out.push(result);if(actionable)queueDraft(result,result.scope)'));
 });
 
-test('automatic affected emails and manual reminders have separate default-off controls',()=>{
+test('one global default-off setting controls automatic emails and manual reminders',()=>{
  const server=fs.readFileSync('server.js','utf8');
  const html=fs.readFileSync('public/index.html','utf8');
- assert.ok(server.includes('affectedEmailEnabled:false'));
- assert.ok(server.includes('manualReminderEnabled:false'));
+ assert.ok(server.includes('enabled:false'));
+ assert.ok(server.includes("if(!cfg.enabled)return send(res,409,{error:'Email notifications are disabled."));
  assert.ok(server.includes('/api/admin/impact-email-settings'));
  assert.ok(server.includes('/api/admin/impact-reminder'));
- assert.ok(html.includes('id="affectedEmailEnabled"'));
- assert.ok(html.includes('id="manualReminderEnabled"'));
+ assert.ok(html.includes('id="impactEmailsEnabled"'));
+ assert.ok(html.includes('id="impactEmailBehaviorHint"'));
+ assert.ok(html.includes('function updateImpactNotificationHint()'));
+ assert.ok(!html.includes('id="affectedEmailEnabled"'));
+ assert.ok(!html.includes('id="manualReminderEnabled"'));
  assert.ok(html.includes('function sendImpactReminder()'));
  assert.ok(html.includes('Notifications &amp; Reminders'));
+ assert.ok(html.includes('Disabled:</b> Impact scans continue'));
+ assert.ok(html.includes('Enabled:</b> When an impact scan identifies'));
  assert.ok(!html.includes('id="notifyadmin"'));
  assert.ok(!html.includes('id="reports"'));
 });
