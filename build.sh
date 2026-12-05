@@ -6,6 +6,7 @@ cd "$ROOT"
 echo "Building Threavise from tracked application source..."
 echo "Build mode: modular source tree"
 echo "Source of truth: src/"
+echo "Server module restoration validation"
 echo "Dependency lockfile validation"
 
 required_files=(
