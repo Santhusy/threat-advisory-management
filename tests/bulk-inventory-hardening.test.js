@@ -27,7 +27,7 @@ test('CSV inventory upload saves rows and queues impact scan instead of running 
  assert.ok(route.includes('jobId:scanJob.jobId'));
  assert.ok(route.includes('scanQueued:true'));
  assert.equal(route.includes('const results=scan()'),false);
- assert.ok(server.includes("u.pathname==='/api/inventory-upload/status'"));
+ assert.ok(server.includes("u.pathname === '/api/inventory-upload/status'"));
  assert.ok(server.includes('inventoryUploadScanStatus'));
 });
 
