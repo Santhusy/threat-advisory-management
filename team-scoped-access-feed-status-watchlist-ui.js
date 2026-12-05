@@ -261,10 +261,10 @@ function replaceOnce(source,before,after,label){
    }
    function hide(){if(banner)banner.classList.remove('is-visible')}
    async function poll(){
-    if(pollBusy||typeof token==='undefined'||!token||typeof api!=='function')return;
+    if(pollBusy||typeof token==='undefined'||!token||typeof feedSafeApiRequest!=='function')return;
     pollBusy=true;
     try{
-     var state=await api('/api/feeds/status');
+     var state=await feedSafeApiRequest('/api/feeds/status');
      if(state.running){if(hideTimer){clearTimeout(hideTimer);hideTimer=null}wasRunning=true;show(state)}
      else if(wasRunning){
       wasRunning=false;var el=ensureBanner(),small=el.querySelector('small');
@@ -280,7 +280,8 @@ function replaceOnce(source,before,after,label){
    function start(){poll();window.setInterval(poll,2000);window.addEventListener('focus',poll);document.addEventListener('visibilitychange',function(){if(!document.hidden)poll()})}
    if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start);else start();
   }
-  const ui='('+globalFeedUi.toString()+')();';
+  const safeRequest="async function feedSafeApiRequest(path,body){const headers={};if(body!==undefined)headers['content-type']='application/json';if(typeof token!=='undefined'&&token)headers.authorization='Bearer '+token;const response=await fetch(path,{method:body===undefined?'GET':'POST',headers,body:body===undefined?undefined:JSON.stringify(body),credentials:'same-origin',cache:'no-store'});let payload={};try{payload=await response.json()}catch{}if(!response.ok){const error=new Error(payload.error||('Request failed ('+response.status+')'));error.status=response.status;throw error}return payload}";
+  const ui=safeRequest+';('+globalFeedUi.toString()+')();';
   html=html.includes('</body>')?html.replace('</body>','<script id="global-feed-refresh-status-ui-v1">'+ui+'</script></body>'):html+'<script id="global-feed-refresh-status-ui-v1">'+ui+'</script>';
   const scripts=html.split('<script').slice(1).map(part=>{const open=part.indexOf('>'),close=part.indexOf('</script>');return open>=0&&close>open?part.slice(open+1,close):''}).filter(x=>x.trim());
   scripts.forEach((code,index)=>new vm.Script(code,{filename:'team-access-feed-status-ui-'+index+'.js'}));
