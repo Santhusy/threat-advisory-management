@@ -1,0 +1,3 @@
+The dashboard High-risk CVE / EPSS watchlist displays totals based on unique CVE/advisory IDs: tracked advisories, high-risk IDs, Critical, High, CISA KEV and records with an EPSS score. The component/product rows remain separate for inventory context, so row counts may be higher than unique-CVE counts. CISA KEV is also included in Critical priority.
+
+The manual Impact Scanner action first calls the integrated feed refresh, which fetches enabled built-in and configured threat sources and attempts the scheduled EPSS synchronization, then runs the impact scan against the refreshed advisory data. The EPSS full dataset retains its existing daily synchronization policy; a manual scan does not force a full EPSS dataset download every time.

@@ -17,7 +17,6 @@ if [[ ! -f .app-unpack/work479/server.js || ! -f .app-unpack/work479/public/inde
 fi
 cp -a .app-unpack/work479/. .
 rm -rf .app-unpack
-node inspect-impact-scan.js
 node team-impact-comparison-chart.js
 node harden-for-hosting.js
 gzip -dc patch-version-verification.js.gz > .patch-version-verification.js
@@ -34,6 +33,7 @@ node auth-config-ui.js
 node impact-email-notifications.js
 node remediation-audit-trail.js
 node remediation-lifecycle-expand.js
+node impact-watchlist-scanner-refresh.js
 rm -f .patch-version-verification.js
 npm install --omit=dev
 node --check server.js
