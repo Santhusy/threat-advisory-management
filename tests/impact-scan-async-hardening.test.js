@@ -45,8 +45,10 @@ test('feed refresh does not mutate advisories during an active impact scan',()=>
  assert.ok(server.includes('if(impactScanActive)return send(res,409'));
 });
 
-test('build uses the cooperative scan implementation and not the abandoned worker prototype',()=>{
+test('tracked server source contains the cooperative scan implementation without the abandoned worker prototype',()=>{
  const build=fs.readFileSync('build.sh','utf8');
- assert.ok(build.includes('node impact-scan-async-hardening.js'));
- assert.equal(build.includes('impact-scan-worker-hardening.js'),false);
+ assert.ok(server.includes('bulk-inventory-async-scan-v1'));
+ assert.ok(server.includes('threavise-coordinated-scan-debounce-v1'));
+ assert.ok(build.includes('cp -a src/public/. public/'));
+ assert.equal(server.includes('impact-scan-worker-hardening.js'),false);
 });
