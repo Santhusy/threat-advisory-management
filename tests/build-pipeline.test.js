@@ -14,6 +14,8 @@ const markup = read('src/public/index.html');
 
 test('build uses tracked source files and no longer extracts the embedded ZIP', () => {
   assert.ok(buildScript.includes('cp -a src/public/. public/'));
+  assert.ok(buildScript.includes('npm ci --omit=dev'));
+  assert.ok(fs.existsSync(path.join(root, 'package-lock.json')));
   assert.ok(buildScript.includes('node --check src/server.js'));
   assert.doesNotMatch(buildScript, /unzip|application-source\.zip|\.app-unpack/);
   assert.doesNotMatch(buildScript, /node (harden-for-hosting|reports-module|hybrid-auth-superadmin)\.js/);
