@@ -2,6 +2,10 @@
 const fs=require('node:fs'),path=require('node:path');
 const file=path.join(process.cwd(),'public/index.html');
 let html=fs.readFileSync(file,'utf8');
+function __diagSection(id){const at=html.indexOf('id="'+id+'"');const start=html.lastIndexOf('<section',at);const end=html.indexOf('</section>',at);return at>=0&&start>=0&&end>=0?html.slice(start,end+10):'MISSING '+id}
+console.log('PAGE_DIAG_BEGIN\\n'+['products','inventory','teams','users'].map(__diagSection).join('\\n---PAGE---\\n')+'\\nPAGE_DIAG_END');
+for(const term of ['function page(','function page{','function showUser','data-page']){const at=html.indexOf(term);if(at>=0)console.log('JS_DIAG_'+term+'\\n'+html.slice(at,at+1800))}
+
 if(html.includes('nested-navigation-module-groups-v2')){console.log('Product and Team navigation groups already applied.');process.exit(0);}
 const start=html.indexOf('<nav class="nav">'),end=html.indexOf('</nav>',start);
 if(start<0||end<0)throw Error('Could not locate the sidebar navigation');
