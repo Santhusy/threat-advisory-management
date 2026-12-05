@@ -1,5 +1,6 @@
 'use strict';
 
+/* remediation-lifecycle-close-events-v1 */
 function createImpactScanner(getContext) {
   if (typeof getContext !== 'function') throw new TypeError('Impact scanner requires a context provider.');
 
