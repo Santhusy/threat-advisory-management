@@ -19,6 +19,11 @@ required_files=(
   "src/auth/passwords.js"
   "src/auth/user-serializer.js"
   "src/integrations/advisory-parsers.js"
+  "src/routes/authentication.js"
+  "src/routes/reports.js"
+  "src/routes/advisory.js"
+  "src/routes/inventory.js"
+  "src/routes/remediation.js"
   "src/public/index.html"
   "src/public/css/app.css"
 )
@@ -44,6 +49,6 @@ node --check server.js
 node --check src/server.js
 while IFS= read -r -d '' asset; do
   node --check "$asset"
-done < <(find src/public/js -maxdepth 1 -type f -name '*.js' -print0 | sort -z)
+done < <(find src -type f -name '*.js' -print0 | sort -z)
 
 TREAVISE_SCAN_TEST_MODE=1 npm test
