@@ -11,6 +11,7 @@ The application source of truth is now tracked under `src/`:
 - `src/domain/` — core domain rules, including version comparison and affected-version assessment.
 - `src/http/` — request/response helpers and CSV import/export handling.
 - `src/integrations/` — advisory and vulnerability-feed parsers.
+- `src/routes/` — feature API handlers for authentication, reports, advisories, inventory and remediation audit events.
 - `src/public/index.html` — page markup and navigation structure.
 - `src/public/css/app.css` — application styles.
 - `src/public/js/` — ordered browser scripts. The former application-core bundle is divided into bootstrap/authentication, dashboard rendering, product and inventory, threat intelligence, and advisory/remediation features.
