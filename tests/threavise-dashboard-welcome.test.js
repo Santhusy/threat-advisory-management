@@ -8,7 +8,7 @@ test('Logged-in dashboard welcomes users with the Threavise identity and tagline
  const page=dashboard();
  assert.ok(page,'Dashboard page exists');
  assert.ok(page.includes('class="threavise-welcome"'),'Welcome banner is visible in the dashboard markup');
- assert.ok(page.includes('Welcome to <span>Threavise</span>'));
+ assert.ok(page.includes('Welcome to <span id="threaviseWelcomeName">Threavise</span>'),'Dashboard uses a personalized-name placeholder');
  assert.ok(page.includes('Beyond Detection <i>•</i> Into Context <i>•</i> Ahead of Risk'));
  assert.ok(page.includes('data:image/svg+xml,'),'Welcome banner uses the embedded Threavise logo');
  assert.ok(html.includes('threavise-dashboard-welcome-styles'),'Welcome banner has responsive styling');
