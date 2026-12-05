@@ -21,7 +21,7 @@ test('Reports includes Security Posture and Inventory Health metrics',()=>{
 });
 
 test('Vulnerability trends support monthly, quarterly, yearly and custom date ranges',()=>{
- for(const marker of ['Monthly','Quarterly','Yearly','Custom date range','Last 12 months','reportsBuckets','Finding identified','Patch verified','Period-wise trend details'])assert.ok(html.includes(marker),'Missing trend feature: '+marker);
+ for(const marker of ['Monthly','Quarterly','Yearly','Custom date range','Last 12 months','reportsBuckets','Finding identified','Patch verified','Period-wise trend details','Month-wise security posture','Month-wise inventory health','reportsSnapshotRows'])assert.ok(html.includes(marker),'Missing trend feature: '+marker);
 });
 
 test('Historical backlog is based on daily snapshots and does not fabricate older months',()=>{
