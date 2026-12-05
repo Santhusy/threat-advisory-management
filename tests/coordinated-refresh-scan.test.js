@@ -1,12 +1,12 @@
 'use strict';
 
-const { readFrontendSource } = require('./helpers/application-source');const test=require('node:test');
+const { readFrontendSource, readServerSource } = require('./helpers/application-source');const test=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
-const server=fs.readFileSync('src/server.js','utf8');
+const server=readServerSource();
 
 test('inventory uploads debounce for 300 seconds and reset the due time on every upload',()=>{
- const server=fs.readFileSync('src/server.js','utf8');
+ const server=readServerSource();
  assert.ok(server.includes('function queueInventoryUploadScan(imported,productName,components)'));
  assert.ok(server.includes("debounceMs:testDelay"));
  assert.ok(server.includes("process.env.TREAVISE_SCAN_TEST_MODE==='1'?25:300000"));
@@ -15,7 +15,7 @@ test('inventory uploads debounce for 300 seconds and reset the due time on every
 });
 
 test('inventory scan jobs persist the due time and resume after restart',()=>{
- const server=fs.readFileSync('src/server.js','utf8');
+ const server=readServerSource();
  assert.ok(server.includes('settings.impactScanJobStatus=impactScanStatusSnapshot()'));
  assert.ok(server.includes('restoredImpactScanJob'));
  assert.ok(server.includes('Resuming an interrupted impact scan.'));
@@ -25,7 +25,7 @@ test('inventory scan jobs persist the due time and resume after restart',()=>{
 });
 
 test('feed refresh has priority and scan scheduling resumes only after feed completion',()=>{
- const server=fs.readFileSync('src/server.js','utf8');
+ const server=readServerSource();
  assert.ok(server.includes('if(feedRunBusy){impactScanJobStatus={...impactScanJobStatus,waitingForFeeds:true,queued:true}'));
  assert.ok(server.includes("if(typeof scheduleImpactScanJob==='function')scheduleImpactScanJob()"));
  assert.ok(server.includes("if(impactScanActive)return send(res,409"));
@@ -33,7 +33,7 @@ test('feed refresh has priority and scan scheduling resumes only after feed comp
 });
 
 test('incremental follow-up scans merge uploads and retain the same visible job until all queued components finish',()=>{
- const server=fs.readFileSync('src/server.js','utf8');
+ const server=readServerSource();
  assert.ok(server.includes('pendingComponents'));
  assert.ok(server.includes('pendingDueAt'));
  assert.ok(server.includes('mergeImpactScanComponents(impactScanJobStatus.pendingComponents,components)'));
