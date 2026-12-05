@@ -149,6 +149,8 @@ function replaceOnce(source,before,after,label){
   src=src.replace("}finally{feedRunBusy=false}",
    "}finally{feedRunBusy=false;finishFeedRefreshStatus()}");
   src+='\n/* team-scoped-data-access-v1 */\n';
+  const debugTokens=["function runAllFeeds","runAllFeeds(","function refreshFeeds","refreshFeeds(","/api/feeds/refresh","function configureAutoRefresh","feedRunBusy=true"];
+  for(const marker of debugTokens){const at=src.indexOf(marker);if(at>=0)console.log("\n[FEED-DIAGNOSTIC "+marker+" @ "+at+"]\n"+src.slice(Math.max(0,at-450),Math.min(src.length,at+2600)).split("\n").slice(0,35).join("\n"))}
   new vm.Script(src,{filename:'team-scoped-server.js'});
   fs.writeFileSync(file,src);
  }
