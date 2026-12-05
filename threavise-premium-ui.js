@@ -2,18 +2,7 @@
 const fs=require('node:fs'),path=require('node:path');
 const root=process.cwd(),publicDir=path.join(root,'public'),htmlFile=path.join(publicDir,'index.html');
 let html=fs.readFileSync(htmlFile,'utf8');
-const __feedStart=html.indexOf('<section class="page" id="feeds">');
-console.log('CERTIN_FULL_FEED_PAGE_BEGIN\\n'+(__feedStart>=0?html.slice(__feedStart,__feedStart+18000):'FEED_PAGE_NOT_FOUND')+'\\nCERTIN_FULL_FEED_PAGE_END');
-const __server=fs.readFileSync(path.join(root,'server.js'),'utf8');
-for(const __needle of ['async function runAllFeeds','function runAllFeeds','async function fetchJson','function parseRss','parseFeed','configuredSources','feedSources','sourceCatalog','/api/sources']){
- const __at=__server.indexOf(__needle);
- if(__at>=0)console.log('CERTIN_SERVER_'+__needle.replace(/[^A-Za-z]/g,'_')+'\\n'+__server.slice(Math.max(0,__at-500),Math.min(__server.length,__at+6500)));
-}
-for(const needle of ['CISA KEV','CVE Program','ENISA EUVD','FIRST EPSS']){
- const at=html.indexOf(needle);
- console.log('CERTIN_TILE_DIAG_'+needle.replace(/\\s/g,'_')+'\\n'+(at>=0?html.slice(Math.max(0,at-1200),Math.min(html.length,at+2200)):'NOT_FOUND'));
-}
-if(html.includes('threavise-premium-ui-v3')){console.log('Threavise branding and premium UI already applied.');process.exit(0);}
+if(html.includes('threavise-premium-ui-v4')){console.log('Threavise branding and premium UI already applied.');process.exit(0);}
 
 const markSvg=[
 '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-labelledby="title desc">',
@@ -39,7 +28,7 @@ if(!sidebarBrandPattern.test(html))throw Error('Could not locate the application
 html=html.replace(sidebarBrandPattern,sidebarBrand);
 
 // Add the same identity above the sign-in / first-admin form.
-const loginBrand='<div class="threavise-login-brand" aria-label="Threavise Security Intelligence"><img src="'+logoDataUri+'" alt=""><div><div class="threavise-wordmark">Threa<span>vise</span></div><div class="threavise-tagline">Threat Intelligence <i>•</i> Impact Assessment <i>•</i> Remediation</div></div></div>';
+const loginBrand='<div class="threavise-login-brand" aria-label="Threavise Security Intelligence"><img src="'+logoDataUri+'" alt=""><div><div class="threavise-wordmark">Threa<span>vise</span></div><div class="threavise-tagline">Beyond Detection <i>•</i> Into Context <i>•</i> Ahead of Risk</div></div></div>';
 const loginAnchor='<div class="authbox">';
 if(!html.includes(loginAnchor))throw Error('Could not locate the sign-in panel');
 if(!html.includes('threavise-login-brand'))html=html.replace(loginAnchor,loginAnchor+loginBrand);
