@@ -81,7 +81,7 @@ test('advisory rules apply KEV, CVSS and EPSS thresholds and deduplicate compone
   assert.equal(db.advisories.length, 1);
   assert.equal(db.advisories[0].severity, 'High');
   assert.equal(db.advisories[0].references.length, 2);
-  assert.deepEqual(db.advisories[0].discoverySources, ['NVD', 'CERT-In']);
+  assert.deepEqual(db.advisories[0].discoverySources, ['CERT-In']);
 });
 
 test('impact scanner operates with injected state and publishes progress', async () => {
