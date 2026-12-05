@@ -9,9 +9,9 @@ function replaceOnce(source,before,after,label){
  const file='server.js';let server=fs.readFileSync(file,'utf8');
  if(!server.includes('bulk-inventory-indexed-scan-v1')){
   const oldBlock=[
-   "  const rawInventory=[...(db.inventory||[]).map(x=>({...x,scope:'product'})),...(db.onPremInventory||[]).map(x=>({...x,scope:'onprem'}))],inventoryByKey=new Map();",
-   "  for(const item of rawInventory){const master=(db.products||[]).find(p=>norm(p.name)===norm(item.product)),productId=String(item.productId||item.productMasterId||master?.id||norm(item.product)),key=[productId,norm(item.component),norm(item.environment||'unspecified'),norm(item.scope||'product')].join('|');inventoryByKey.set(key,{...item,productId})}",
-   "  const out=[],allInventory=[...inventoryByKey.values()];"
+   " const rawInventory=[...(db.inventory||[]).map(x=>({...x,scope:'product'})),...(db.onPremInventory||[]).map(x=>({...x,scope:'onprem'}))],inventoryByKey=new Map();",
+   " for(const item of rawInventory){const master=(db.products||[]).find(p=>norm(p.name)===norm(item.product)),productId=String(item.productId||item.productMasterId||master?.id||norm(item.product)),key=[productId,norm(item.component),norm(item.environment||'unspecified'),norm(item.scope||'product')].join('|');inventoryByKey.set(key,{...item,productId})}",
+   " const out=[],allInventory=[...inventoryByKey.values()];"
   ].join('\n');
   const newBlock=[
    "  /* bulk-inventory-indexed-scan-v1 */",
@@ -24,7 +24,6 @@ function replaceOnce(source,before,after,label){
    "  const out=[],allInventory=[...inventoryByKey.values()],inventoryByComponent=new Map();",
    "  for(const item of allInventory){const key=norm(item.component);if(!key)continue;let list=inventoryByComponent.get(key);if(!list){list=[];inventoryByComponent.set(key,list)}list.push(item)}"
   ].join('\n');
-  if(!server.includes(oldBlock)){const at=server.indexOf('const rawInventory=');console.log('Actual inventory scan block:',JSON.stringify(server.slice(Math.max(0,at-100),at+1300)))}
   server=replaceOnce(server,oldBlock,newBlock,'build inventory indexes');
   server=replaceOnce(server,"const component=norm(a.component),hits=component?allInventory.filter(i=>component===norm(i.component)) : [];","const component=norm(a.component),hits=component?(inventoryByComponent.get(component)||[]):[];",'use component index');
   server=replaceOnce(server,"productMaster=(db.products||[]).find(p=>norm(p.name)===norm(i.product))","productMaster=productByName.get(norm(i.product))",'use product index');
