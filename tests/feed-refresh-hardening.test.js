@@ -1,11 +1,11 @@
 'use strict';
 
-const { readFrontendSource } = require('./helpers/application-source');const test=require('node:test');
+const { readFrontendSource, readServerSource } = require('./helpers/application-source');const test=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 
 test('FIRST EPSS refresh queries only tracked CVEs in bounded batches',()=>{
- const server=fs.readFileSync('src/server.js','utf8');
+ const server=readServerSource();
  const start=server.indexOf('async function syncEpssScores(force=true){');
  const end=server.indexOf('\nfunction saveSettings(){write(SETTINGS,settings)}',start);
  assert.ok(start>=0&&end>start,'EPSS synchronization function must exist');
@@ -21,7 +21,7 @@ test('FIRST EPSS refresh queries only tracked CVEs in bounded batches',()=>{
 });
 
 test('feed provider requests have timeouts and expose their current processing phase',()=>{
- const server=fs.readFileSync('src/server.js','utf8');
+ const server=readServerSource();
  assert.ok(server.includes("signal:AbortSignal.timeout(30000)"));
  assert.ok(server.includes('Fetching CISA KEV'));
  assert.ok(server.includes('Fetching CVE Program updates'));
