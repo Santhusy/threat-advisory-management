@@ -138,5 +138,24 @@ function replaceOnce(source,before,after,label){
   console.log('Inventory CSV now uses UTF-8 text and background scan monitoring');
  }
 }
-if(fs.existsSync('tests/smoke-test.js')){const lines=fs.readFileSync('tests/smoke-test.js','utf8').split(String.fromCharCode(10));console.log('BULK INVENTORY SMOKE TEST BLOCK: '+lines.slice(48,64).join(' | '))}
+// Keep the integration smoke test aligned with the asynchronous upload contract.
+{
+ const file='tests/smoke-test.js';
+ if(fs.existsSync(file)){
+  let tests=fs.readFileSync(file,'utf8');
+  if(!tests.includes('bulk-inventory-async-smoke-v1')){
+   const before="r=await post('/api/inventory-upload',{file:csv,teamId:team,productId:product.id,spocId:spoc},token);assert.equal(r.status,200);assert.equal((await r.json()).imported,1);";
+   const after=[
+    "r=await post('/api/inventory-upload',{file:csv,teamId:team,productId:product.id,spocId:spoc},token);assert.equal(r.status,202);const uploadResponse=await r.json();assert.equal(uploadResponse.imported,1);assert.equal(uploadResponse.scanQueued,true);",
+    "let inventoryScanStatus=null;for(let attempt=0;attempt<500;attempt++){inventoryScanStatus=await (await fetch(base+'/api/inventory-upload/status',{headers:{authorization:'Bearer '+token}})).json();if(!inventoryScanStatus.queued&&!inventoryScanStatus.running)break;await new Promise(resolve=>setTimeout(resolve,20));}",
+    "assert.ok(inventoryScanStatus&&inventoryScanStatus.lastCompletedAt,'background inventory impact scan should finish');assert.equal(inventoryScanStatus.lastError,'');",
+    "/* bulk-inventory-async-smoke-v1 */"
+   ].join('\\n');
+   if(!tests.includes(before))throw new Error('Bulk inventory hardening failed: original inventory upload smoke assertion was not found');
+   tests=tests.replace(before,after);
+   fs.writeFileSync(file,tests);
+   console.log('Updated inventory upload smoke test to verify background scan completion');
+  }
+ }
+}
 console.log('Applied bulk inventory upload hardening.');
