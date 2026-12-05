@@ -1,11 +1,12 @@
 'use strict';
-const test=require('node:test');
+
+const { readServerSource } = require('./helpers/application-source');const test=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
-const server=fs.readFileSync('src/server.js','utf8');
+const server=readServerSource();
 
 test('impact scan yields to the Node.js event loop in bounded batches',()=>{
- const server=fs.readFileSync('src/server.js','utf8');
+ const server=readServerSource();
  const start=server.indexOf('async function scan(options={}){');
  const end=server.indexOf('\nconst IMPACT_NOTIFICATION_DEFAULTS',start);
  assert.ok(start>=0&&end>start,'the existing scan function must be async');
@@ -21,7 +22,7 @@ test('impact scan yields to the Node.js event loop in bounded batches',()=>{
 });
 
 test('manual scans and bulk inventory uploads share one status-aware scan queue',()=>{
- const server=fs.readFileSync('src/server.js','utf8');
+ const server=readServerSource();
  assert.ok(server.includes('threavise-coordinated-scan-debounce-v1'));
  assert.ok(server.includes('function queueImpactScanJob('));
  assert.ok(server.includes('function queueInventoryUploadScan('));
@@ -41,7 +42,7 @@ test('manual scans and bulk inventory uploads share one status-aware scan queue'
 });
 
 test('feed refresh does not mutate advisories during an active impact scan',()=>{
- const server=fs.readFileSync('src/server.js','utf8');
+ const server=readServerSource();
  assert.ok(server.includes('if(impactScanActive){feedTimer=setTimeout(configureAutoRefresh,60000);return}'));
  assert.ok(server.includes('if(impactScanActive)return send(res,409'));
 });
