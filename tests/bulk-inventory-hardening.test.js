@@ -1,0 +1,43 @@
+'use strict';
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+
+test('impact scan indexes inventory components instead of searching the full inventory for every advisory',()=>{
+ const server=fs.readFileSync('server.js','utf8');
+ assert.ok(server.includes('bulk-inventory-indexed-scan-v1'));
+ assert.ok(server.includes('inventoryByComponent.get(component)'));
+ assert.ok(server.includes('productByName.get(norm(i.product))'));
+ assert.ok(server.includes('ownerByIdentity.get(norm(i.owner))'));
+ const start=server.indexOf('function scan(){'),end=server.indexOf('\nfunction ',start+10);
+ assert.ok(start>=0);
+ const scan=server.slice(start,end>start?end:server.length);
+ assert.equal(scan.includes('allInventory.filter(i=>component===norm(i.component))'),false);
+});
+
+test('CSV inventory upload saves rows and queues impact scan instead of running scan inside the request',()=>{
+ const server=fs.readFileSync('server.js','utf8');
+ const start=server.indexOf("if(req.method==='POST'&&u.pathname==='/api/inventory-upload'){");
+ const end=server.indexOf("/* bulk-inventory-async-scan-v1 */",start);
+ assert.ok(start>=0&&end>start,'inventory upload route must exist');
+ const route=server.slice(start,end);
+ assert.ok(route.includes("typeof b.csv==='string'"));
+ assert.ok(route.includes('queueInventoryUploadScan(added.length,productMaster.name)'));
+ assert.ok(route.includes('scanQueued:true'));
+ assert.equal(route.includes('const results=scan()'),false);
+ assert.ok(server.includes("u.pathname==='/api/inventory-upload/status'"));
+ assert.ok(server.includes('inventoryUploadScanStatus'));
+});
+
+test('Inventory CSV upload sends plain UTF-8 text and shows asynchronous scan progress',()=>{
+ const html=fs.readFileSync('public/index.html','utf8');
+ assert.ok(html.includes('bulk-inventory-text-upload-v1'));
+ assert.ok(html.includes("const csv=await file.text()"));
+ assert.ok(html.includes("api('/api/inventory-upload',{csv,teamId,productId,spocId})"));
+ assert.ok(html.includes("api('/api/inventory-upload/status')"));
+ const start=html.indexOf('const csv=await file.text()');
+ const end=html.indexOf('/* bulk-inventory-text-upload-v1 */',start);
+ const handler=html.slice(start,end);
+ assert.equal(handler.includes('arrayBuffer()'),false);
+ assert.equal(handler.includes('btoa('),false);
+});
