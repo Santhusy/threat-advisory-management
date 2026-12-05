@@ -2,6 +2,10 @@
 const fs=require('node:fs'),path=require('node:path');
 const root=process.cwd(),publicDir=path.join(root,'public'),htmlFile=path.join(publicDir,'index.html');
 let html=fs.readFileSync(htmlFile,'utf8');
+for(const needle of ['CISA KEV','CVE Program','ENISA EUVD','FIRST EPSS']){
+ const at=html.indexOf(needle);
+ console.log('CERTIN_TILE_DIAG_'+needle.replace(/\\s/g,'_')+'\\n'+(at>=0?html.slice(Math.max(0,at-1200),Math.min(html.length,at+2200)):'NOT_FOUND'));
+}
 if(html.includes('threavise-premium-ui-v3')){console.log('Threavise branding and premium UI already applied.');process.exit(0);}
 
 const markSvg=[
