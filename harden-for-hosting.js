@@ -324,8 +324,6 @@ patch(
  }
  if(src.includes('id="sidebarToggle"'))throw new Error('Legacy top-bar sidebar toggle remains in the page');
  fs.writeFileSync(file,src);
- const packagePath=path.join(process.cwd(),'package.json');
- if(fs.existsSync(packagePath)){const pkg=JSON.parse(fs.readFileSync(packagePath,'utf8'));pkg.version='4.8.1';fs.writeFileSync(packagePath,JSON.stringify(pkg,null,2)+'\n');}
  const readmePath=path.join(process.cwd(),'README.txt');
  if(fs.existsSync(readmePath)){let readme=fs.readFileSync(readmePath,'utf8');readme=readme.replace('Version 4.8.0','Version 4.8.1');fs.writeFileSync(readmePath,readme);}
  console.log('Applied sidebar-only collapse and restore controls inside the navigation sidebar');

@@ -1,13 +1,18 @@
 {
-  "name": "threat-advisory-management-platform",
-  "version": "4.8.1",
+  "name": "threavise-security-intelligence",
+  "version": "5.0.0",
   "private": true,
   "scripts": {
     "start": "node server.js",
-    "test": "node --test tests/*.js"
+    "test": "node --test tests/*.js",
+    "check:build-pipeline": "node --test tests/build-pipeline.test.js"
   },
   "engines": {
     "node": ">=18"
   },
-  "description": "Threat advisory management platform"
+  "description": "Threavise security intelligence, advisory impact assessment and remediation platform",
+  "dependencies": {
+    "google-auth-library": "^9.15.1",
+    "nodemailer": "^7.0.7"
+  }
 }

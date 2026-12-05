@@ -93,7 +93,6 @@ const packageFile=path.join(root,'package.json');
 if(fs.existsSync(packageFile)){
  const pkg=JSON.parse(fs.readFileSync(packageFile,'utf8'));
  pkg.name='threavise-security-intelligence';
- pkg.version='5.0.0';
  pkg.description='Threavise security intelligence, advisory impact assessment and remediation platform';
  fs.writeFileSync(packageFile,JSON.stringify(pkg,null,2)+'\n');
 }

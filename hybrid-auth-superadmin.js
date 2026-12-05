@@ -114,7 +114,7 @@ fs.writeFileSync(serverFile,src);
 // Runtime dependencies, integration test and setup documentation.
 {
  const file=path.join(root,'package.json'),pkg=JSON.parse(fs.readFileSync(file,'utf8'));
- pkg.version='4.10.0';pkg.dependencies={...(pkg.dependencies||{}),'google-auth-library':'^9.15.1','nodemailer':'^7.0.7'};
+ pkg.dependencies={...(pkg.dependencies||{}),'google-auth-library':'^9.15.1','nodemailer':'^7.0.7'};
  fs.writeFileSync(file,JSON.stringify(pkg,null,2)+'\n');
 }
 {

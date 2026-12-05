@@ -117,12 +117,4 @@ function requireReplace(source, before, after, label) {
   console.log('Updated remediation confirmation and validated inline JavaScript');
 }
 
-// Version bump.
-{
-  const file = path.join(root, 'package.json');
-  if (fs.existsSync(file)) {
-    const pkg = JSON.parse(fs.readFileSync(file, 'utf8'));
-    pkg.version = '4.8.5';
-    fs.writeFileSync(file, JSON.stringify(pkg, null, 2) + '\n');
-  }
-}
+

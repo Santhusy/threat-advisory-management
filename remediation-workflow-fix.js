@@ -186,12 +186,4 @@ function mustReplace(source, before, after, label) {
   }
 }
 
-// Version bump.
-{
-  const file = path.join(root, 'package.json');
-  if (fs.existsSync(file)) {
-    const pkg = JSON.parse(fs.readFileSync(file, 'utf8'));
-    pkg.version = '4.8.6';
-    fs.writeFileSync(file, JSON.stringify(pkg, null, 2) + '\n');
-  }
-}
+

@@ -130,12 +130,4 @@ const root = process.cwd();
   console.log('Extended automatic data refresh to active dashboard, product, inventory, impact, feed, source, queue, user, team and priority pages');
 }
 
-// Version bump.
-{
-  const file = path.join(root, 'package.json');
-  if (fs.existsSync(file)) {
-    const pkg = JSON.parse(fs.readFileSync(file, 'utf8'));
-    pkg.version = '4.8.9';
-    fs.writeFileSync(file, JSON.stringify(pkg, null, 2) + '\n');
-  }
-}
+
