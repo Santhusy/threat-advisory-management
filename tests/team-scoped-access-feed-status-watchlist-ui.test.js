@@ -6,7 +6,7 @@ const fs=require('node:fs');
 test('non-admin users receive only their own team data while Admin and Super Admin see all teams',()=>{
  const server=readServerSource();
  for(const marker of ['team-scoped-data-access-v1','function isCrossTeamUser(user)','function teamScopedDashboardData(user)','teamScopedResults(a.user)','userTeamSet(a.user)','You can only update findings for your assigned team.'])assert.ok(server.includes(marker),'missing team isolation control: '+marker);
- assert.ok(server.includes("['admin','superadmin'].includes(String(user?.role||'').toLowerCase())"),'Admin and Super Admin must retain cross-team access');
+ assert.match(server, /\['admin',\s*'superadmin'\]\.includes\(String\(user\?\.role\s*\|\|\s*''\)\.toLowerCase\(\)\)/, 'Admin and Super Admin must retain cross-team access');
  assert.ok(server.includes("requireRole(a,res,['admin','analyst','superadmin'])"),'Super Admin must be allowed to start scans and feed refreshes');
  assert.ok(server.includes("u.pathname==='/api/data'){return send(res,200,teamScopedDashboardData(a.user));"),'the authenticated data API must return scoped data');
 });
