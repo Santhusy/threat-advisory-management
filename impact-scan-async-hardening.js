@@ -10,13 +10,13 @@ function replaceOnce(source,before,after,label){
 {
  const file='server.js';
  let server=fs.readFileSync(file,'utf8');
- if(!server.includes('impact-scan-cooperative-yield-v1')){
+ if(!server.includes('impact-scan-cooperative-yield-v2')){
   const scanStart=server.indexOf('function scan(){');
   const scanEnd=server.indexOf('\nconst IMPACT_NOTIFICATION_DEFAULTS',scanStart);
   if(scanStart<0||scanEnd<0)throw new Error('Could not locate the existing impact scan implementation');
   let scanSource=server.slice(scanStart,scanEnd);
   scanSource=replaceOnce(scanSource,'function scan(){','async function scan(options={}){','make the existing scanner awaitable and accept incremental component scope');
-  scanSource=replaceOnce(scanSource,'dedupeAdvisoryRecords();','const scanComponents=Array.isArray(options.components)&&options.components.length?new Set(options.components.map(norm).filter(Boolean)):null,previousScanResults=[...(db.results||[])];dedupeAdvisoryRecords();const scanAdvisories=scanComponents?db.advisories.filter(a=>scanComponents.has(norm(a.component))):db.advisories;let __impactScanned=0,__impactMatches=0,__impactTotal=scanAdvisories.length;','prepare incremental scan scope and counters');
+  scanSource=replaceOnce(scanSource,'dedupeAdvisoryRecords();','const scanComponents=Array.isArray(options.components)&&options.components.length?new Set(options.components.map(norm).filter(Boolean)):null,previousScanResults=[...(db.results||[])];dedupeAdvisoryRecords();const scanAdvisories=scanComponents?db.advisories.filter(a=>scanComponents.has(norm(a.component))):db.advisories;let __impactScanned=0,__impactMatches=0,__impactTotal=scanAdvisories.length;updateImpactScanProgress(0,__impactTotal,0);','prepare incremental scan scope and counters');
   scanSource=replaceOnce(scanSource,'for(const a of db.advisories){','for(const a of scanAdvisories){if(__impactScanned%5===0){updateImpactScanProgress(__impactScanned,__impactTotal,__impactMatches);await new Promise(resolve=>setImmediate(resolve))}','yield between advisory batches');
   scanSource=replaceOnce(scanSource,'for(const i of hits){','for(const i of hits){__impactMatches++;if(__impactMatches%200===0){updateImpactScanProgress(__impactScanned,__impactTotal,__impactMatches);await new Promise(resolve=>setImmediate(resolve))}','yield between large inventory match batches');
   scanSource=replaceOnce(scanSource,"a.scanStatus='Scanned';","__impactScanned++;a.scanStatus='Scanned';if(__impactScanned%5===0||__impactScanned===__impactTotal)updateImpactScanProgress(__impactScanned,__impactTotal,__impactMatches);",'publish completed advisory progress');
@@ -45,14 +45,6 @@ function replaceOnce(source,before,after,label){
   ].join('\n  ');
   server=replaceOnce(server,oldStatus,newStatus,'share scan progress status with manual and inventory scans');
 
-  server=replaceOnce(server,
-   "db.inventory.push(...added);saveDb();queueInventoryUploadScan(added.length,productMaster.name);",
-   "db.inventory.push(...added);saveDb();const scanJob=queueInventoryUploadScan(added.length,productMaster.name);",
-   'queue background scan after the upload has been saved');
-  server=replaceOnce(server,
-   "return send(res,202,{ok:true,imported:added.length,scanQueued:true,product:productMaster.name,team:team.name,spoc:spoc.displayName});",
-   "return send(res,202,{ok:true,imported:added.length,scanQueued:true,jobId:scanJob.jobId,scanStatus:scanJob.status,product:productMaster.name,team:team.name,spoc:spoc.displayName});",
-   'include the background scan job ID in the upload response');
 
   const runtime=[
    '/* impact-scan-cooperative-yield-v2 */',
