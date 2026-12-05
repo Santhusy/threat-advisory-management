@@ -303,7 +303,7 @@ const feedSafetyTest=[
  " const error=await vm.runInContext(\"(async()=>{try{await feedSafeApiRequest('/api/feeds/status')}catch(e){return e.message}})()\",context);",
  " assert.equal(error,'Temporary upstream failure');assert.equal(seen.options.headers.authorization,'Bearer session-token');assert.equal(seen.options.method,'GET');assert.equal(tokenCleared,false,'transient feed status errors must not clear the login token');",
  "});"
-].join('\\n');
+].join('\n');
 fs.mkdirSync('tests',{recursive:true});
 fs.writeFileSync('tests/feed-refresh-session.test.js',feedSafetyTest);
 console.log('Applied team-scoped data access, shared live feed-refresh status, watchlist sorting and responsive layout.');
