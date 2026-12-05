@@ -33,6 +33,8 @@ test('Vulnerability trends support monthly, quarterly, yearly and custom date ra
 test('Historical backlog is based on daily snapshots and does not fabricate older months',()=>{
  assert.ok(server.includes('db.reportSnapshots'));
  assert.ok(server.includes('configureDailyReportSnapshots'));
+ assert.ok(server.includes('snapshotWarning'));
+ assert.ok(server.includes('Reports snapshot warning:'));
  assert.ok(server.includes('60*60*1000'));
  assert.ok(html.includes('Month-end backlog snapshots start when this Reports feature is deployed'));
  assert.ok(html.includes('Not available'));
