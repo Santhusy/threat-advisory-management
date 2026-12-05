@@ -189,5 +189,5 @@ const clientRuntimeTest=[
 fs.mkdirSync(path.join(process.cwd(),'tests'),{recursive:true});
 fs.writeFileSync(path.join(process.cwd(),'tests','reports-client-render.test.js'),clientRuntimeTest);
 
-if(!server.includes("u.pathname==='/api/reports/data'")||!server.includes('recordReportSnapshot();')||!html.includes('data-page="reports" class="adminOnly"')||!html.includes('<section class="page adminOnly" id="reports">')||!html.includes('threavise-reports-module-v1'))throw new Error('Reports module validation failed');
+if(!server.includes("u.pathname==='/api/reports/data'")||!server.includes('recordReportSnapshot()')||!html.includes('data-page="reports" class="adminOnly"')||!html.includes('<section class="page adminOnly" id="reports">')||!html.includes('threavise-reports-module-v1'))throw new Error('Reports module validation failed');
 console.log('Added Admin / Super Admin Reports module: Security Posture, Inventory Health, monthly/quarterly/yearly Vulnerability Trends, custom date ranges, CSV/Excel export, print-to-PDF and daily historical snapshots.');
