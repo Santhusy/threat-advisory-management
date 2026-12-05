@@ -1,13 +1,14 @@
 'use strict';
 
-const { readFrontendSource, readServerSource } = require('./helpers/application-source');const test=require('node:test');
+const { readFrontendSource, readServerSource, readServiceSource } = require('./helpers/application-source');const test=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 
 test('FIRST EPSS refresh queries only tracked CVEs in bounded batches',()=>{
  const server=readServerSource();
- const start=server.indexOf('async function syncEpssScores(force=true){');
- const end=server.indexOf('\nfunction saveSettings(){write(SETTINGS,settings)}',start);
+ const feedIngestion=readServiceSource('feed-ingestion.js');
+ const start=feedIngestion.indexOf('async function syncEpssScores(force=true){');
+ const end=feedIngestion.indexOf('\nfunction markSource(',start);
  assert.ok(start>=0&&end>start,'EPSS synchronization function must exist');
  const sync=server.slice(start,end);
  assert.ok(server.includes('epss-local-batch-lookup-v1'));
