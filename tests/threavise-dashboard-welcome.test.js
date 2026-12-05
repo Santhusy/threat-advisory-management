@@ -12,4 +12,7 @@ test('Logged-in dashboard welcomes users with the Threavise identity and tagline
  assert.ok(page.includes('Beyond Detection <i>•</i> Into Context <i>•</i> Ahead of Risk'));
  assert.ok(page.includes('data:image/svg+xml,'),'Welcome banner uses the embedded Threavise logo');
  assert.ok(html.includes('threavise-dashboard-welcome-styles'),'Welcome banner has responsive styling');
+ assert.ok(page.includes('id="threaviseWelcomeTitle"')&&page.includes('id="threaviseWelcomeName"'),'Welcome heading contains a personalized user-name slot');
+ assert.ok(html.includes('id="threavise-personalized-welcome"'),'Greeting updater is included');
+ assert.ok(html.includes('profile.displayName')&&html.includes('new MutationObserver(updateWelcome)'),'Greeting uses the authenticated profile and updates after sign-in');
 });
