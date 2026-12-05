@@ -11,7 +11,8 @@ The application source of truth is now tracked under `src/`:
 - `src/domain/` — core domain rules, including version comparison and affected-version assessment.
 - `src/http/` — request/response helpers and CSV import/export handling.
 - `src/integrations/` — advisory and vulnerability-feed parsers.
-- `src/routes/` — feature API handlers for authentication, reports, advisories, inventory and remediation audit events.
+- `src/routes/` — API handlers for authentication, reports, advisories, inventory and remediation audit events.
+- `src/services/` — isolated team access, advisory prioritization, impact scanning and scheduling, and reporting services. Services receive application state through injected dependencies.
 - `src/public/index.html` — page markup and navigation structure.
 - `src/public/css/app.css` — application styles.
 - `src/public/js/` — ordered browser scripts. The former application-core bundle is divided into bootstrap/authentication, dashboard rendering, product and inventory, threat intelligence, and advisory/remediation features.
@@ -39,8 +40,6 @@ The build copies from `src/`, validates the server and browser JavaScript, insta
 4. Add regression tests for behaviour changes and module boundaries.
 5. Keep `package.json` as the canonical version and dependency manifest. Use the committed lockfile for repeatable installs.
 6. Keep secrets, credentials, local user data, `.env` files, `node_modules/` and runtime `data/` out of Git.
-
-Legacy ZIP-based build and transformation files are retained temporarily under the repository root for rollback traceability. They are not executed by the build and will be removed in a separate cleanup once the source migration is accepted.
 
 ## CI
 

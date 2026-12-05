@@ -24,6 +24,11 @@ required_files=(
   "src/routes/advisory.js"
   "src/routes/inventory.js"
   "src/routes/remediation.js"
+  "src/services/advisory-rules.js"
+  "src/services/impact-scanner.js"
+  "src/services/impact-scan-scheduler.js"
+  "src/services/reporting.js"
+  "src/services/team-access.js"
   "src/public/index.html"
   "src/public/css/app.css"
 )

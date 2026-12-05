@@ -1,0 +1,39 @@
+'use strict';
+
+function createReportingService({ getDb, saveDb }) {
+  if (typeof getDb !== 'function' || typeof saveDb !== 'function') {
+    throw new TypeError('Reporting service requires database access and persistence.');
+  }
+
+function reportsMetricSnapshot(){
+ const db = getDb();
+ const includeFinding=row=>{const status=String(row.status||'').trim().toLowerCase(),verdict=String(row.verdict||'').trim().toLowerCase();if(status==='verified patched')return true;if(['not affected','accepted risk','false positive','n/a','closed'].includes(status))return false;return verdict==='impacted'||['open','acknowledged','in progress','patch applied','validation pending'].includes(status)};
+ const advisories=Array.isArray(db.advisories)?db.advisories:[],results=(Array.isArray(db.results)?db.results:[]).filter(includeFinding),inventory=(Array.isArray(db.inventory)?db.inventory:[]).concat(Array.isArray(db.onPremInventory)?db.onPremInventory:[]);
+ const text=value=>String(value===undefined||value===null?'':value).trim(),key=value=>text(value).toLowerCase(),truth=value=>value===true||['true','yes','1','known exploited'].includes(key(value));
+ const advisoryFor=row=>advisories.find(a=>key(a.cve||a.advisoryId)===key(row.cve||row.advisoryId))||{};
+ const severityFor=row=>{const advisory=advisoryFor(row),severity=key(row.severity||advisory.severity),raw=row.cvss??advisory.cvss,cvss=raw===''||raw===null||raw===undefined?NaN:Number(raw);if(severity.includes('critical')||cvss>=9)return 'Critical';if(severity.includes('high')||(cvss>=7&&cvss<9))return 'High';if(severity.includes('medium')||(cvss>=4&&cvss<7))return 'Medium';if(severity.includes('low')||(Number.isFinite(cvss)&&cvss<4))return 'Low';return 'Unrated'};
+ const statuses=results.map(x=>key(x.status)),active=new Set(['open','acknowledged','in progress','patch applied','validation pending']),patchedCount=statuses.filter(s=>s==='verified patched').length,identifiedCount=results.length-patchedCount,openCount=statuses.filter(s=>active.has(s)).length;
+ const critical=results.filter(x=>severityFor(x)==='Critical').length,high=results.filter(x=>severityFor(x)==='High').length,kev=results.filter(x=>{const a=advisoryFor(x);return truth(x.kev)||truth(a.kev)||truth(x.cisaKev)||truth(a.cisaKev)}).length,highEpss=results.filter(x=>{const a=advisoryFor(x),raw=x.epss??a.epss;return raw!==undefined&&raw!==null&&raw!==''&&Number.isFinite(Number(raw))&&Number(raw)>=0.1}).length;
+ const required={product:x=>x.product||x.productId,component:x=>x.component,version:x=>x.version,environment:x=>x.environment,team:x=>x.teamId};
+ const missing={product:0,component:0,version:0,environment:0,team:0};let complete=0;
+ inventory.forEach(row=>{let valid=true;for(const [field,get] of Object.entries(required)){if(!text(get(row))){missing[field]++;valid=false}}if(valid)complete++});
+ const duplicateCounts=new Map();inventory.forEach(row=>{const fields=[row.productId||row.product,row.component,row.version,row.environment,row.teamId];if(fields.some(value=>!text(value)))return;const identity=fields.map(key).join('|');duplicateCounts.set(identity,(duplicateCounts.get(identity)||0)+1)});
+ const duplicateRecords=[...duplicateCounts.values()].reduce((sum,count)=>sum+Math.max(0,count-1),0),now=Date.now(),stale=inventory.filter(row=>{const stamp=Date.parse(row.versionUpdatedAt||row.updatedAt||row.createdAt||'');return Number.isFinite(stamp)&&now-stamp>90*86400000}).length,noUpdateDate=inventory.filter(row=>!Number.isFinite(Date.parse(row.versionUpdatedAt||row.updatedAt||row.createdAt||''))).length;
+ return {findingScope:'affected-and-verified-patched',totalFindings:results.length,identifiedAffectedFindings:identifiedCount,criticalFindings:critical,highFindings:high,openFindings:openCount,verifiedPatched:patchedCount,kevFindings:kev,highEpssFindings:highEpss,totalInventory:inventory.length,cloudInventory:(db.inventory||[]).length,onPremInventory:(db.onPremInventory||[]).length,completeInventory:complete,incompleteInventory:inventory.length-complete,completenessPercent:inventory.length?Math.round(complete/inventory.length*100):0,duplicateRecords,staleInventory:stale,inventoryWithoutUpdateDate:noUpdateDate,missingInventoryFields:missing};
+}
+function recordReportSnapshot(){
+ const db = getDb();
+ db.reportSnapshots=Array.isArray(db.reportSnapshots)?db.reportSnapshots:[];
+ const now=new Date(),date=now.toISOString().slice(0,10),metrics=reportsMetricSnapshot(),existing=db.reportSnapshots.find(x=>x.date===date),snapshot={date,capturedAt:now.toISOString(),metrics};
+ if(existing){if(JSON.stringify(existing.metrics)!==JSON.stringify(metrics)){existing.capturedAt=snapshot.capturedAt;existing.metrics=metrics;saveDb()}return existing}
+ db.reportSnapshots.push(snapshot);db.reportSnapshots.sort((a,b)=>String(a.date).localeCompare(String(b.date)));db.reportSnapshots=db.reportSnapshots.slice(-730);saveDb();return snapshot;
+}
+function configureDailyReportSnapshots(){
+ try{recordReportSnapshot()}catch(error){console.error('Initial report snapshot failed:',error.message)}
+ const timer=setInterval(()=>{try{recordReportSnapshot()}catch(error){console.error('Daily report snapshot failed:',error.message)}},60*60*1000);if(timer.unref)timer.unref();
+}
+
+  return { reportsMetricSnapshot, recordReportSnapshot, configureDailyReportSnapshots };
+}
+
+module.exports = { createReportingService };
