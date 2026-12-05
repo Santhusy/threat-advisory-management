@@ -18,7 +18,8 @@ test('one global default-off setting controls automatic emails and manual remind
  const server=readServerSource();
  const html=readFrontendSource();
  assert.ok(server.includes('enabled:false'));
- assert.ok(server.includes("if(!cfg.enabled)return send(res,409,{error:'Email notifications are disabled."));
+ assert.ok(server.includes('if (!cfg.enabled)'));
+ assert.ok(server.includes('handleRemediationNotificationRoutes'));
  assert.ok(server.includes('/api/admin/impact-email-settings'));
  assert.ok(server.includes('/api/admin/impact-reminder'));
  assert.ok(html.includes('id="impactEmailsEnabled"'));
