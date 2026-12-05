@@ -2,6 +2,7 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
+const vm=require('node:vm');
 const html=fs.readFileSync('public/index.html','utf8');
 const server=fs.readFileSync('server.js','utf8');
 
@@ -51,4 +52,31 @@ test('Reports API authenticates the request before using the caller role',()=>{
  const auth=server.indexOf("const a=requireAuth(req,res);if(!a)return;");
  const endpoint=server.indexOf("u.pathname==='/api/reports/data'");
  assert.ok(auth>=0&&endpoint>auth,'the Reports route must be placed after authentication initializes the request context');
+});
+
+
+test('Report snapshot calculation handles populated CVE, severity, EPSS and inventory records',()=>{
+ const start=server.indexOf('function reportsMetricSnapshot(){');
+ const end=server.indexOf('\nfunction recordReportSnapshot(){',start);
+ assert.ok(start>=0&&end>start,'snapshot metric function must be generated');
+ const source=server.slice(start,end);
+ const db={
+  advisories:[{cve:'CVE-2026-10001',severity:'Critical',cvss:9.8,epss:0.72,kev:true},{cve:'CVE-2026-10002',severity:'High',cvss:7.5}],
+  results:[{id:'finding-1',cve:'CVE-2026-10001',severity:'Critical',cvss:9.8,epss:0.72,kev:true,status:'Open'},{id:'finding-2',cve:'CVE-2026-10002',severity:'High',cvss:7.5,status:'Verified Patched'}],
+  inventory:[{id:'asset-1',product:'Example Platform',component:'Web Server',version:'1.2.3',environment:'Production',teamId:'team-1'},{id:'asset-2',product:'Example Platform',component:'Database',version:'4.5.6',environment:'Production',teamId:'team-1'},{id:'asset-3',product:'',component:'Cache',version:'1.0',environment:'Test',teamId:'team-1'}],
+  onPremInventory:[]
+ };
+ const context={db};
+ vm.createContext(context);
+ vm.runInContext(source+';globalThis.result=reportsMetricSnapshot()',context,{timeout:1000});
+ assert.equal(context.result.totalFindings,2);
+ assert.equal(context.result.criticalFindings,1);
+ assert.equal(context.result.highFindings,1);
+ assert.equal(context.result.openFindings,1);
+ assert.equal(context.result.verifiedPatched,1);
+ assert.equal(context.result.kevFindings,1);
+ assert.equal(context.result.highEpssFindings,1);
+ assert.equal(context.result.totalInventory,3);
+ assert.equal(context.result.completeInventory,2);
+ assert.equal(context.result.incompleteInventory,1);
 });
