@@ -18,6 +18,11 @@ test('Reports includes Security Posture and Inventory Health metrics',()=>{
  for(const marker of ['Security Posture','Inventory Health','Total Findings','Critical','High','Verified Patched','CISA KEV','High EPSS','Data Completeness','Potential Duplicates','Missing inventory information'])assert.ok(html.includes(marker),'Missing report content: '+marker);
  assert.ok(server.includes('reportsMetricSnapshot'));
  assert.ok(server.includes('missingInventoryFields'));
+ assert.ok(server.includes('staleInventory'));
+ assert.ok(server.includes('inventoryWithoutUpdateDate'));
+ assert.ok(html.includes('Not Updated >90 Days'));
+ assert.ok(html.includes('Month-wise security posture'));
+ assert.ok(html.includes('Month-wise inventory health'));
 });
 
 test('Vulnerability trends support monthly, quarterly, yearly and custom date ranges',()=>{

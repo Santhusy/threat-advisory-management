@@ -30,5 +30,4 @@ test('one global default-off setting controls automatic emails and manual remind
  assert.ok(html.includes('Disabled:</b> Impact scans continue'));
  assert.ok(html.includes('Enabled:</b> When an impact scan identifies'));
  assert.ok(!html.includes('id="notifyadmin"'));
- assert.ok(!html.includes('id="reports"'));
 });
