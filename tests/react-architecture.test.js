@@ -63,11 +63,15 @@ test('Prisma Postgres is documented as the database provider without Neon-specif
 
 test('React module placeholders retain access to the existing workspace during phased migration', () => {
   const app = read('frontend/src/App.jsx');
+  const modules = read('frontend/src/ModulePages.jsx');
   const frontendReadme = read('frontend/README.md');
   const server = read('src/server.js');
 
   assert.ok(app.includes('href="/"'));
-  assert.ok(app.includes('This module is being moved to the new frontend.'));
+  assert.ok(app.includes('<ModulePage pageId={activePage} user={user} />'));
+  for (const page of ['ProductsPage', 'InventoryPage', 'ThreatIntelligencePage', 'ImpactResultsPage', 'RemediationPage', 'ReportsPage', 'AdministrationPage']) assert.ok(modules.includes('function ' + page));
+  assert.ok(modules.includes('/api/remediation/history'));
+  assert.ok(server.includes("u.pathname==='/api/remediation/history'"));
   assert.ok(app.includes('/api/password/forgot'));
   assert.ok(app.includes('/api/password/reset'));
   assert.ok(app.includes('/auth/google?returnTo=/react/'));
