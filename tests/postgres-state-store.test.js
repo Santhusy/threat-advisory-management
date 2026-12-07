@@ -57,11 +57,24 @@ function createFakeClient(seed = {}, options = {}) {
       ['threavise_advisories','advisories'],['threavise_impact_results','results'],
       ['threavise_audit_events','auditEvents'],['threavise_report_snapshots','reportSnapshots']
     ];
+    if (query.startsWith('select count(*)::integer as total from threavise_inventory_components')) return [{total:relational.inventory.size}];
+    if (query.startsWith('select count(*)::integer as total from threavise_impact_results')) return [{total:relational.results.size}];
+    if (query.startsWith('select p.payload, count(i.id)::integer as inventory_count')) {
+      return [...relational.products.values()].map(product=>({
+        payload:product.payload,
+        inventory_count:[...relational.inventory.values()].filter(item=>item.scope==='product'&&(item.product_id===product.id||(!item.product_id&&String(item.product_name).toLowerCase()===String(product.name).toLowerCase()))).length
+      }));
+    }
     for (const [table,key] of relationalTables) {
       if (query.startsWith('insert into '+table)) { upsertRecords(relational[key],values[0],key==='reportSnapshots'?'date':'id'); return []; }
       if (query.startsWith('delete from '+table)) { deleteMissing(relational[key],values[0],key==='reportSnapshots'?'date':'id'); return []; }
       if (query.startsWith('select payload from '+table)) {
-        return [...relational[key].values()].sort((a,b)=>(a.ordinal||0)-(b.ordinal||0)).map(row=>({payload:row.payload}));
+        const sorted=[...relational[key].values()].sort((a,b)=>(a.ordinal||0)-(b.ordinal||0));
+        if(query.includes(' where ') && query.includes(' limit ? offset ?')) {
+          const pageSize=Number(values.at(-2))||200,offset=Number(values.at(-1))||0;
+          return sorted.slice(offset,offset+pageSize).map(row=>({payload:row.payload}));
+        }
+        return sorted.map(row=>({payload:row.payload}));
       }
     }
     if (query.startsWith('insert into threavise_user_teams')) { for(const row of parseJson(values[0]))relational.memberships.set(String(row.user_id)+'|'+String(row.team_id),row); return []; }
@@ -367,4 +380,45 @@ test('the inventory worker schedules its next wake from durable queue timing, no
 
   await store.completeImpactJob(job.jobId, 'worker-test');
   assert.equal(await store.getNextImpactJobDelay(), null);
+});
+
+
+test('relational product inventory and impact results queries return bounded SQL pages', async () => {
+  const client = createFakeClient();
+  const store = createPostgresStateStore({
+    connectionString: 'postgresql://test.invalid/neondb',
+    createClient: () => client
+  });
+  await store.initialize({
+    users: [{ id: 'u1', username: 'analyst', teamIds: ['t1'] }],
+    teams: [{ id: 't1', name: 'Infrastructure' }],
+    workspace: {
+      products: [{ id: 'p1', name: 'IT Infrastructure', teamId: 't1' }],
+      inventory: [
+        { id: 'i1', productId: 'p1', product: 'IT Infrastructure', component: 'Nginx', teamId: 't1' },
+        { id: 'i2', productId: 'p1', product: 'IT Infrastructure', component: 'OpenSSL', teamId: 't1' }
+      ],
+      advisories: [],
+      results: [
+        { id: 'r1', cve: 'CVE-2026-10001', component: 'Nginx', teamId: 't1', verdict: 'IMPACTED', cvss: 9.8 },
+        { id: 'r2', cve: 'CVE-2026-10002', component: 'OpenSSL', teamId: 't1', verdict: 'VERIFY MATCH', cvss: 7.5 }
+      ]
+    }
+  });
+
+  const products = await store.listProducts({ includeAll: true });
+  assert.equal(products.products.length, 1);
+  assert.equal(products.inventoryCounts.p1, 2);
+
+  const inventory = await store.listInventory({ includeAll: true, page: 2, pageSize: 1 });
+  assert.equal(inventory.total, 2);
+  assert.equal(inventory.page, 2);
+  assert.equal(inventory.items.length, 1);
+  assert.equal(inventory.items[0].id, 'i2');
+
+  const results = await store.listImpactResults({ includeAll: true, page: 2, pageSize: 1, sort: 'cvss', direction: 'desc' });
+  assert.equal(results.total, 2);
+  assert.equal(results.page, 2);
+  assert.equal(results.items.length, 1);
+  assert.equal(results.items[0].id, 'r2');
 });
