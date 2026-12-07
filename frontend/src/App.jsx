@@ -209,7 +209,7 @@ function LoginPage({ setupRequired, googleSsoEnabled, initialError, onLogin }) {
           <button className="primary-button full-width" type="submit" disabled={busy}>{busy ? "Signing in…" : setupRequired ? "Create Super Admin" : "Sign in"}</button>
         </form>
         {!setupRequired && <button className="forgot-password" type="button" onClick={forgotPassword}>Forgot password?</button>}
-        {googleSsoEnabled && !setupRequired && <><div className="separator"><span>or</span></div><a className="secondary-button full-width" href="/auth/google?returnTo=/react/">Continue with Google Workspace</a></>}
+        {googleSsoEnabled && !setupRequired && <><div className="separator"><span>or</span></div><a className="secondary-button full-width" href="/auth/google?returnTo=/">Continue with Google Workspace</a></>}
         <div className="login-footer">Threavise · Security Intelligence</div>
       </section>
       <div className="login-ambient ambient-one" /><div className="login-ambient ambient-two" />
@@ -233,7 +233,7 @@ function Sidebar({ user, activePage, onNavigate, onLogout }) {
       <div className="sidebar-bottom">
         <div className="sidebar-user"><span className="avatar">{getInitials(user)}</span><div><strong>{user.displayName || user.username}</strong><small>{user.role}</small></div></div>
         <button type="button" className="logout-button" onClick={onLogout}>Sign out <span>↗</span></button>
-        <a className="legacy-link" href="/">Open current workspace ↗</a>
+        <a className="legacy-link" href="/legacy/">Open legacy workspace ↗</a>
       </div>
     </aside>
   );
