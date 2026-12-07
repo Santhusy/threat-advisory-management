@@ -4,12 +4,14 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const os = require('node:os');
 
 const root = process.cwd();
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 const buildScript = read('build.sh');
 const packageJson = JSON.parse(read('package.json'));
 const server = read('src/server.js');
+const { resolvePublicDirectory } = require('../src/http/public-directory');
 const markup = read('src/public/index.html');
 
 test('build uses tracked source files and no longer extracts the embedded ZIP', () => {
@@ -78,6 +80,7 @@ test('server imports focused domain, authentication, HTTP and feed modules', () 
     './auth/user-serializer',
     './http/csv',
     './http/http-utils',
+    './http/public-directory',
     './integrations/advisory-parsers',
     './routes/authentication',
     './routes/reports',
@@ -101,6 +104,7 @@ test('server imports focused domain, authentication, HTTP and feed modules', () 
     'src/auth/user-serializer.js',
     'src/http/csv.js',
     'src/http/http-utils.js',
+    'src/http/public-directory.js',
     'src/integrations/advisory-parsers.js',
     'src/routes/authentication.js',
     'src/routes/reports.js',
@@ -129,6 +133,25 @@ test('shared helpers have been removed from the server entry module', () => {
     'function parseNvdItem(item){',
     'function send(res,status,obj'
   ]) assert.equal(server.includes(marker), false, 'Server should import rather than define ' + marker);
+});
+
+test('server serves tracked frontend assets when generated public output is absent', () => {
+  const temporaryRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'threavise-public-'));
+  try {
+    const sourceDirectory = path.join(temporaryRoot, 'src');
+    const sourcePublic = path.join(sourceDirectory, 'public');
+    fs.mkdirSync(sourcePublic, { recursive: true });
+    fs.writeFileSync(path.join(sourcePublic, 'index.html'), '<html>source</html>');
+
+    assert.equal(resolvePublicDirectory(temporaryRoot, sourceDirectory), sourcePublic);
+
+    const generatedPublic = path.join(temporaryRoot, 'public');
+    fs.mkdirSync(generatedPublic, { recursive: true });
+    fs.writeFileSync(path.join(generatedPublic, 'index.html'), '<html>generated</html>');
+    assert.equal(resolvePublicDirectory(temporaryRoot, sourceDirectory), generatedPublic);
+  } finally {
+    fs.rmSync(temporaryRoot, { recursive: true, force: true });
+  }
 });
 
 test('frontend markup loads its stylesheet and JavaScript as external assets', () => {

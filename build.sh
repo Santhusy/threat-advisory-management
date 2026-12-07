@@ -16,6 +16,7 @@ required_files=(
   "src/domain/versioning.js"
   "src/http/csv.js"
   "src/http/http-utils.js"
+  "src/http/public-directory.js"
   "src/auth/passwords.js"
   "src/auth/user-serializer.js"
   "src/integrations/advisory-parsers.js"
