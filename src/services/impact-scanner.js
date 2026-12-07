@@ -1,6 +1,31 @@
 'use strict';
 
 /* Cached identity index for targeted component backfills. */
+const EVENT_LOOP_BATCH_SIZE = 250;
+const yieldToEventLoop = () => new Promise(resolve => setImmediate(resolve));
+
+async function forEachWithYield(items, callback, batchSize = EVENT_LOOP_BATCH_SIZE) {
+  for (let index = 0; index < items.length; index++) {
+    callback(items[index], index);
+    if ((index + 1) % batchSize === 0) await yieldToEventLoop();
+  }
+}
+
+async function buildAdvisoryIdentityIndex(rows, norm) {
+  const byIdentity = new Map();
+  await forEachWithYield(rows, advisory => {
+    for (const key of impactIdentityKeys(advisory, norm)) {
+      let matches = byIdentity.get(key);
+      if (!matches) {
+        matches = [];
+        byIdentity.set(key, matches);
+      }
+      matches.push(advisory);
+    }
+  });
+  return byIdentity;
+}
+
 function impactIdentityKeys(record, norm = value => String(value || '').trim().toLowerCase(), inventoryRecord = false) {
   if (!record || typeof record !== 'object') return [];
   const keys = new Set();
@@ -65,27 +90,18 @@ function createImpactScanner(getContext) {
 
   const advisoryIndexes = new WeakMap();
 
-  function advisoryRowsForComponents(db, components, norm) {
+  async function advisoryRowsForComponents(db, components, norm) {
     const rows = Array.isArray(db.advisories) ? db.advisories : [];
     const version = Number(db.advisoryIndexVersion) || 0;
     let index = advisoryIndexes.get(rows);
     if (!index || index.version !== version || index.length !== rows.length) {
-      const byIdentity = new Map();
-      for (const advisory of rows) {
-        for (const key of impactIdentityKeys(advisory, norm)) {
-          let matches = byIdentity.get(key);
-          if (!matches) {
-            matches = [];
-            byIdentity.set(key, matches);
-          }
-          matches.push(advisory);
-        }
-      }
+      const byIdentity = await buildAdvisoryIdentityIndex(rows, norm);
       index = {version, length: rows.length, byIdentity};
       advisoryIndexes.set(rows, index);
     }
 
     const selected = new Map();
+    let visited = 0;
     for (const component of components) {
       for (const advisory of index.byIdentity.get(component) || []) {
         const key = [
@@ -99,6 +115,8 @@ function createImpactScanner(getContext) {
             if (value !== undefined && value !== null && value !== '') previous[field] = value;
           }
         }
+        visited++;
+        if (visited % EVENT_LOOP_BATCH_SIZE === 0) await yieldToEventLoop();
       }
     }
     return [...selected.values()];
@@ -113,19 +131,31 @@ function createImpactScanner(getContext) {
       appendRemediationAudit, queueAutomaticAffectedEmail, saveDb,
       processImpactEmailOutbox
     } = getContext();
- const scanComponents=Array.isArray(options.components)&&options.components.length?new Set(options.components.map(norm).filter(Boolean)):null,allPreviousResults=Array.isArray(db.results)?db.results:[],previousScanResults=scanComponents?allPreviousResults.filter(row=>scanComponents.has(norm(row.component))||scanComponents.has(norm(row.matched))):[...allPreviousResults];if(!scanComponents)dedupeAdvisoryRecords();const scanAdvisories=scanComponents?advisoryRowsForComponents(db,[...scanComponents],norm):db.advisories;let __impactScanned=0,__impactMatches=0,__impactTotal=scanAdvisories.length;updateImpactScanProgress(0,__impactTotal,0);
+ const scanComponents=Array.isArray(options.components)&&options.components.length?new Set(options.components.map(norm).filter(Boolean)):null;
+ const allPreviousResults=Array.isArray(db.results)?db.results:[];
+ const previousScanResults=scanComponents?[]:allPreviousResults;
+ if(scanComponents){
+  await forEachWithYield(allPreviousResults,row=>{if(scanComponents.has(norm(row.component))||scanComponents.has(norm(row.matched)))previousScanResults.push(row)});
+ }
+ if(!scanComponents)dedupeAdvisoryRecords();
+ const scanAdvisories=scanComponents?await advisoryRowsForComponents(db,[...scanComponents],norm):(Array.isArray(db.advisories)?db.advisories:[]);
+ let __impactScanned=0,__impactMatches=0,__impactTotal=scanAdvisories.length;updateImpactScanProgress(0,__impactTotal,0);
  const previousByTracking=new Map(),previousByLegacy=new Map();
- for(const old of previousScanResults){if(old.trackingKey)previousByTracking.set(old.trackingKey,old);const legacy=legacyResultTrackingKey(old);if(!previousByLegacy.has(legacy))previousByLegacy.set(legacy,old)}
+ await forEachWithYield(previousScanResults,old=>{if(old.trackingKey)previousByTracking.set(old.trackingKey,old);const legacy=legacyResultTrackingKey(old);if(!previousByLegacy.has(legacy))previousByLegacy.set(legacy,old)});
   /* bulk-inventory-indexed-scan-v1 */
-  const productByName=new Map();for(const product of db.products||[]){const key=norm(product.name);if(key&&!productByName.has(key))productByName.set(key,product)}
+  const productByName=new Map();
+  await forEachWithYield(db.products||[],product=>{const key=norm(product.name);if(key&&!productByName.has(key))productByName.set(key,product)});
   const usersById=new Map(),ownerByIdentity=new Map(),teamSpocByTeamId=new Map();
-  for(const user of users||[]){usersById.set(String(user.id||''),user);if(user.active===false)continue;for(const identity of [user.email,user.username,user.displayName]){const key=norm(identity);if(key&&!ownerByIdentity.has(key))ownerByIdentity.set(key,user)}if(user.isSpoc)for(const teamId of user.teamIds||[])if(!teamSpocByTeamId.has(String(teamId)))teamSpocByTeamId.set(String(teamId),user)}
+  await forEachWithYield(users||[],user=>{usersById.set(String(user.id||''),user);if(user.active===false)return;for(const identity of [user.email,user.username,user.displayName]){const key=norm(identity);if(key&&!ownerByIdentity.has(key))ownerByIdentity.set(key,user)}if(user.isSpoc)for(const teamId of user.teamIds||[])if(!teamSpocByTeamId.has(String(teamId)))teamSpocByTeamId.set(String(teamId),user)});
   const findActiveTeamUser=(id,teamId)=>{const user=usersById.get(String(id||''));return user&&user.active!==false&&(user.teamIds||[]).includes(teamId)?user:null};
-  const rawInventory=[...(db.inventory||[]).filter(x=>!scanComponents||scanComponents.has(norm(x.component))).map(x=>({...x,scope:'product'})),...(db.onPremInventory||[]).filter(x=>!scanComponents||scanComponents.has(norm(x.component))).map(x=>({...x,scope:'onprem'}))],inventoryByKey=new Map();
-  for(const item of rawInventory){const master=productByName.get(norm(item.product)),productId=String(item.productId||item.productMasterId||master?.id||norm(item.product)),key=[productId,norm(item.component),norm(item.environment||'unspecified'),norm(item.scope||'product')].join('|');inventoryByKey.set(key,{...item,productId})}
+  const rawInventory=[];
+  await forEachWithYield(db.inventory||[],item=>{if(!scanComponents||scanComponents.has(norm(item.component)))rawInventory.push({...item,scope:'product'})});
+  await forEachWithYield(db.onPremInventory||[],item=>{if(!scanComponents||scanComponents.has(norm(item.component)))rawInventory.push({...item,scope:'onprem'})});
+  const inventoryByKey=new Map();
+  await forEachWithYield(rawInventory,item=>{const master=productByName.get(norm(item.product)),productId=String(item.productId||item.productMasterId||master?.id||norm(item.product)),key=[productId,norm(item.component),norm(item.environment||'unspecified'),norm(item.scope||'product')].join('|');inventoryByKey.set(key,{...item,productId})});
   const out=[],allInventory=[...inventoryByKey.values()],inventoryByComponent=new Map();
-  for(const item of allInventory){for(const key of impactIdentityKeys(item,norm,true)){let list=inventoryByComponent.get(key);if(!list){list=[];inventoryByComponent.set(key,list)}if(!list.includes(item))list.push(item)}}
- for(const a of scanAdvisories){if(__impactScanned%5===0){updateImpactScanProgress(__impactScanned,__impactTotal,__impactMatches);await new Promise(resolve=>setImmediate(resolve))}
+  await forEachWithYield(allInventory,item=>{for(const key of impactIdentityKeys(item,norm,true)){let list=inventoryByComponent.get(key);if(!list){list=[];inventoryByComponent.set(key,list)}if(!list.includes(item))list.push(item)}});
+ for(const a of scanAdvisories){if(__impactScanned%25===0){updateImpactScanProgress(__impactScanned,__impactTotal,__impactMatches);await yieldToEventLoop()}
   const component=norm(a.component),hitItems=new Map();for(const key of impactIdentityKeys(a,norm))for(const item of inventoryByComponent.get(key)||[]){const identity=[item.productId,norm(item.component),norm(item.environment||'unspecified'),norm(item.scope||'product')].join('|');hitItems.set(identity,item)}const hits=[...hitItems.values()];
   if(!hits.length){
    const trackingKey=[String(a.cve||a.advisoryId||a.id||'').trim().toUpperCase(),'NO_INVENTORY',norm(a.component),'unspecified','product'].join('|');
@@ -160,11 +190,16 @@ out.push(result);
   }
   __impactScanned++;a.scanStatus='Scanned';if(__impactScanned%5===0||__impactScanned===__impactTotal)updateImpactScanProgress(__impactScanned,__impactTotal,__impactMatches);a.lastScanned=new Date().toISOString();
  }
- db.results=scanComponents?[...allPreviousResults.filter(row=>!scanComponents.has(norm(row.component))&&!scanComponents.has(norm(row.matched))),...out]:out;saveDb();processImpactEmailOutbox().catch(()=>{});return out;
+ if(scanComponents){
+  const retainedResults=[];
+  await forEachWithYield(allPreviousResults,row=>{if(!scanComponents.has(norm(row.component))&&!scanComponents.has(norm(row.matched)))retainedResults.push(row)});
+  db.results=[...retainedResults,...out];
+ }else db.results=out;
+ saveDb();processImpactEmailOutbox().catch(()=>{});return out;
 
   }
 
   return { scan };
 }
 
-module.exports = { createImpactScanner, impactIdentityKeys };
+module.exports = { createImpactScanner, impactIdentityKeys, buildAdvisoryIdentityIndex };
