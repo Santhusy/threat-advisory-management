@@ -264,3 +264,18 @@ test('React shell restores legacy topbar, sidebar collapse, notification panel a
     assert.ok(styles.includes(style), 'Missing legacy shell style: ' + style);
   }
 });
+
+
+test('Latest Impact Findings expands to a status-bearing remediation audit history', () => {
+  const app = read('frontend/src/App.jsx');
+  const modules = read('frontend/src/ModulePages.jsx');
+  const server = read('src/server.js');
+  assert.ok(app.includes('toggleFindingHistory(row)'));
+  assert.ok(app.includes('api("/api/remediation/history?resultId="'));
+  assert.ok(app.includes('Remediation audit history ·'));
+  assert.ok(app.includes('Current status'));
+  assert.ok(app.includes('Not recorded for this event'));
+  assert.ok(modules.includes('audit-current-status'));
+  assert.ok(modules.includes('Status: Not recorded for this event'));
+  assert.ok(server.includes('previousStatus:before.status,status:r.status||\'Open\''));
+});
