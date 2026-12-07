@@ -183,3 +183,23 @@ test('React workspace uses the existing brand asset and dedicated operational UI
   assert.ok(styles.includes('.audit-timeline'));
   assert.ok(styles.includes('.settings-toggle-grid'));
 });
+
+
+test('React Reports restores legacy custom ranges, monthly/quarterly/yearly grouping and report detail', () => {
+  const modules = read('frontend/src/ModulePages.jsx');
+  const styles = read('frontend/src/styles.css');
+  const start = modules.indexOf('function ReportsPage({ user }) {');
+  const end = modules.indexOf('\nfunction AdministrationPage', start);
+  assert.ok(start >= 0 && end > start);
+  const reports = modules.slice(start, end);
+  for (const option of ['current-year', 'previous-year', 'custom', 'monthly', 'quarterly', 'yearly']) {
+    assert.ok(reports.includes('"' + option + '"'), 'Missing report filter option: ' + option);
+  }
+  for (const feature of ['data?.auditLog', 'Severity distribution', 'Findings by team', 'Findings by product', 'Potential duplicate groups', 'Missing inventory information', 'Identified vs. verified patched', 'Period-end vulnerability position']) {
+    assert.ok(reports.includes(feature), 'Missing report view: ' + feature);
+  }
+  assert.ok(reports.includes('findingScope === "affected-and-verified-patched"'));
+  assert.ok(reports.includes('downloadTable("Threavise_Report_" + report, exportRows, true)'));
+  assert.ok(styles.includes('.reports-trend-chart'));
+  assert.ok(styles.includes('.reports-data-note'));
+});
