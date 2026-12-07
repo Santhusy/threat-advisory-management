@@ -782,6 +782,8 @@ function AdministrationPage({ user }) {
   const [userForm, setUserForm] = useState(null);
   const [teamForm, setTeamForm] = useState(null);
   const [authForm, setAuthForm] = useState({});
+  const [storageHealth, setStorageHealth] = useState(null);
+  const [healthBusy, setHealthBusy] = useState(false);
   const superAdmin = String(user?.role || "").toLowerCase() === "superadmin";
 
   const load = useCallback(async () => {
@@ -828,6 +830,12 @@ function AdministrationPage({ user }) {
     if (!window.confirm("Remove team " + item.name + "? Membership and finding assignments will be cleared.")) return;
     try { await api("/api/teams/" + item.id, { method: "DELETE" }); setNotice("Team removed."); await load(); }
     catch (requestError) { setError(shortError(requestError)); }
+  }
+  async function checkStorageHealth() {
+    setHealthBusy(true); setError("");
+    try { setStorageHealth(await api("/api/admin/storage-health")); }
+    catch (requestError) { setStorageHealth({ connected: false, error: shortError(requestError) }); }
+    finally { setHealthBusy(false); }
   }
   async function saveAuth(event) {
     event.preventDefault(); setBusy(true); setError("");
@@ -881,7 +889,14 @@ function AdministrationPage({ user }) {
           { key: "actions", label: "Actions", render: row => <div className="table-actions"><button className="text-button" type="button" onClick={() => editTeam(row)}>Edit</button><button className="text-button danger-text" type="button" onClick={() => removeTeam(row)}>Remove</button></div> }
         ]} rows={teams} empty="No teams found." />}
       </Card>}
-      {tab === "settings" && superAdmin && <Card title="Authentication and email" description="Credentials are stored by the backend. Existing secret values are never retrieved into this form.">
+      {tab === "settings" && superAdmin && <>
+        <Card title="Database & storage health" description="Probe the configured Prisma Postgres connection without modifying any records."
+          actions={<button type="button" className="secondary-button" onClick={checkStorageHealth} disabled={healthBusy}>{healthBusy ? "Checking…" : "Check connection"}</button>}>
+          {storageHealth ? <div className="details-grid"><div><span>Connection</span><strong>{storageHealth.connected ? "Connected" : "Not connected"}</strong></div><div><span>Mode</span><strong>{storageHealth.storageMode || storageHealth.mode || "—"}</strong></div><div><span>Last persisted</span><strong>{dateLabel(storageHealth.lastPersistedAt)}</strong></div><div><span>Reconnect count</span><strong>{storageHealth.reconnectCount ?? "—"}</strong></div></div> : <div className="subtle-note">Not checked yet.</div>}
+          {storageHealth?.message && <div className="subtle-note">{storageHealth.message}</div>}
+          {storageHealth?.error && <div className="error-banner">{storageHealth.error}</div>}
+        </Card>
+        <Card title="Authentication and email" description="Credentials are stored by the backend. Existing secret values are never retrieved into this form.">
         <form className="module-form" onSubmit={saveAuth}>
           <div className="field-wide settings-subheading">Google Workspace single sign-on</div>
           <label className="inline-check field-wide"><input type="checkbox" checked={!!authForm.googleSsoEnabled} onChange={e => setAuthForm({ ...authForm, googleSsoEnabled: e.target.checked })} /> Enable Google Workspace SSO</label>
@@ -900,6 +915,7 @@ function AdministrationPage({ user }) {
           <div className="field-wide subtle-note">SMTP configured: {auth?.smtpConfigured ? "Yes" : "No"} · Google client secret configured: {auth?.googleClientSecretSet ? "Yes" : "No"}</div>
         </form>
       </Card>}
+      </>}
       {userForm && <Card title={userForm.id ? "Edit user" : "Create user"}>
         <form className="module-form" onSubmit={saveUser}>
           <Field label="Username"><input required value={userForm.username} onChange={e => setUserForm({ ...userForm, username: e.target.value })} /></Field>
