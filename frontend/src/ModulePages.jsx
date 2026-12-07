@@ -623,7 +623,14 @@ function ReportsPage({ user }) {
   const complete = inventory.filter(row => (row.product || row.productId) && row.component && row.version && row.environment && row.teamId).length;
   const monthSnapshots = (() => {
     const cutoff = new Date(); cutoff.setMonth(cutoff.getMonth() - Number(range));
-    return snapshots.filter(item => !item.date || new Date(item.date) >= cutoff).slice(-Number(range));
+    const byMonth = new Map();
+    snapshots.forEach(item => {
+      const stamp = new Date(item.date);
+      if (!item.date || Number.isNaN(stamp.getTime()) || stamp < cutoff) return;
+      const key = stamp.getFullYear() + "-" + String(stamp.getMonth() + 1).padStart(2, "0");
+      byMonth.set(key, item);
+    });
+    return [...byMonth.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([, item]) => item);
   })();
 
   function exportCsv() {
@@ -666,12 +673,24 @@ function ReportsPage({ user }) {
             { key: "highFindings", label: "High", render: row => row.metrics?.highFindings ?? "Not available" },
             { key: "verifiedPatched", label: "Verified patched", render: row => row.metrics?.verifiedPatched ?? "Not available" }
           ]} rows={monthSnapshots} empty="No report snapshots exist for this historical window." />
-        </Card> : report === "inventory" ? <Card title="Inventory coverage" description="Recent inventory records and their data completeness.">
-          <DataTable columns={[
-            { key: "product", label: "Product" }, { key: "component", label: "Component" }, { key: "version", label: "Version" },
-            { key: "environment", label: "Environment" }, { key: "teamId", label: "Team ID" }, { key: "updatedAt", label: "Updated", render: row => dateLabel(row.updatedAt) }
-          ]} rows={inventory.slice(0, 100)} empty="No inventory is available." />
-        </Card> : <Card title="Latest actionable findings" description="Security posture view from current saved impact assessments.">
+        </Card> : report === "inventory" ? <>
+          <Card title="Inventory coverage" description="Recent inventory records and their data completeness.">
+            <DataTable columns={[
+              { key: "product", label: "Product" }, { key: "component", label: "Component" }, { key: "version", label: "Version" },
+              { key: "environment", label: "Environment" }, { key: "teamId", label: "Team ID" }, { key: "updatedAt", label: "Updated", render: row => dateLabel(row.updatedAt) }
+            ]} rows={inventory.slice(0, 100)} empty="No inventory is available." />
+          </Card>
+          <Card title="Month-wise inventory health" description="Last available saved snapshot in each month; historical values are not inferred.">
+            <DataTable columns={[
+              { key: "date", label: "Snapshot date" },
+              { key: "totalInventory", label: "Total inventory", render: row => row.metrics?.totalInventory ?? "Not available" },
+              { key: "completeInventory", label: "Complete", render: row => row.metrics?.completeInventory ?? "Not available" },
+              { key: "incompleteInventory", label: "Incomplete", render: row => row.metrics?.incompleteInventory ?? "Not available" },
+              { key: "completenessPercent", label: "Completeness", render: row => row.metrics?.completenessPercent === undefined ? "Not available" : row.metrics.completenessPercent + "%" },
+              { key: "duplicateRecords", label: "Potential duplicates", render: row => row.metrics?.duplicateRecords ?? "Not available" }
+            ]} rows={monthSnapshots} empty="No monthly inventory snapshots exist for this period." />
+          </Card>
+        </> : <Card title="Latest actionable findings" description="Security posture view from current saved impact assessments.">
           <DataTable columns={[
             { key: "cve", label: "CVE", render: row => row.cve || row.advisoryId || "—" },
             { key: "product", label: "Product / component", render: row => <>{row.product || "—"}<div className="table-sub">{row.component || "—"}</div></> },
