@@ -52,11 +52,6 @@ function createInventoryImpactWorker({
     }
 
     activeJobId = String(job.jobId);
-    item.analysisStatus = 'Processing';
-    item.analysisStartedAt = new Date().toISOString();
-    item.analysisError = '';
-    await flushWorkspace();
-
     const heartbeat = setInterval(() => {
       Promise.resolve(queue.heartbeatImpactJob?.(job.jobId, workerId)).catch(error => {
         logger.error?.('Inventory impact job heartbeat failed:', error.message || error);
@@ -65,6 +60,10 @@ function createInventoryImpactWorker({
     if (heartbeat && typeof heartbeat.unref === 'function') heartbeat.unref();
 
     try {
+      item.analysisStatus = 'Processing';
+      item.analysisStartedAt = new Date().toISOString();
+      item.analysisError = '';
+      await flushWorkspace();
       await scan({ inventoryItemIds: [String(job.componentId)] });
       const latest = findItem(job);
       if (latest && String(latest.updatedAt || '') === String(job.inventoryRevision || '')) {
