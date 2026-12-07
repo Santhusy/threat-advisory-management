@@ -28,7 +28,8 @@ test('inventory uploads debounce for 300 seconds and reset the due time on every
   assert.ok(scheduler.includes("source==='inventory-single-change'||normalizeImpactScanComponents(components).length<=1?500:300000"));
   assert.ok(scheduler.includes("return queueInventoryChangeScan(productName,components,'inventory-upload',imported)"));
   assert.ok(scheduler.includes('dueAt=new Date(Date.now()+Math.max(0,Number(meta.debounceMs)||0)).toISOString()'));
-  assert.ok(scheduler.includes('impactScanJobStatus={...impactScanJobStatus,...meta,components:mergeImpactScanComponents'));
+  assert.ok(scheduler.includes('const mergedComponents=mergeImpactScanComponents(impactScanJobStatus.components,components)'));
+  assert.ok(scheduler.includes('components:mergedComponents,source:mergedSource'));
 });
 
 
