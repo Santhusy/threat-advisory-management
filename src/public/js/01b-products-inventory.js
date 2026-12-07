@@ -1,7 +1,35 @@
 async function renderProducts(){
  const el=document.getElementById('productTable');if(!el)return;
- try{const d=await api('/api/products');const ps=d.products||[];el.innerHTML=table(['Product','Owning Team','Product SPOC','Status','Inventory','Actions'],ps.map(p=>`<tr><td><b>${esc(p.name)}</b><div class="sub">${esc(p.description||'')}</div></td><td>${esc(teamName(p.teamId))}</td><td>${esc(users.find(u=>u.id===p.spocId)?.username||'—')}</td><td>${pill(p.status||'Active')}</td><td>${db.inventory.filter(i=>String(i.product).toLowerCase()===String(p.name).toLowerCase()).length}</td><td><button class="btn" onclick="editProduct('${p.id}')">Edit</button> <button class="btn danger" onclick="deleteProduct('${p.id}')">Delete</button></td></tr>`))||'<tr><td colspan="7">No products configured. Add a product to begin.</td></tr>'}catch(e){el.textContent=e.message}
+ el.innerHTML='<div class="empty">Loading products…</div>';
+ try{
+  const d=await api('/api/products',undefined,'GET',15000);
+  const ps=Array.isArray(d.products)?d.products:[];
+  db.products=ps;
+  if(Array.isArray(d.teams))teams=d.teams;
+  if(Array.isArray(d.users))users=d.users;
+  const inventoryCount=p=>Number(d.inventoryCounts?.[p.id]??db.inventory.filter(i=>String(i.product).toLowerCase()===String(p.name).toLowerCase()).length);
+  el.innerHTML=table(['Product','Owning Team','Product SPOC','Status','Inventory','Actions'],ps.map(p=>`<tr><td><b>${esc(p.name)}</b><div class="sub">${esc(p.description||'')}</div></td><td>${esc(teamName(p.teamId))}</td><td>${esc(users.find(u=>u.id===p.spocId)?.username||'—')}</td><td>${pill(p.status||'Active')}</td><td>${inventoryCount(p)}</td><td><button class="btn" onclick="editProduct('${p.id}')">Edit</button> <button class="btn danger" onclick="deleteProduct('${p.id}')">Delete</button></td></tr>`));
+ }catch(e){
+  el.innerHTML='<div class="notice" role="alert">Unable to load products: '+esc(e.message||e)+'. Reopen the Product Management tab to retry.</div>';
+  console.error('Product Management load failed:',e);
+ }
 }
+async function loadInventoryData(){
+ const el=document.getElementById('invTable');
+ if(el)el.innerHTML='<div class="empty">Loading Product Inventory…</div>';
+ try{
+  const d=await api('/api/inventory-items',undefined,'GET',15000);
+  db.inventory=Array.isArray(d.inventory)?d.inventory:[];
+  db.products=Array.isArray(d.products)?d.products:[];
+  if(Array.isArray(d.teams))teams=d.teams;
+  if(Array.isArray(d.users))users=d.users;
+  renderInventoryTable();
+ }catch(e){
+  if(el)el.innerHTML='<div class="notice" role="alert">Unable to load Product Inventory: '+esc(e.message||e)+'. Reopen the Inventory tab to retry.</div>';
+  console.error('Product Inventory load failed:',e);
+ }
+}
+
 function productSpocOptions(teamId,selected=''){return users.filter(u=>u.active!==false&&(u.teamIds||[]).includes(teamId)).map(u=>`<option value="${u.id}" ${u.id===selected?'selected':''}>${esc(u.username)}</option>`).join('')}
 function showProduct(p={}){
  const content=field('Product name','name','text',p.name||'')+field('Description','description','text',p.description||'')+
