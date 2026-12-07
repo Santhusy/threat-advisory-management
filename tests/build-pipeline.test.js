@@ -15,6 +15,7 @@ const { resolvePublicDirectory } = require('../src/http/public-directory');
 const markup = read('src/public/index.html');
 const progressUi = read('src/public/js/02-shell-navigation.js');
 const appCore = read('src/public/js/01-application-core.js');
+const remediationUi = read('src/public/js/01d-advisory-remediation.js');
 const appStyles = read('src/public/css/app.css');
 const feedStatusUi = read('src/public/js/08-global-feed-refresh-status-ui-v1.js');
 const componentUi = read('src/public/js/01b-products-inventory.js');
@@ -174,6 +175,12 @@ test('server serves tracked frontend assets when generated public output is abse
 test('application startup initializes the sign-in or first-admin setup form', () => {
   assert.match(appCore, /\nstart\(\);\s*$/);
   assert.ok(markup.includes('id="authFields"'));
+});
+
+test('frontend startup is registered once and protected product data is not requested before sign-in', () => {
+  assert.equal((appCore.match(/(?:^|\\n)\\s*start\\(\\);\\s*$/gm) || []).length, 1);
+  assert.doesNotMatch(remediationUi, /(?:^|\\n)\\s*start\\(\\);\\s*$/m);
+  assert.doesNotMatch(remediationUi, /(?:^|\\n)\\s*renderProducts\\(\\);\\s*$/m);
 });
 
 test('routine status polling stays quiet without a global sliding progress animation', () => {
