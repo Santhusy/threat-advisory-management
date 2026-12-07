@@ -11,6 +11,16 @@ function showProduct(p={}){
 async function editProduct(id){const d=await api('/api/products');showProduct((d.products||[]).find(p=>p.id===id)||{})}
 async function deleteProduct(id){if(!confirm('Delete this product? Products with linked inventory cannot be deleted.'))return;try{await api('/api/products/'+id,null,'DELETE');await reload();renderProducts()}catch(e){alert(e.message)}}
 async function reload(){db=await api('/api/data');teams=db.teams||teams;notifications=db.notifications||[];document.getElementById('notifyCount').textContent=notifications.length;render()}
+
+function applyInventorySaveResult(result) {
+ const saved=Array.isArray(result?.items)?result.items:(result?.item?[result.item]:[]);
+ db.inventory=Array.isArray(db.inventory)?db.inventory:[];
+ for(const item of saved){
+  const index=db.inventory.findIndex(row=>row.id===item.id);
+  if(index>=0)db.inventory[index]=item;else db.inventory.push(item);
+ }
+ if(typeof renderProducts==='function')renderProducts();
+}
 async function saveResult(id,b){
  const statusControl=document.getElementById('status-'+id),notesControl=document.getElementById('notes-'+id),patchVersionControl=document.getElementById('patched-version-'+id);
  if(!statusControl||!notesControl||!patchVersionControl)return alert('The remediation fields could not be found. Refresh the page and try again.');
@@ -60,7 +70,7 @@ function showInventory(x={}){
   const v=vals(),p=(db.products||[]).find(q=>q.id===document.getElementById('invProduct').value);
   if(!p)return alert('Select a product from Product Management.');
   if(!v.component)return alert('Component name is required.');
-  try{const payload={...v,productId:p.id},result=x.id?await api('/api/inventory-items/'+x.id,payload,'PUT'):await api('/api/inventory-items',{productId:p.id,items:[v]});closeModal();await reload();if(result.jobId&&window.monitorInventoryUploadScan)window.monitorInventoryUploadScan(result.jobId).catch(error=>console.warn('Impact scan monitor:',error.message))}
+  try{const payload={...v,productId:p.id},result=x.id?await api('/api/inventory-items/'+x.id,payload,'PUT'):await api('/api/inventory-items',{productId:p.id,items:[v]});closeModal();applyInventorySaveResult(result);if(result.jobId&&window.monitorInventoryUploadScan)window.monitorInventoryUploadScan(result.jobId).catch(error=>console.warn('Impact scan monitor:',error.message))}
   catch(e){alert('Could not save component: '+e.message)}
  });
  const sync=()=>{const p=(db.products||[]).find(q=>q.id===document.getElementById('invProduct').value);document.getElementById('invTeamDisplay').value=p?teamName(p.teamId):'';document.getElementById('invSpocDisplay').value=p?(users.find(u=>u.id===p.spocId)?.username||'Unassigned'):''};
@@ -79,7 +89,7 @@ function showBulkComponents(){
   if(!rows.length||rows.some(r=>!r.component))return alert('Enter a component name in every row.');
   const seen=new Set(),existing=new Set(db.inventory.filter(i=>String(i.product).toLowerCase()===p.name.toLowerCase()).map(i=>String(i.component).toLowerCase()));
   for(const r of rows){const k=r.component.toLowerCase();if(seen.has(k)||existing.has(k))return alert(`Duplicate component "${r.component}" for ${p.name}. Remove the duplicate before saving.`);seen.add(k)}
-  try{const result=await api('/api/inventory-items',{productId:p.id,items:rows});closeModal();await reload();if(result.jobId&&window.monitorInventoryUploadScan)window.monitorInventoryUploadScan(result.jobId).catch(error=>console.warn('Impact scan monitor:',error.message));alert(`Successfully added ${result.imported} components to ${p.name}.`)}catch(e){alert('Could not save components: '+e.message)}
+  try{const result=await api('/api/inventory-items',{productId:p.id,items:rows});closeModal();applyInventorySaveResult(result);if(result.jobId&&window.monitorInventoryUploadScan)window.monitorInventoryUploadScan(result.jobId).catch(error=>console.warn('Impact scan monitor:',error.message));alert(`Successfully added ${result.imported} components to ${p.name}.`)}catch(e){alert('Could not save components: '+e.message)}
  });
  addBulkInvRow();syncBulkInvOwner();
 }

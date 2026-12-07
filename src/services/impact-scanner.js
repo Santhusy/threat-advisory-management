@@ -1,8 +1,103 @@
 'use strict';
 
-/* remediation-lifecycle-close-events-v1 */
+/* Cached identity index for targeted component backfills. */
+function impactIdentityKeys(record, norm = value => String(value || '').trim().toLowerCase()) {
+  if (!record || typeof record !== 'object') return [];
+  const keys = new Set();
+  const add = value => {
+    const key = norm(value);
+    if (key) keys.add(key);
+  };
+  const addAliases = value => {
+    for (const alias of String(value || '').split(/[,;]/)) add(alias);
+  };
+
+  add(record.component);
+  add(record.name);
+  add(record.product);
+  addAliases(record.aliases);
+
+  const vendor = String(record.vendor || '').trim();
+  const product = String(record.product || '').trim();
+  if (vendor && product) {
+    add(vendor + ' ' + product);
+    add(vendor + '/' + product);
+  }
+
+  const cpes = [record.cpe, record.cpes, record.cpeCriteria].flat(Infinity);
+  for (const raw of cpes) {
+    const cpe = String(raw || '').trim();
+    if (!cpe) continue;
+    add(cpe);
+    const parts = cpe.split(':');
+    if (parts[0] === 'cpe' && parts[3] && parts[4]) {
+      add(parts[3] + ' ' + parts[4]);
+      add(parts[3] + '/' + parts[4]);
+      add(parts[4].replace(/_/g, '-'));
+    }
+  }
+
+  const purls = [record.purl, record.packageUrl, record.packageURL].flat(Infinity);
+  for (const raw of purls) {
+    const purl = String(raw || '').trim();
+    if (!purl) continue;
+    add(purl);
+    const withoutVersion = purl.split('@').slice(0, purl.startsWith('pkg:') ? 1 : -1).join('@');
+    if (withoutVersion) add(withoutVersion);
+    const packagePath = purl.replace(/^pkg:[^/]+[/]/i, '').split('@')[0];
+    if (packagePath) {
+      add(packagePath);
+      add(packagePath.split('/').pop());
+    }
+  }
+
+  return [...keys];
+}
+
 function createImpactScanner(getContext) {
+
   if (typeof getContext !== 'function') throw new TypeError('Impact scanner requires a context provider.');
+
+  const advisoryIndexes = new WeakMap();
+
+  function advisoryRowsForComponents(db, components, norm) {
+    const rows = Array.isArray(db.advisories) ? db.advisories : [];
+    const version = Number(db.advisoryIndexVersion) || 0;
+    let index = advisoryIndexes.get(rows);
+    if (!index || index.version !== version || index.length !== rows.length) {
+      const byIdentity = new Map();
+      for (const advisory of rows) {
+        for (const key of impactIdentityKeys(advisory, norm)) {
+          let matches = byIdentity.get(key);
+          if (!matches) {
+            matches = [];
+            byIdentity.set(key, matches);
+          }
+          matches.push(advisory);
+        }
+      }
+      index = {version, length: rows.length, byIdentity};
+      advisoryIndexes.set(rows, index);
+    }
+
+    const selected = new Map();
+    for (const component of components) {
+      for (const advisory of index.byIdentity.get(component) || []) {
+        const key = [
+          String(advisory.cve || advisory.advisoryId || advisory.id || '').trim().toUpperCase(),
+          norm(advisory.component)
+        ].join('|');
+        const previous = selected.get(key);
+        if (!previous) selected.set(key, advisory);
+        else {
+          for (const [field, value] of Object.entries(advisory)) {
+            if (value !== undefined && value !== null && value !== '') previous[field] = value;
+          }
+        }
+      }
+    }
+    return [...selected.values()];
+  }
 
   async function scan(options = {}) {
     const {
@@ -13,9 +108,9 @@ function createImpactScanner(getContext) {
       appendRemediationAudit, queueAutomaticAffectedEmail, saveDb,
       processImpactEmailOutbox
     } = getContext();
- const scanComponents=Array.isArray(options.components)&&options.components.length?new Set(options.components.map(norm).filter(Boolean)):null,previousScanResults=[...(db.results||[])];dedupeAdvisoryRecords();const scanAdvisories=scanComponents?db.advisories.filter(a=>scanComponents.has(norm(a.component))):db.advisories;let __impactScanned=0,__impactMatches=0,__impactTotal=scanAdvisories.length;updateImpactScanProgress(0,__impactTotal,0);
+ const scanComponents=Array.isArray(options.components)&&options.components.length?new Set(options.components.map(norm).filter(Boolean)):null,allPreviousResults=Array.isArray(db.results)?db.results:[],previousScanResults=scanComponents?allPreviousResults.filter(row=>scanComponents.has(norm(row.component))||scanComponents.has(norm(row.matched))):[...allPreviousResults];if(!scanComponents)dedupeAdvisoryRecords();const scanAdvisories=scanComponents?advisoryRowsForComponents(db,[...scanComponents],norm):db.advisories;let __impactScanned=0,__impactMatches=0,__impactTotal=scanAdvisories.length;updateImpactScanProgress(0,__impactTotal,0);
  const previousByTracking=new Map(),previousByLegacy=new Map();
- for(const old of db.results){if(old.trackingKey)previousByTracking.set(old.trackingKey,old);const legacy=legacyResultTrackingKey(old);if(!previousByLegacy.has(legacy))previousByLegacy.set(legacy,old)}
+ for(const old of previousScanResults){if(old.trackingKey)previousByTracking.set(old.trackingKey,old);const legacy=legacyResultTrackingKey(old);if(!previousByLegacy.has(legacy))previousByLegacy.set(legacy,old)}
   /* bulk-inventory-indexed-scan-v1 */
   const productByName=new Map();for(const product of db.products||[]){const key=norm(product.name);if(key&&!productByName.has(key))productByName.set(key,product)}
   const usersById=new Map(),ownerByIdentity=new Map(),teamSpocByTeamId=new Map();
@@ -24,9 +119,9 @@ function createImpactScanner(getContext) {
   const rawInventory=[...(db.inventory||[]).filter(x=>!scanComponents||scanComponents.has(norm(x.component))).map(x=>({...x,scope:'product'})),...(db.onPremInventory||[]).filter(x=>!scanComponents||scanComponents.has(norm(x.component))).map(x=>({...x,scope:'onprem'}))],inventoryByKey=new Map();
   for(const item of rawInventory){const master=productByName.get(norm(item.product)),productId=String(item.productId||item.productMasterId||master?.id||norm(item.product)),key=[productId,norm(item.component),norm(item.environment||'unspecified'),norm(item.scope||'product')].join('|');inventoryByKey.set(key,{...item,productId})}
   const out=[],allInventory=[...inventoryByKey.values()],inventoryByComponent=new Map();
-  for(const item of allInventory){const key=norm(item.component);if(!key)continue;let list=inventoryByComponent.get(key);if(!list){list=[];inventoryByComponent.set(key,list)}list.push(item)}
+  for(const item of allInventory){for(const key of impactIdentityKeys(item,norm)){let list=inventoryByComponent.get(key);if(!list){list=[];inventoryByComponent.set(key,list)}if(!list.includes(item))list.push(item)}}
  for(const a of scanAdvisories){if(__impactScanned%5===0){updateImpactScanProgress(__impactScanned,__impactTotal,__impactMatches);await new Promise(resolve=>setImmediate(resolve))}
-  const component=norm(a.component),hits=component?(inventoryByComponent.get(component)||[]):[];
+  const component=norm(a.component),hitItems=new Map();for(const key of impactIdentityKeys(a,norm))for(const item of inventoryByComponent.get(key)||[]){const identity=[item.productId,norm(item.component),norm(item.environment||'unspecified'),norm(item.scope||'product')].join('|');hitItems.set(identity,item)}const hits=[...hitItems.values()];
   if(!hits.length){
    const trackingKey=[String(a.cve||a.advisoryId||a.id||'').trim().toUpperCase(),'NO_INVENTORY',norm(a.component),'unspecified','product'].join('|');
    const legacy=[String(a.cve||a.advisoryId||a.id||'').trim().toUpperCase(),'—','—','unspecified','product'].join('|');
@@ -60,7 +155,7 @@ out.push(result);
   }
   __impactScanned++;a.scanStatus='Scanned';if(__impactScanned%5===0||__impactScanned===__impactTotal)updateImpactScanProgress(__impactScanned,__impactTotal,__impactMatches);a.lastScanned=new Date().toISOString();
  }
- db.results=scanComponents?[...previousScanResults.filter(row=>!scanComponents.has(norm(row.component))&&!scanComponents.has(norm(row.matched))),...out]:out;saveDb();processImpactEmailOutbox().catch(()=>{});return out;
+ db.results=scanComponents?[...allPreviousResults.filter(row=>!scanComponents.has(norm(row.component))&&!scanComponents.has(norm(row.matched))),...out]:out;saveDb();processImpactEmailOutbox().catch(()=>{});return out;
 
   }
 
