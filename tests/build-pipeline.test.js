@@ -213,7 +213,7 @@ test('inventory component changes are queued for automatic asynchronous impact a
   assert.ok(routes.includes("persistInventoryAndQueueImpact([item],'inventory-update')"));
   assert.ok(server.includes("u.pathname==='/api/inventory-analysis-status'"));
   assert.ok(componentUi.includes('async function monitorInventoryImpactJobs(componentIds)'));
-  assert.ok(componentUi.includes("api('/api/inventory-analysis-status?ids="));
+  assert.ok(componentUi.includes("const query='/api/inventory-analysis-status?ids='"));
   assert.ok(componentUi.includes('applyInventorySaveResult(result)'));
   assert.equal(markup.includes('id="runInventoryImpactScan"'), false);
 });
