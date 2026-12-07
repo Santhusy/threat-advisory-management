@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createImpactScanScheduler } = require('../src/services/impact-scan-scheduler');
-const { impactIdentityKeys } = require('../src/services/impact-scanner');
+const { impactIdentityKeys, buildAdvisoryIdentityIndex } = require('../src/services/impact-scanner');
 const { norm } = require('../src/domain/versioning');
 
 
@@ -48,3 +48,18 @@ test('inventory changes merge into one component-scoped scan while feeds are bus
   assert.equal(settings.impactScanJobStatus.status, 'Queued');
 });
 
+
+
+test('large Google Chrome advisory indexes yield to the event loop while they are built', async () => {
+  const advisories = Array.from({length: 1500}, (_, index) => ({
+    cve: 'CVE-2026-' + String(index + 1).padStart(6, '0'),
+    component: 'Google Chrome'
+  }));
+  let eventLoopContinued = false;
+  setImmediate(() => { eventLoopContinued = true; });
+
+  const index = await buildAdvisoryIdentityIndex(advisories, norm);
+
+  assert.equal(eventLoopContinued, true);
+  assert.equal(index.get('google chrome').length, advisories.length);
+});
