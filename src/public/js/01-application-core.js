@@ -176,7 +176,7 @@ function showAuthenticatedShell(user){
  roles=me.role==='superadmin'?['superadmin','admin','analyst','viewer']:['analyst','viewer'];
 }
 async function refreshDashboardData(){
- const data=await api('/api/dashboard-data');
+ const data=typeof feedSafeApiRequest==='function'?await feedSafeApiRequest('/api/dashboard-data'):await api('/api/dashboard-data');
  db={
   ...data,
   advisories:Array.isArray(data.advisories)?data.advisories:[],
