@@ -51,7 +51,7 @@ See [POSTGRESQL_MIGRATION.md](POSTGRESQL_MIGRATION.md) for the migration, verifi
 
 ## React frontend migration
 
-The React frontend is served at `/react/` while the existing workspace remains available at `/`. It now includes dashboard, Product Management, Product Inventory (including bulk CSV import), Threat Intelligence, paginated Impact Results, Remediation (including audit history and reminders), Reports, and Administration. The dashboard uses the bounded `/api/dashboard-summary` response rather than downloading the full workspace. The existing UI remains the rollback path until deployed end-to-end validation is complete. No database reset or external data migration is performed by the frontend rebuild.
+The React frontend is the default application at `/` (also available at `/react/`). The previous workspace remains available at `/legacy/` as a rollback path. It now includes dashboard, Product Management, Product Inventory (including bulk CSV import), Threat Intelligence, paginated Impact Results, Remediation (including audit history and reminders), Reports, and Administration. The dashboard uses the bounded `/api/dashboard-summary` response rather than downloading the full workspace. The legacy UI at `/legacy/` remains available as the rollback path. No database reset or external data migration is performed by the frontend rebuild.
 
 ## Change guidelines
 
