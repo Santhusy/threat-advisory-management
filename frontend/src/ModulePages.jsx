@@ -1081,8 +1081,15 @@ function ReportsPage({ user }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [range, setRange] = useState("12");
+  const [period, setPeriod] = useState("12");
+  const [granularity, setGranularity] = useState("monthly");
   const [report, setReport] = useState("posture");
+  const dateInput = value => value.getFullYear() + "-" + String(value.getMonth() + 1).padStart(2, "0") + "-" + String(value.getDate()).padStart(2, "0");
+  const [customFrom, setCustomFrom] = useState(() => {
+    const date = new Date(); date.setMonth(date.getMonth() - 11, 1); return dateInput(date);
+  });
+  const [customTo, setCustomTo] = useState(() => dateInput(new Date()));
+
   const load = useCallback(async () => {
     setLoading(true); setError("");
     try { setData(await api("/api/reports/data")); }
@@ -1094,104 +1101,349 @@ function ReportsPage({ user }) {
   const rows = data?.results || [];
   const inventory = [...(data?.inventory || []), ...(data?.onPremInventory || [])];
   const snapshots = (data?.snapshots || []).slice().sort((a, b) => String(a.date).localeCompare(String(b.date)));
-  const active = rows.filter(row => !["Verified Patched", "Not Affected", "Accepted risk", "False positive", "N/A"].includes(row.status));
-  const critical = rows.filter(row => String(row.severity || "").toLowerCase() === "critical" || Number(row.cvss) >= 9).length;
-  const high = rows.filter(row => String(row.severity || "").toLowerCase() === "high" || (Number(row.cvss) >= 7 && Number(row.cvss) < 9)).length;
+  const auditLog = data?.auditLog || [];
+  const advisories = data?.advisories || [];
+  const teams = data?.teams || [];
+  const advisoryFor = row => advisories.find(item => String(item.cve || item.advisoryId || "").toLowerCase() === String(row.cve || row.advisoryId || "").toLowerCase()) || {};
+  const severityOf = row => {
+    const advisory = advisoryFor(row);
+    const severity = String(row.severity || advisory.severity || "").toLowerCase();
+    const raw = row.cvss ?? advisory.cvss;
+    const score = raw === "" || raw === null || raw === undefined ? NaN : Number(raw);
+    if (severity.includes("critical") || score >= 9) return "Critical";
+    if (severity.includes("high") || (score >= 7 && score < 9)) return "High";
+    if (severity.includes("medium") || (score >= 4 && score < 7)) return "Medium";
+    if (severity.includes("low") || (Number.isFinite(score) && score < 4)) return "Low";
+    return "Unrated";
+  };
+  const isKev = row => {
+    const advisory = advisoryFor(row);
+    const value = row.kev ?? row.cisaKev ?? advisory.kev ?? advisory.cisaKev;
+    return value === true || ["yes", "true", "1", "listed"].includes(String(value ?? "").toLowerCase());
+  };
+  const activeStatuses = ["open", "acknowledged", "in progress", "patch applied", "validation pending"];
+  const terminalStatuses = ["verified patched", "not affected", "accepted risk", "false positive", "n/a", "closed"];
+  const active = rows.filter(row => activeStatuses.includes(String(row.status || "").toLowerCase()));
+  const identified = rows.filter(row => String(row.status || "").toLowerCase() !== "verified patched");
+  const critical = rows.filter(row => severityOf(row) === "Critical").length;
+  const high = rows.filter(row => severityOf(row) === "High").length;
+  const kevCount = rows.filter(isKev).length;
+  const highEpss = rows.filter(row => {
+    const advisory = advisoryFor(row);
+    const value = row.epss ?? advisory.epss;
+    return value !== undefined && value !== null && value !== "" && Number(value) >= 0.1;
+  }).length;
   const complete = inventory.filter(row => (row.product || row.productId) && row.component && row.version && row.environment && row.teamId).length;
-  const monthSnapshots = (() => {
-    const cutoff = new Date(); cutoff.setMonth(cutoff.getMonth() - Number(range));
-    const byMonth = new Map();
-    snapshots.forEach(item => {
-      const stamp = new Date(item.date);
-      if (!item.date || Number.isNaN(stamp.getTime()) || stamp < cutoff) return;
-      const key = stamp.getFullYear() + "-" + String(stamp.getMonth() + 1).padStart(2, "0");
-      byMonth.set(key, item);
+  const incomplete = inventory.length - complete;
+  const completeness = inventory.length ? Math.round(complete / inventory.length * 100) : 0;
+  const severityRows = ["Critical", "High", "Medium", "Low", "Unrated"].map(level => [level, rows.filter(row => severityOf(row) === level).length]);
+  const countRows = values => {
+    const counts = new Map();
+    values.forEach(([label, key]) => counts.set(label, (counts.get(label) || 0) + 1));
+    return [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10);
+  };
+  const teamCounts = countRows(rows.map(row => {
+    const team = teams.find(item => String(item.id) === String(row.teamId || ""));
+    return [team?.name || row.teamName || "Unassigned", row.teamId];
+  }));
+  const productCounts = countRows(rows.map(row => [row.product || "Unspecified product", row.product]));
+  const teamInventoryCounts = countRows(inventory.map(row => {
+    const team = teams.find(item => String(item.id) === String(row.teamId || ""));
+    return [team?.name || "Unassigned", row.teamId];
+  }));
+  const missingFields = [
+    ["Product", inventory.filter(row => !(row.product || row.productId)).length],
+    ["Component", inventory.filter(row => !row.component).length],
+    ["Version", inventory.filter(row => !row.version).length],
+    ["Environment", inventory.filter(row => !row.environment).length],
+    ["Team", inventory.filter(row => !row.teamId).length]
+  ];
+  const duplicateGroups = (() => {
+    const groups = new Map();
+    inventory.forEach(row => {
+      const values = [row.productId || row.product, row.component, row.version, row.environment, row.teamId];
+      if (values.some(value => !String(value || "").trim())) return;
+      const key = values.map(value => String(value).trim().toLowerCase()).join("|");
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(row);
     });
-    return [...byMonth.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([, item]) => item);
+    return [...groups.values()].filter(group => group.length > 1).slice(0, 20).map(group => ({
+      product: group[0].product || group[0].productId,
+      component: group[0].component,
+      version: group[0].version,
+      environment: group[0].environment,
+      records: group.length
+    }));
   })();
+  const nowMs = Date.now();
+  const staleInventory = inventory.filter(row => {
+    const stamp = Date.parse(row.versionUpdatedAt || row.updatedAt || row.createdAt || "");
+    return Number.isFinite(stamp) && nowMs - stamp > 90 * 86400000;
+  }).length;
+  const inventoryWithoutDate = inventory.filter(row => !Number.isFinite(Date.parse(row.versionUpdatedAt || row.updatedAt || row.createdAt || ""))).length;
 
-  function exportCsv() {
-    if (!data) return;
-    const table = report === "inventory"
-      ? [["Product", "Component", "Version", "Environment", "Team", "Updated"], ...inventory.map(row => [row.product, row.component, row.version, row.environment, row.teamId, row.updatedAt])]
-      : [["CVE", "Product", "Component", "Severity", "CVSS", "EPSS", "Verdict", "Status"], ...rows.map(row => [row.cve || row.advisoryId, row.product, row.component, row.severity, row.cvss, row.epss, row.verdict, row.status])];
-    const csv = table.map(line => line.map(value => '"' + String(value ?? "").replace(/"/g, '""') + '"').join(",")).join("\r\n");
-    const url = URL.createObjectURL(new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8" }));
-    const link = document.createElement("a"); link.href = url; link.download = "Threavise_" + report + "_report.csv"; link.click(); URL.revokeObjectURL(url);
+  const today = dateInput(new Date());
+  const dateRange = (() => {
+    if (period === "current-year") return { from: today.slice(0, 4) + "-01-01", to: today };
+    if (period === "previous-year") {
+      const year = new Date().getFullYear() - 1;
+      return { from: year + "-01-01", to: year + "-12-31" };
+    }
+    if (period === "custom") return { from: customFrom, to: customTo || today };
+    const count = Math.max(1, Number(period) || 12);
+    const first = new Date(); first.setDate(1); first.setMonth(first.getMonth() - count + 1);
+    return { from: dateInput(first), to: today };
+  })();
+  const validRange = !!dateRange.from && !!dateRange.to && dateRange.from <= dateRange.to;
+  const buckets = (() => {
+    if (!validRange) return [];
+    const from = new Date(dateRange.from + "T00:00:00");
+    const to = new Date(dateRange.to + "T23:59:59");
+    let cursor = new Date(from.getFullYear(), from.getMonth(), 1);
+    const output = [];
+    let guard = 0;
+    while (cursor <= to && guard++ < 120) {
+      let start, end, label, key;
+      if (granularity === "yearly") {
+        start = new Date(cursor.getFullYear(), 0, 1);
+        end = new Date(cursor.getFullYear(), 11, 31);
+        label = String(cursor.getFullYear()); key = label;
+        cursor = new Date(cursor.getFullYear() + 1, 0, 1);
+      } else if (granularity === "quarterly") {
+        const quarterMonth = Math.floor(cursor.getMonth() / 3) * 3;
+        start = new Date(cursor.getFullYear(), quarterMonth, 1);
+        end = new Date(cursor.getFullYear(), quarterMonth + 3, 0);
+        label = "Q" + (Math.floor(quarterMonth / 3) + 1) + " " + cursor.getFullYear();
+        key = cursor.getFullYear() + "-Q" + (Math.floor(quarterMonth / 3) + 1);
+        cursor = new Date(cursor.getFullYear(), quarterMonth + 3, 1);
+      } else {
+        start = new Date(cursor.getFullYear(), cursor.getMonth(), 1);
+        end = new Date(cursor.getFullYear(), cursor.getMonth() + 1, 0);
+        label = start.toLocaleDateString(undefined, { month: "short", year: "numeric" });
+        key = dateInput(start);
+        cursor = new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1);
+      }
+      const startText = dateInput(start), endText = dateInput(end);
+      if (endText >= dateRange.from && startText <= dateRange.to) output.push({ key, label, start: startText, end: endText });
+    }
+    return output;
+  })();
+  const latestSnapshot = (bucket, findingScope = false) => {
+    const candidates = snapshots.filter(item => item.date >= bucket.start && item.date <= bucket.end &&
+      (!findingScope || item.metrics?.findingScope === "affected-and-verified-patched"));
+    return candidates[candidates.length - 1] || null;
+  };
+  const postureHistory = buckets.map(bucket => {
+    const snapshot = latestSnapshot(bucket, true);
+    const metrics = snapshot?.metrics || {};
+    return {
+      period: bucket.label,
+      total: snapshot ? metrics.totalFindings ?? "Not available" : "Not available",
+      identified: snapshot ? metrics.identifiedAffectedFindings ?? "Not available" : "Not available",
+      critical: snapshot ? metrics.criticalFindings ?? "Not available" : "Not available",
+      high: snapshot ? metrics.highFindings ?? "Not available" : "Not available",
+      open: snapshot ? metrics.openFindings ?? "Not available" : "Not available",
+      patched: snapshot ? metrics.verifiedPatched ?? "Not available" : "Not available",
+      kev: snapshot ? metrics.kevFindings ?? "Not available" : "Not available",
+      epss: snapshot ? metrics.highEpssFindings ?? "Not available" : "Not available",
+      snapshotDate: snapshot?.date || "Not available"
+    };
+  });
+  const inventoryHistory = buckets.map(bucket => {
+    const snapshot = latestSnapshot(bucket, false);
+    const metrics = snapshot?.metrics || {};
+    return {
+      period: bucket.label,
+      total: snapshot ? metrics.totalInventory ?? "Not available" : "Not available",
+      complete: snapshot ? metrics.completeInventory ?? "Not available" : "Not available",
+      incomplete: snapshot ? metrics.incompleteInventory ?? "Not available" : "Not available",
+      completeness: snapshot ? (metrics.completenessPercent === undefined ? "Not available" : metrics.completenessPercent + "%") : "Not available",
+      duplicates: snapshot ? metrics.duplicateRecords ?? "Not available" : "Not available",
+      snapshotDate: snapshot?.date || "Not available"
+    };
+  });
+  const trendHistory = buckets.map(bucket => {
+    const events = auditLog.filter(item => {
+      const value = item.changedAt || item.createdAt;
+      const stamp = value ? dateInput(new Date(value)) : "";
+      return stamp && stamp >= bucket.start && stamp <= bucket.end;
+    });
+    const identifiedEvents = events.filter(item => String(item.event || item.action || "").toLowerCase() === "finding identified").length;
+    const patchedEvents = events.filter(item => ["patch verified", "verified patched"].includes(String(item.event || item.action || "").toLowerCase())).length;
+    const snapshot = latestSnapshot(bucket, true);
+    const metrics = snapshot?.metrics || {};
+    return {
+      period: bucket.label,
+      identified: identifiedEvents,
+      patched: patchedEvents,
+      open: snapshot ? metrics.openFindings ?? "Not available" : "Not available",
+      critical: snapshot ? metrics.criticalFindings ?? "Not available" : "Not available",
+      high: snapshot ? metrics.highFindings ?? "Not available" : "Not available",
+      snapshotDate: snapshot?.date || "Not available"
+    };
+  });
+
+  const reportTitle = report === "inventory" ? "Inventory Health Report" : report === "trends" ? "Vulnerability Trend Analysis" : "Security Posture Report";
+  const exportRows = report === "inventory"
+    ? [
+      ["Inventory Health Metric", "Value"], ["Total inventory records", inventory.length], ["Complete records", complete],
+      ["Incomplete records", incomplete], ["Data completeness", completeness + "%"], ["Potential duplicate records", duplicateGroups.reduce((sum, item) => sum + item.records - 1, 0)],
+      ["Not updated in 90 days", staleInventory], ["Missing update date", inventoryWithoutDate], [""], ["Missing field", "Records"], ...missingFields,
+      [""], ["Team", "Inventory records"], ...teamInventoryCounts, [""], ["Period", "Total", "Complete", "Incomplete", "Completeness", "Potential duplicates", "Snapshot date"],
+      ...inventoryHistory.map(item => [item.period, item.total, item.complete, item.incomplete, item.completeness, item.duplicates, item.snapshotDate]),
+      [""], ["Product", "Component", "Version", "Environment", "Team", "Updated"],
+      ...inventory.map(row => [row.product || row.productId, row.component, row.version, row.environment, teams.find(team => team.id === row.teamId)?.name || row.teamId, row.updatedAt || row.versionUpdatedAt])
+    ]
+    : report === "trends"
+      ? [["Period", "New findings recorded", "Verified patched events", "Open backlog", "Critical", "High", "Snapshot date"],
+        ...trendHistory.map(item => [item.period, item.identified, item.patched, item.open, item.critical, item.high, item.snapshotDate])]
+      : [
+        ["Security Posture Metric", "Value"], ["Identified / affected", identified.length], ["Tracked affected + patched", rows.length],
+        ["Critical findings", critical], ["High findings", high], ["Open / actionable findings", active.length],
+        ["Verified patched findings", rows.filter(row => String(row.status || "").toLowerCase() === "verified patched").length],
+        ["CISA KEV findings", kevCount], ["High EPSS findings (>=0.10)", highEpss], [""], ["Severity", "Findings"], ...severityRows,
+        [""], ["Team", "Findings"], ...teamCounts, [""], ["Product", "Findings"], ...productCounts,
+        [""], ["Period", "Tracked", "Identified", "Critical", "High", "Open", "Verified patched", "KEV", "High EPSS", "Snapshot date"],
+        ...postureHistory.map(item => [item.period, item.total, item.identified, item.critical, item.high, item.open, item.patched, item.kev, item.epss, item.snapshotDate]),
+        [""], ["CVE", "Product", "Component", "Severity", "CVSS", "EPSS", "Verdict", "Status"],
+        ...rows.map(row => [row.cve || row.advisoryId, row.product, row.component, severityOf(row), row.cvss ?? advisoryFor(row).cvss, row.epss ?? advisoryFor(row).epss, row.verdict, row.status])
+      ];
+
+  function downloadTable(fileName, table, excel = false) {
+    const quote = value => '"' + String(value ?? "").replace(/"/g, '""') + '"';
+    let content, type, extension;
+    if (excel) {
+      const xmlEscape = value => String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+      content = '<?xml version="1.0"?>' +
+        '<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">' +
+        '<Worksheet ss:Name="Threavise Report"><Table>' +
+        table.map(line => "<Row>" + line.map(value => "<Cell><Data ss:Type=\\"String\\">" + xmlEscape(value) + "</Data></Cell>").join("") + "</Row>").join("") +
+        "</Table></Worksheet></Workbook>";
+      type = "application/vnd.ms-excel;charset=utf-8"; extension = ".xls";
+    } else {
+      content = "\uFEFF" + table.map(line => line.map(quote).join(",")).join("\r\n");
+      type = "text/csv;charset=utf-8"; extension = ".csv";
+    }
+    const url = URL.createObjectURL(new Blob([content], { type }));
+    const link = document.createElement("a"); link.href = url; link.download = fileName + extension; link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
-  function exportExcel() {
-    if (!data) return;
-    const table = report === "inventory"
-      ? [["Product", "Component", "Version", "Environment", "Team", "Updated"], ...inventory.map(row => [row.product, row.component, row.version, row.environment, row.teamId, row.updatedAt])]
-      : [["CVE", "Product", "Component", "Severity", "CVSS", "EPSS", "Verdict", "Status"], ...rows.map(row => [row.cve || row.advisoryId, row.product, row.component, row.severity, row.cvss, row.epss, row.verdict, row.status])];
-    const escapeXml = value => String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-    const xml = '<?xml version="1.0"?>' +
-      '<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">' +
-      '<Worksheet ss:Name="Threavise Report"><Table>' +
-      table.map(line => "<Row>" + line.map(value => "<Cell><Data ss:Type=\"String\">" + escapeXml(value) + "</Data></Cell>").join("") + "</Row>").join("") +
-      "</Table></Worksheet></Workbook>";
-    const url = URL.createObjectURL(new Blob([xml], { type: "application/vnd.ms-excel;charset=utf-8" }));
-    const link = document.createElement("a"); link.href = url; link.download = "Threavise_" + report + "_report.xls"; link.click(); URL.revokeObjectURL(url);
+
+  function BarRows({ items, max }) {
+    return <div className="reports-bar-list">{items.map(item => <div className="reports-bar-row" key={item[0]}>
+      <span className="reports-bar-label" title={item[0]}>{item[0]}</span>
+      <span className="reports-bar-track"><i style={{ width: ((Number(item[1]) || 0) / Math.max(1, max) * 100) + "%" }} /></span>
+      <strong className="reports-bar-value">{item[1]}</strong>
+    </div>)}</div>;
   }
+
+  const trendMax = Math.max(1, ...trendHistory.flatMap(item => [Number(item.identified) || 0, Number(item.patched) || 0]));
+  const trendChart = <div className="reports-trend-chart">{trendHistory.length ? trendHistory.map(item => <div className="reports-trend-row" key={item.period}>
+    <span className="reports-trend-label">{item.period}</span>
+    <span className="reports-trend-bars">
+      <span className="reports-trend-bar"><i style={{ width: ((Number(item.identified) || 0) / trendMax * 100) + "%" }} /></span>
+      <span className="reports-trend-bar resolved"><i style={{ width: ((Number(item.patched) || 0) / trendMax * 100) + "%" }} /></span>
+    </span>
+    <span className="reports-trend-numbers">New {item.identified} · Fixed {item.patched}</span>
+  </div>) : <div className="reports-empty">No periods are available for the selected range.</div>}</div>;
 
   return (
-    <section>
-      <PageHeading eyebrow="EXECUTIVE VISIBILITY" title="Reports" description="Security posture, inventory health and vulnerability trends from persisted application data."
-        actions={<><button className="secondary-button" type="button" onClick={load}>↻ Refresh</button><button className="secondary-button" type="button" onClick={() => window.print()}>Print / Save PDF</button></>} />
+    <section className="reports-page">
+      <PageHeading eyebrow="EXECUTIVE VISIBILITY" title="Reports" description="Security posture, inventory health and vulnerability trends using persisted Threavise records."
+        actions={<><button className="secondary-button" type="button" onClick={load} disabled={loading}>↻ Refresh</button><button className="secondary-button" type="button" onClick={() => window.print()}>Print / Save PDF</button></>} />
       <ModuleError error={error} retry={load} />
       {data?.snapshotWarning && <div className="error-banner">Snapshot warning: {data.snapshotWarning}</div>}
-      <div className="report-controls"><label>Report view<select value={report} onChange={e => setReport(e.target.value)}><option value="posture">Security posture</option><option value="inventory">Inventory health</option><option value="trends">Vulnerability trends</option></select></label><label>Historical window<select value={range} onChange={e => setRange(e.target.value)}><option value="3">3 months</option><option value="6">6 months</option><option value="12">12 months</option><option value="24">24 months</option></select></label><button className="secondary-button" type="button" onClick={exportCsv} disabled={!data}>Export CSV</button><button className="secondary-button" type="button" onClick={exportExcel} disabled={!data}>Export Excel</button></div>
-      {loading ? <ModuleLoading label="Generating reports…" /> : <>
-        <div className="metric-grid module-metrics">
-          {report === "inventory" ? <>
-            <MetricCardModule title="Total inventory" value={inventory.length.toLocaleString()} detail="Product and on-prem components" />
-            <MetricCardModule title="Complete records" value={complete.toLocaleString()} detail="Required ownership and version fields present" />
-            <MetricCardModule title="Incomplete records" value={(inventory.length - complete).toLocaleString()} detail="At least one required field missing" />
-            <MetricCardModule title="Data completeness" value={(inventory.length ? Math.round(complete / inventory.length * 100) : 0) + "%"} detail="Completeness of recorded inventory" />
-          </> : <>
-            <MetricCardModule title="Tracked findings" value={rows.length.toLocaleString()} detail="Affected and verified-patched findings" />
-            <MetricCardModule title="Open / actionable" value={active.length.toLocaleString()} detail="Excludes terminal statuses" />
+      <div className="report-controls reports-toolbar">
+        <label>Report<select value={report} onChange={event => setReport(event.target.value)}><option value="posture">Security Posture</option><option value="inventory">Inventory Health</option><option value="trends">Vulnerability Trend Analysis</option></select></label>
+        <label>Period<select value={period} onChange={event => setPeriod(event.target.value)}><option value="3">Last 3 months</option><option value="6">Last 6 months</option><option value="12">Last 12 months</option><option value="current-year">Current year</option><option value="previous-year">Previous year</option><option value="custom">Custom date range</option></select></label>
+        <label>Group by<select value={granularity} onChange={event => setGranularity(event.target.value)}><option value="monthly">Monthly</option><option value="quarterly">Quarterly</option><option value="yearly">Yearly</option></select></label>
+        {period === "custom" && <>
+          <label>From<input type="date" value={customFrom} onChange={event => setCustomFrom(event.target.value)} /></label>
+          <label>To<input type="date" value={customTo} onChange={event => setCustomTo(event.target.value)} /></label>
+        </>}
+        <button className="secondary-button" type="button" onClick={load} disabled={loading}>Refresh</button>
+        <button className="secondary-button" type="button" onClick={() => downloadTable("Threavise_Report_" + report, exportRows)} disabled={!data}>Download CSV</button>
+        <button className="secondary-button" type="button" onClick={() => downloadTable("Threavise_Report_" + report, exportRows, true)} disabled={!data}>Export Excel</button>
+      </div>
+      <div className="reports-status" role="status" aria-live="polite">{loading ? "Loading report data…" : "Report refreshed. " + snapshots.length + " historical snapshot date(s) available."}</div>
+      {!validRange && !loading && <div className="error-banner">The report start date must be earlier than or equal to the end date.</div>}
+      {loading ? <ModuleLoading label="Generating reports…" /> : data && validRange ? <>
+        <div className="reports-section-title"><h2>{reportTitle}</h2><span>{period === "custom" ? dateRange.from + " to " + dateRange.to : period === "current-year" ? "Current year" : period === "previous-year" ? "Previous year" : "Last " + period + " months"} · Grouped " + granularity}</span></div>
+        {report === "inventory" ? <>
+          <div className="metric-grid module-metrics">
+            <MetricCardModule title="Total inventory" value={inventory.length.toLocaleString()} detail="Product and on-premises components" />
+            <MetricCardModule title="Complete records" value={complete.toLocaleString()} detail={completeness + "% of recorded inventory" />
+            <MetricCardModule title="Incomplete records" value={incomplete.toLocaleString()} detail="At least one required field is missing" />
+            <MetricCardModule title="Data completeness" value={completeness + "%"} detail="Product, component, version, environment and team" />
+            <MetricCardModule title="Potential duplicates" value={duplicateGroups.reduce((sum, item) => sum + item.records - 1, 0).toLocaleString()} detail="Complete identity matches; candidates for review" />
+            <MetricCardModule title="Not updated >90 days" value={staleInventory.toLocaleString()} detail="Based on stored inventory timestamps" />
+            <MetricCardModule title="No update date" value={inventoryWithoutDate.toLocaleString()} detail="No usable update or creation timestamp" />
+          </div>
+          <div className="reports-grid">
+            <Card title="Missing inventory information" description="Number of inventory records missing each required field.">
+              <DataTable columns={[{ key: "field", label: "Missing field" }, { key: "count", label: "Records" }]} rows={missingFields.map(item => ({ field: item[0], count: item[1] }))} />
+            </Card>
+            <Card title="Inventory by team" description="Current component ownership distribution.">
+              <DataTable columns={[{ key: "team", label: "Team" }, { key: "count", label: "Records" }]} rows={teamInventoryCounts.map(item => ({ team: item[0], count: item[1] }))} />
+            </Card>
+          </div>
+          <Card title="Potential duplicate groups" description="Matching product, component, version, environment and team. These are review candidates, not automatic duplicate decisions.">
+            <DataTable columns={[{ key: "product", label: "Product" }, { key: "component", label: "Component" }, { key: "version", label: "Version" }, { key: "environment", label: "Environment" }, { key: "records", label: "Records" }]} rows={duplicateGroups} empty="No complete duplicate identity groups were detected." />
+          </Card>
+          <Card title="Period-wise inventory health" description="Last recorded snapshot in each selected period. Historical values are unavailable where no snapshot was saved.">
+            <DataTable columns={[{ key: "period", label: "Period" }, { key: "total", label: "Total inventory" }, { key: "complete", label: "Complete" }, { key: "incomplete", label: "Incomplete" }, { key: "completeness", label: "Completeness" }, { key: "duplicates", label: "Potential duplicates" }, { key: "snapshotDate", label: "Snapshot date" }]} rows={inventoryHistory} />
+          </Card>
+          <Card title="Inventory records" description={"Showing up to 100 of " + inventory.length.toLocaleString() + " current inventory records."}>
+            <DataTable columns={[{ key: "product", label: "Product", render: row => row.product || row.productId || "—" }, { key: "component", label: "Component" }, { key: "version", label: "Version" }, { key: "environment", label: "Environment" }, { key: "team", label: "Team", render: row => teams.find(team => team.id === row.teamId)?.name || row.teamId || "—" }, { key: "updatedAt", label: "Updated", render: row => dateLabel(row.versionUpdatedAt || row.updatedAt || row.createdAt) }]} rows={inventory.slice(0, 100)} empty="No inventory is available." />
+          </Card>
+        </> : report === "trends" ? <>
+          <div className="metric-grid module-metrics">
+            <MetricCardModule title="New finding events" value={trendHistory.reduce((sum, item) => sum + item.identified, 0).toLocaleString()} detail="Dated audit events within the selected range" />
+            <MetricCardModule title="Verified patch events" value={trendHistory.reduce((sum, item) => sum + item.patched, 0).toLocaleString()} detail="Dated remediation audit events" />
+            <MetricCardModule title="Latest tracked findings" value={rows.length.toLocaleString()} detail="Current affected and verified-patched findings" />
+            <MetricCardModule title="Historical periods" value={buckets.length.toLocaleString()} detail={granularity + " periods in selected range"} />
+          </div>
+          <Card title="Identified vs. verified patched" description="Finding identification and patch verification are counted from dated remediation audit events.">
+            <div className="reports-chart-legend"><span><i /> New findings</span><span className="resolved"><i /> Verified patched</span></div>
+            {trendChart}
+          </Card>
+          <Card title="Period-end vulnerability position" description="The last eligible daily snapshot in each period; no backlog values are estimated.">
+            <DataTable columns={[{ key: "period", label: "Period" }, { key: "open", label: "Open backlog" }, { key: "critical", label: "Critical" }, { key: "high", label: "High" }, { key: "snapshotDate", label: "Snapshot date" }]} rows={trendHistory} />
+          </Card>
+          <Card title="Period-wise trend details" description={"Audit event counts and saved snapshot metrics · " + dateRange.from + " to " + dateRange.to}>
+            <DataTable columns={[{ key: "period", label: "Period" }, { key: "identified", label: "New findings" }, { key: "patched", label: "Verified patched" }, { key: "open", label: "Open backlog" }, { key: "critical", label: "Critical" }, { key: "high", label: "High" }, { key: "snapshotDate", label: "Snapshot date" }]} rows={trendHistory} />
+          </Card>
+        </> : <>
+          <div className="metric-grid module-metrics">
+            <MetricCardModule title="Total findings" value={rows.length.toLocaleString()} detail="Affected and verified-patched findings" />
+            <MetricCardModule title="Identified / affected" value={identified.length.toLocaleString()} detail="Not yet verified patched" />
             <MetricCardModule title="Critical" value={critical.toLocaleString()} detail="Severity Critical or CVSS ≥ 9" />
             <MetricCardModule title="High" value={high.toLocaleString()} detail="Severity High or CVSS 7–8.9" />
-          </>}
-        </div>
-        {report === "trends" ? <Card title="Period-end history" description="Only recorded snapshots are shown. Historical values are not inferred where no snapshot exists.">
-          <DataTable columns={[
-            { key: "date", label: "Snapshot date" },
-            { key: "totalFindings", label: "Total findings", render: row => row.metrics?.totalFindings ?? "Not available" },
-            { key: "openFindings", label: "Open backlog", render: row => row.metrics?.openFindings ?? "Not available" },
-            { key: "criticalFindings", label: "Critical", render: row => row.metrics?.criticalFindings ?? "Not available" },
-            { key: "highFindings", label: "High", render: row => row.metrics?.highFindings ?? "Not available" },
-            { key: "verifiedPatched", label: "Verified patched", render: row => row.metrics?.verifiedPatched ?? "Not available" }
-          ]} rows={monthSnapshots} empty="No report snapshots exist for this historical window." />
-        </Card> : report === "inventory" ? <>
-          <Card title="Inventory coverage" description="Recent inventory records and their data completeness.">
-            <DataTable columns={[
-              { key: "product", label: "Product" }, { key: "component", label: "Component" }, { key: "version", label: "Version" },
-              { key: "environment", label: "Environment" }, { key: "teamId", label: "Team ID" }, { key: "updatedAt", label: "Updated", render: row => dateLabel(row.updatedAt) }
-            ]} rows={inventory.slice(0, 100)} empty="No inventory is available." />
+            <MetricCardModule title="Open / actionable" value={active.length.toLocaleString()} detail="Open, acknowledged, in progress or awaiting validation" />
+            <MetricCardModule title="Verified patched" value={(rows.length - identified.length).toLocaleString()} detail="Verified through inventory confirmation" />
+            <MetricCardModule title="CISA KEV" value={kevCount.toLocaleString()} detail="Known exploited vulnerability matches" />
+            <MetricCardModule title="High EPSS" value={highEpss.toLocaleString()} detail="EPSS score ≥ 0.10" />
+          </div>
+          <div className="reports-grid">
+            <Card title="Severity distribution" description="Current finding counts grouped by severity and CVSS.">
+              <div className="reports-bar-list">{severityRows.map(item => <div className="reports-bar-row" key={item[0]}><span className="reports-bar-label">{item[0]}</span><span className="reports-bar-track"><i style={{ width: ((item[1] / Math.max(1, ...severityRows.map(value => value[1]))) * 100) + "%" }} /></span><strong className="reports-bar-value">{item[1]}</strong></div>)}</div>
+            </Card>
+            <Card title="Findings by team" description="Top 10 team groupings.">
+              <DataTable columns={[{ key: "team", label: "Team" }, { key: "count", label: "Findings" }]} rows={teamCounts.map(item => ({ team: item[0], count: item[1] }))} />
+            </Card>
+            <Card title="Findings by product" description="Top 10 product groupings.">
+              <DataTable columns={[{ key: "product", label: "Product" }, { key: "count", label: "Findings" }]} rows={productCounts.map(item => ({ product: item[0], count: item[1] }))} />
+            </Card>
+          </div>
+          <Card title="Period-wise security posture" description="Last saved daily snapshot in each selected period. Historical backlog is unavailable until snapshots exist.">
+            <DataTable columns={[{ key: "period", label: "Period" }, { key: "total", label: "Tracked" }, { key: "identified", label: "Identified / affected" }, { key: "critical", label: "Critical" }, { key: "high", label: "High" }, { key: "open", label: "Open backlog" }, { key: "patched", label: "Verified patched" }, { key: "kev", label: "CISA KEV" }, { key: "epss", label: "High EPSS" }, { key: "snapshotDate", label: "Snapshot date" }]} rows={postureHistory} />
           </Card>
-          <Card title="Month-wise inventory health" description="Last available saved snapshot in each month; historical values are not inferred.">
-            <DataTable columns={[
-              { key: "date", label: "Snapshot date" },
-              { key: "totalInventory", label: "Total inventory", render: row => row.metrics?.totalInventory ?? "Not available" },
-              { key: "completeInventory", label: "Complete", render: row => row.metrics?.completeInventory ?? "Not available" },
-              { key: "incompleteInventory", label: "Incomplete", render: row => row.metrics?.incompleteInventory ?? "Not available" },
-              { key: "completenessPercent", label: "Completeness", render: row => row.metrics?.completenessPercent === undefined ? "Not available" : row.metrics.completenessPercent + "%" },
-              { key: "duplicateRecords", label: "Potential duplicates", render: row => row.metrics?.duplicateRecords ?? "Not available" }
-            ]} rows={monthSnapshots} empty="No monthly inventory snapshots exist for this period." />
+          <Card title="Latest actionable findings" description="Current saved impact assessments; this register is not limited by the historical period selector.">
+            <DataTable columns={[{ key: "cve", label: "CVE", render: row => row.cve || row.advisoryId || "—" }, { key: "product", label: "Product / component", render: row => <>{row.product || "—"}<div className="table-sub">{row.component || "—"}</div></> }, { key: "severity", label: "Severity", render: row => <StatusTag value={severityOf(row)} /> }, { key: "cvss", label: "CVSS", render: row => row.cvss ?? advisoryFor(row).cvss ?? "—" }, { key: "epss", label: "EPSS", render: row => row.epss ?? advisoryFor(row).epss ?? "—" }, { key: "verdict", label: "Verdict", render: row => <StatusTag value={row.verdict || "Unknown"} /> }, { key: "status", label: "Remediation", render: row => <StatusTag value={row.status || "Open"} /> }]} rows={rows.slice(0, 100)} empty="No findings are available." />
           </Card>
-        </> : <Card title="Latest actionable findings" description="Security posture view from current saved impact assessments.">
-          <DataTable columns={[
-            { key: "cve", label: "CVE", render: row => row.cve || row.advisoryId || "—" },
-            { key: "product", label: "Product / component", render: row => <>{row.product || "—"}<div className="table-sub">{row.component || "—"}</div></> },
-            { key: "severity", label: "Severity", render: row => <StatusTag value={row.severity || "Unrated"} /> },
-            { key: "cvss", label: "CVSS" }, { key: "epss", label: "EPSS" },
-            { key: "status", label: "Remediation", render: row => <StatusTag value={row.status || "Open"} /> }
-          ]} rows={rows.slice(0, 100)} empty="No findings are available." />
-        </Card>}
-      </>}
-      {data && <div className="subtle-note">Generated: {dateLabel(data.generatedAt)} · {snapshots.length} historical snapshot(s) available. {user.role} access.</div>}
+        </>}
+      </> : !loading && data ? <EmptyRows>No report data is available.</EmptyRows> : null}
+      {data && <div className="reports-data-note">Generated: {dateLabel(data.generatedAt)} · {snapshots.length} snapshot date(s) available. Historical trend values use saved snapshots and dated audit events only; missing periods are not estimated. Inventory completeness measures required fields and does not mean every component has been assessed against every advisory. Viewer: {user.displayName || user.username || user.role}.</div>}
     </section>
   );
 }
