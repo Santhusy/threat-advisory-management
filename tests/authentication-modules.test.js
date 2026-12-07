@@ -5,6 +5,7 @@ const fs=require('node:fs');
 const path=require('node:path');
 const { readFrontendSource } = require('./helpers/application-source');
 const html=readFrontendSource();
+const { readCookie } = require('../src/auth/cookies');
 function getSection(id,role='superAdminOnly'){const marker='id="'+id+'"',at=html.indexOf(marker);if(at<0)return '';const start=html.lastIndexOf('<section',at),end=html.indexOf('</section>',at);if(start<0||end<0)return '';return html.slice(start,end+10)}
 function getNav(){const start=html.indexOf('<nav class="nav">'),end=html.indexOf('</nav>',start);return start<0||end<0?'':html.slice(start,end+6)}
 test('Configurations contains SMTP email and Google Workspace authentication settings',()=>{
@@ -29,4 +30,15 @@ test('User Management is inside Team Management, not a separate page',()=>{
 test('Configurations remains Super Admin-only',()=>{
  assert.ok(html.includes("document.querySelectorAll('.superAdminOnly').forEach"));
  assert.ok(html.includes('<section class="page superAdminOnly" id="configurations">'));
+});
+
+
+test('Google OAuth state cookie is read when other cookies precede it',()=>{
+ const req={headers:{cookie:'aic_session=platform-session; theme=dark; tas_oauth_state=state%2Btoken'}};
+ assert.equal(readCookie(req,'tas_oauth_state'),'state+token');
+});
+test('cookie parser handles first, missing and malformed cookie values safely',()=>{
+ assert.equal(readCookie({headers:{cookie:'tas_oauth_state=first-value; other=value'}},'tas_oauth_state'),'first-value');
+ assert.equal(readCookie({headers:{cookie:'other=value'}},'tas_oauth_state'),'');
+ assert.equal(readCookie({headers:{cookie:'other=value; tas_oauth_state=%E0%A4%A'}},'tas_oauth_state'),'%E0%A4%A');
 });
