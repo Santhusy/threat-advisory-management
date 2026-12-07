@@ -13,6 +13,10 @@ const packageJson = JSON.parse(read('package.json'));
 const server = read('src/server.js');
 const { resolvePublicDirectory } = require('../src/http/public-directory');
 const markup = read('src/public/index.html');
+const server = read('src/server.js');
+const progressUi = read('src/public/js/02-shell-navigation.js');
+const feedStatusUi = read('src/public/js/08-global-feed-refresh-status-ui-v1.js');
+const componentUi = read('src/public/js/01b-products-inventory.js');
 
 test('build uses tracked source files and no longer extracts the embedded ZIP', () => {
   assert.ok(buildScript.includes('cp -a src/public/. public/'));
@@ -152,6 +156,24 @@ test('server serves tracked frontend assets when generated public output is abse
   } finally {
     fs.rmSync(temporaryRoot, { recursive: true, force: true });
   }
+});
+
+test('routine feed and scan status polling does not trigger the global API progress bar', () => {
+  assert.ok(feedStatusUi.includes("headers['x-threavise-background']='1'"));
+  assert.ok(progressUi.includes("headers.get('x-threavise-background')==='1'"));
+  assert.ok(progressUi.includes("if(!/\\/api\\//.test(url)||background)return nativeFetch.apply(window,args)"));
+});
+
+test('component changes use the queued impact-scan workflow rather than launching untracked full scans', () => {
+  const postStart = server.indexOf("if(req.method==='POST'&&u.pathname==='/api/inventory-items')");
+  const putStart = server.indexOf("if(req.method==='PUT'&&u.pathname.startsWith('/api/inventory-items/'))");
+  const deleteStart = server.indexOf("if(req.method==='DELETE'&&u.pathname.startsWith('/api/inventory-items/'))");
+  const dataStart = server.indexOf("if(req.method==='GET'&&u.pathname==='/api/data')");
+  assert.ok(postStart >= 0 && putStart > postStart && deleteStart > putStart && dataStart > deleteStart);
+  const routes = server.slice(postStart, dataStart);
+  assert.equal((routes.match(/queueInventoryChangeScan/g) || []).length, 3);
+  assert.doesNotMatch(routes, /\\bscan\\(\\)/);
+  assert.ok(componentUi.includes('window.monitorInventoryUploadScan(result.jobId)'));
 });
 
 test('frontend markup loads its stylesheet and JavaScript as external assets', () => {
