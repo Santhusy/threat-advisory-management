@@ -3,14 +3,18 @@ import { ApiError, api, clearToken, saveToken } from "./api.js";
 import ModulePage from "./ModulePages.jsx";
 
 const NAV_ITEMS = [
-  { id: "dashboard", label: "Dashboard", icon: "◫" },
-  { id: "products", label: "Product Management", icon: "▦", admin: true },
+  { id: "dashboard", label: "Dashboard", icon: "▦" },
+  { id: "products", label: "Product Management", icon: "▣", admin: true },
   { id: "inventory", label: "Product Inventory", icon: "▤" },
-  { id: "feeds", label: "Threat Intelligence", icon: "⌁" },
-  { id: "results", label: "Impact Results", icon: "◎" },
+  { id: "results", label: "Impact Results", icon: "⚑" },
   { id: "remediation", label: "Remediation", icon: "✓" },
+  { id: "feeds", label: "Threat Intelligence", icon: "↻", admin: true },
+  { id: "sources", label: "Source Catalog", icon: "◎", admin: true },
+  { id: "notifications", label: "Notifications & Reminders", icon: "✉", admin: true },
+  { id: "priority", label: "Risk Prioritization", icon: "⚑", admin: true },
+  { id: "teams", label: "Team Management", icon: "◫", admin: true },
   { id: "reports", label: "Reports", icon: "▥", admin: true },
-  { id: "administration", label: "Administration", icon: "⚙", admin: true }
+  { id: "configurations", label: "Configurations", icon: "⚙", superAdmin: true }
 ];
 
 const EMPTY_SUMMARY = {
@@ -218,7 +222,7 @@ function LoginPage({ setupRequired, googleSsoEnabled, initialError, onLogin }) {
 }
 
 function Sidebar({ user, activePage, onNavigate, onLogout }) {
-  const visibleItems = NAV_ITEMS.filter(item => !item.admin || isElevated(user));
+  const visibleItems = NAV_ITEMS.filter(item => (!item.admin || isElevated(user)) && (!item.superAdmin || String(user?.role || "").toLowerCase() === "superadmin"));
   return (
     <aside className="sidebar">
       <div className="sidebar-brand"><span className="brand-mark">T</span><div><strong>Threavise</strong><small>SECURITY INTELLIGENCE</small></div></div>
