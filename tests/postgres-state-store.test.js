@@ -8,13 +8,31 @@ function createFakeClient(seed = {}) {
   const rows = new Map(Object.entries(seed));
   let failNextWrite = false;
   let ended = false;
+  const sessions = new Map();
 
   const client = async (strings, ...values) => {
     const query = strings.join('?').replace(/\s+/g, ' ').trim().toLowerCase();
     if (query.startsWith('select 1 as connected')) return [{ connected: 1 }];
-    if (query.startsWith('create table')) return [];
+    if (query.startsWith('create table') || query.startsWith('create index')) return [];
     if (query.startsWith('select state_key, payload')) {
       return [...rows.entries()].map(([state_key, payload]) => ({ state_key, payload }));
+    }
+    if (query.startsWith('insert into threavise_app_sessions')) {
+      sessions.set(String(values[0]), { user_id: String(values[1]), expires_at: values[2] });
+      return [];
+    }
+    if (query.startsWith('select user_id, expires_at from threavise_app_sessions')) {
+      const record = sessions.get(String(values[0]));
+      if (!record || new Date(record.expires_at).getTime() <= Date.now()) return [];
+      return [{ ...record }];
+    }
+    if (query.startsWith('delete from threavise_app_sessions where token_hash')) {
+      sessions.delete(String(values[0]));
+      return [];
+    }
+    if (query.startsWith('delete from threavise_app_sessions where user_id')) {
+      for (const [key, record] of sessions) if (record.user_id === String(values[0])) sessions.delete(key);
+      return [];
     }
     if (query.startsWith('insert into threavise_app_state')) {
       if (failNextWrite) {
@@ -31,6 +49,7 @@ function createFakeClient(seed = {}) {
   client.end = async () => { ended = true; };
   client.setFailNextWrite = () => { failNextWrite = true; };
   client.rows = rows;
+  client.sessions = sessions;
   client.wasEnded = () => ended;
   return client;
 }
@@ -143,4 +162,34 @@ test('the application keeps JSON-file storage when DATABASE_URL is not configure
     pendingDocuments: 0,
     importedKeys: []
   });
+});
+
+test('PostgreSQL-backed sessions are shared across application instances and revocable', async () => {
+  const client = createFakeClient();
+  const firstInstance = createPostgresStateStore({
+    connectionString: 'postgresql://test.invalid/neondb',
+    createClient: () => client
+  });
+  const secondInstance = createPostgresStateStore({
+    connectionString: 'postgresql://test.invalid/neondb',
+    createClient: () => client
+  });
+
+  await firstInstance.initialize({});
+  await secondInstance.initialize({});
+  const expiry = Date.now() + 60_000;
+  await firstInstance.upsertSession('token-hash-one', 'user-1', expiry);
+  await firstInstance.upsertSession('token-hash-two', 'user-2', expiry);
+
+  assert.deepEqual(await secondInstance.getSession('token-hash-one'), {
+    userId: 'user-1',
+    expiresAt: new Date(expiry).getTime()
+  });
+
+  await secondInstance.deleteSession('token-hash-one');
+  assert.equal(await firstInstance.getSession('token-hash-one'), null);
+  assert.notEqual(await firstInstance.getSession('token-hash-two'), null);
+
+  await secondInstance.deleteSessionsForUser('user-2');
+  assert.equal(await firstInstance.getSession('token-hash-two'), null);
 });
