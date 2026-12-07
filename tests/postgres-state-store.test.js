@@ -72,6 +72,16 @@ function createFakeClient(seed = {}, options = {}) {
       }));
     }
     for (const [table,key] of relationalTables) {
+      if (key === 'results' && query.startsWith('select payload from '+table+' where inventory_item_id = any')) {
+        const [inventoryIds, includeAll, teamIds] = values;
+        const allowedIds = new Set((Array.isArray(inventoryIds) ? inventoryIds : []).map(String));
+        const allowedTeams = new Set((Array.isArray(teamIds) ? teamIds : []).map(String));
+        return [...relational.results.values()]
+          .filter(row => allowedIds.has(String(row.inventory_item_id || '')) &&
+            (includeAll === true || allowedTeams.has(String(row.team_id || ''))))
+          .sort((a,b)=>(b.ordinal||0)-(a.ordinal||0))
+          .map(row=>({payload:row.payload}));
+      }
       if (query.startsWith('insert into '+table)) { upsertRecords(relational[key],values[0],key==='reportSnapshots'?'date':'id'); return []; }
       if (query.startsWith('delete from '+table)) { deleteMissing(relational[key],values[0],key==='reportSnapshots'?'date':'id'); return []; }
       if (query.startsWith('select payload from '+table)) {
@@ -94,7 +104,15 @@ function createFakeClient(seed = {}, options = {}) {
       const payload=relational.meta.get('workspace'); return payload===undefined?[]:[{payload}];
     }
     if (query.startsWith('select scope, payload from threavise_inventory_components')) {
-      return [...relational.inventory.values()].sort((a,b)=>(a.ordinal||0)-(b.ordinal||0)).map(row=>({scope:row.scope,payload:row.payload}));
+      let selected=[...relational.inventory.values()];
+      if(query.includes(' where ')){
+        const [includeAll,teamIds,allIds,ids]=values;
+        const allowedTeams=new Set((Array.isArray(teamIds)?teamIds:[]).map(String));
+        const allowedIds=new Set((Array.isArray(ids)?ids:[]).map(String));
+        selected=selected.filter(row=>(includeAll===true||allowedTeams.has(String(row.team_id||'')))&&
+          (allIds===true||allowedIds.has(String(row.id||''))));
+      }
+      return selected.sort((a,b)=>(a.ordinal||0)-(b.ordinal||0)).map(row=>({scope:row.scope,payload:row.payload}));
     }
     if (query.startsWith('select state_key, payload')) {
       return [...rows.entries()].map(([state_key, payload]) => ({ state_key, payload }));
@@ -470,4 +488,46 @@ test('relational product inventory and impact results queries return bounded SQL
   assert.equal(results.page, 2);
   assert.equal(results.items.length, 1);
   assert.equal(results.items[0].id, 'r2');
+});
+
+
+test('inventory analysis status reads fresh component and finding records from PostgreSQL with team scoping', async () => {
+  const client = createFakeClient();
+  const store = createPostgresStateStore({
+    connectionString: 'postgresql://test.invalid/neondb',
+    createClient: () => client
+  });
+  await store.initialize({
+    users: [{ id: 'u1', username: 'analyst', teamIds: ['t1'] }],
+    teams: [{ id: 't1', name: 'Infrastructure' }, { id: 't2', name: 'Security' }],
+    workspace: {
+      products: [{ id: 'p1', name: 'IT Infrastructure', teamId: 't1' }],
+      inventory: [
+        { id: 'i1', productId: 'p1', product: 'IT Infrastructure', component: 'PingIDM', teamId: 't1', analysisStatus: 'Completed' },
+        { id: 'i2', productId: 'p1', product: 'IT Infrastructure', component: 'OpenSSL', teamId: 't2', analysisStatus: 'Pending' }
+      ],
+      advisories: [],
+      results: [
+        { id: 'r1', inventoryItemId: 'i1', cve: 'CVE-2026-10001', component: 'PingIDM', teamId: 't1', verdict: 'VERIFY MATCH' },
+        { id: 'r2', inventoryItemId: 'i2', cve: 'CVE-2026-10002', component: 'OpenSSL', teamId: 't2', verdict: 'IMPACTED' }
+      ]
+    }
+  });
+
+  const scoped = await store.getInventoryAnalysisStatus({
+    ids: ['i1', 'i2'],
+    includeAll: false,
+    teamIds: ['t1']
+  });
+  assert.deepEqual(scoped.items.map(item => item.id), ['i1']);
+  assert.deepEqual(scoped.results.map(item => item.id), ['r1']);
+
+  const elevated = await store.getInventoryAnalysisStatus({
+    ids: ['i1', 'i2'],
+    includeAll: true,
+    teamIds: []
+  });
+  assert.deepEqual(elevated.items.map(item => item.id).sort(), ['i1', 'i2']);
+  assert.deepEqual(elevated.results.map(item => item.id).sort(), ['r1', 'r2']);
+  await store.close();
 });
