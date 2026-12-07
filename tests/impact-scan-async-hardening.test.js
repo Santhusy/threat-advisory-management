@@ -54,7 +54,8 @@ test('manual scans and bulk inventory uploads share one restart-safe scan schedu
   assert.ok(server.includes('createImpactScanScheduler('));
   assert.ok(server.includes('impactScanScheduler.queueImpactScanJob({source:\'manual\'})'));
   assert.ok(server.includes('await impactScanScheduler.waitForJob(job.jobId)'));
-  assert.ok(server.includes('impactScanScheduler.queueInventoryUploadScan('));
+  assert.equal(server.includes('impactScanScheduler.queueInventoryUploadScan('), false, 'inventory upload must not automatically enqueue a background scan');
+  assert.ok(server.includes("if(req.method==='POST'&&u.pathname==='/api/scan')"), 'manual scanning must remain available');
 });
 
 test('feed refresh is coordinated with the extracted impact scan scheduler', () => {
