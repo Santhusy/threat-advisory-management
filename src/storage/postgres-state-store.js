@@ -113,6 +113,62 @@ function createPostgresStateStore(options = {}) {
     ...(options.clientOptions || {})
   });
 
+  let reconnectCount = 0;
+  let lastSuccessfulQueryAt = null;
+  let lastQueryDurationMs = null;
+
+  function connectionTarget() {
+    try {
+      const url = new URL(connectionString);
+      return {
+        host: url.hostname,
+        database: decodeURIComponent(url.pathname.replace(/^\\//, '')) || 'neondb',
+        role: decodeURIComponent(url.username || ''),
+        pooled: url.hostname.split('.')[0].includes('-pooler')
+      };
+    } catch {
+      return { host: '', database: '', role: '', pooled: false };
+    }
+  }
+
+  function isTransientConnectionError(error) {
+    const code = String(error?.code || error?.cause?.code || '').toUpperCase();
+    const transientCodes = new Set([
+      '57P01', '57P02', '57P03',
+      '08000', '08001', '08003', '08006',
+      'ECONNRESET', 'ECONNREFUSED', 'ECONNABORTED',
+      'ETIMEDOUT', 'EPIPE', 'EHOSTUNREACH', 'ENETUNREACH',
+      'ERR_SOCKET_CLOSED'
+    ]);
+    if (transientCodes.has(code)) return true;
+    const message = String(error?.message || error?.cause?.message || '').toLowerCase();
+    return /terminating connection due to administrator command|server closed the connection unexpectedly|connection terminated unexpectedly|connection (?:is )?closed|socket hang up|econnreset|econnrefused|etimedout|epipe|could(?: not|n't) connect to compute node|connection timeout/.test(message);
+  }
+
+  const delay = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds));
+
+  // Postgres.js reconnects on the next query after a socket is dropped, but
+  // the query already in flight is rejected. Retry only idempotent operations.
+  async function withConnectionRetry(operation, action) {
+    let attempt = 0;
+    while (true) {
+      const startedAt = Date.now();
+      try {
+        const result = await action();
+        lastSuccessfulQueryAt = new Date().toISOString();
+        lastQueryDurationMs = Date.now() - startedAt;
+        lastError = null;
+        return result;
+      } catch (error) {
+        lastError = error;
+        if (attempt >= 1 || !isTransientConnectionError(error)) throw error;
+        attempt += 1;
+        reconnectCount += 1;
+        await delay(250 * attempt);
+      }
+    }
+  }
+
   const documents = new Map();
   const pending = new Map();
   let initialized = false;
@@ -126,83 +182,83 @@ function createPostgresStateStore(options = {}) {
       return { documents: Object.fromEntries(documents), importedKeys: [...importedKeys] };
     }
 
-    await sql`SELECT 1 AS connected`;
-    await sql`
-      CREATE TABLE IF NOT EXISTS threavise_app_state (
-        state_key TEXT PRIMARY KEY,
-        payload JSONB NOT NULL,
-        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-      )
-    `;
-    await sql`
-      CREATE TABLE IF NOT EXISTS threavise_app_sessions (
-        token_hash TEXT PRIMARY KEY,
-        user_id TEXT NOT NULL,
-        expires_at TIMESTAMPTZ NOT NULL,
-        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-      )
-    `;
-    await sql`CREATE INDEX IF NOT EXISTS threavise_app_sessions_user_id_idx ON threavise_app_sessions (user_id)`;
-    await sql`
-      CREATE TABLE IF NOT EXISTS threavise_impact_jobs (
-        job_id TEXT PRIMARY KEY,
-        job_key TEXT NOT NULL UNIQUE,
-        component_id TEXT NOT NULL,
-        inventory_revision TEXT NOT NULL,
-        product TEXT NOT NULL DEFAULT '',
-        component TEXT NOT NULL DEFAULT '',
-        scope TEXT NOT NULL DEFAULT 'product',
-        source TEXT NOT NULL DEFAULT 'inventory',
-        status TEXT NOT NULL DEFAULT 'Pending',
-        attempts INTEGER NOT NULL DEFAULT 0,
-        max_attempts INTEGER NOT NULL DEFAULT 4,
-        available_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-        locked_by TEXT NOT NULL DEFAULT '',
-        locked_at TIMESTAMPTZ,
-        last_error TEXT NOT NULL DEFAULT '',
-        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-        completed_at TIMESTAMPTZ
-      )
-    `;
-    await sql`CREATE INDEX IF NOT EXISTS threavise_impact_jobs_ready_idx ON threavise_impact_jobs (status, available_at, created_at)`;
-    await sql`CREATE INDEX IF NOT EXISTS threavise_impact_jobs_component_idx ON threavise_impact_jobs (component_id, created_at DESC)`;
-
     const initialEntries = Object.entries(initialDocuments);
-    const imported = [];
+    const imported = await withConnectionRetry('initialize', async () => {
+      documents.clear();
+      await sql`SELECT 1 AS connected`;
+      await sql`
+        CREATE TABLE IF NOT EXISTS threavise_app_state (
+          state_key TEXT PRIMARY KEY,
+          payload JSONB NOT NULL,
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `;
+      await sql`
+        CREATE TABLE IF NOT EXISTS threavise_app_sessions (
+          token_hash TEXT PRIMARY KEY,
+          user_id TEXT NOT NULL,
+          expires_at TIMESTAMPTZ NOT NULL,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `;
+      await sql`CREATE INDEX IF NOT EXISTS threavise_app_sessions_user_id_idx ON threavise_app_sessions (user_id)`;
+      await sql`
+        CREATE TABLE IF NOT EXISTS threavise_impact_jobs (
+          job_id TEXT PRIMARY KEY,
+          job_key TEXT NOT NULL UNIQUE,
+          component_id TEXT NOT NULL,
+          inventory_revision TEXT NOT NULL,
+          product TEXT NOT NULL DEFAULT '',
+          component TEXT NOT NULL DEFAULT '',
+          scope TEXT NOT NULL DEFAULT 'product',
+          source TEXT NOT NULL DEFAULT 'inventory',
+          status TEXT NOT NULL DEFAULT 'Pending',
+          attempts INTEGER NOT NULL DEFAULT 0,
+          max_attempts INTEGER NOT NULL DEFAULT 4,
+          available_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          locked_by TEXT NOT NULL DEFAULT '',
+          locked_at TIMESTAMPTZ,
+          last_error TEXT NOT NULL DEFAULT '',
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          completed_at TIMESTAMPTZ
+        )
+      `;
+      await sql`CREATE INDEX IF NOT EXISTS threavise_impact_jobs_ready_idx ON threavise_impact_jobs (status, available_at, created_at)`;
+      await sql`CREATE INDEX IF NOT EXISTS threavise_impact_jobs_component_idx ON threavise_impact_jobs (component_id, created_at DESC)`;
 
-    await sql.begin(async transaction => {
-      const rows = await transaction`SELECT state_key, payload FROM threavise_app_state`;
-      const stored = new Map(rows.map(row => [String(row.state_key), decodePayload(row.payload)]));
-      const requiredSourceKeys = Array.isArray(initOptions.requiredSourceKeys) ? initOptions.requiredSourceKeys : [];
-      const availableSourceKeys = new Set(Array.isArray(initOptions.availableSourceKeys) ? initOptions.availableSourceKeys : []);
-      const allowEmpty = initOptions.allowEmpty === true;
-      const missingSourceKeys = requiredSourceKeys.filter(key => !stored.has(key) && !availableSourceKeys.has(key));
-      if (missingSourceKeys.length && !allowEmpty) {
-        throw new Error('PostgreSQL has no existing workspace state and the local JSON source is missing (' + missingSourceKeys.join(', ') + '). Restore the persistent DATA_DIR backup or explicitly allow a new empty database with ALLOW_EMPTY_POSTGRES_INITIALIZATION=true.');
-      }
-
-      for (const [key, fallbackValue] of initialEntries) {
-        if (stored.has(key)) {
-          documents.set(key, stored.get(key));
-          continue;
+      const importedThisAttempt = [];
+      await sql.begin(async transaction => {
+        const rows = await transaction`SELECT state_key, payload FROM threavise_app_state`;
+        const stored = new Map(rows.map(row => [String(row.state_key), decodePayload(row.payload)]));
+        const requiredSourceKeys = Array.isArray(initOptions.requiredSourceKeys) ? initOptions.requiredSourceKeys : [];
+        const availableSourceKeys = new Set(Array.isArray(initOptions.availableSourceKeys) ? initOptions.availableSourceKeys : []);
+        const allowEmpty = initOptions.allowEmpty === true;
+        const missingSourceKeys = requiredSourceKeys.filter(key => !stored.has(key) && !availableSourceKeys.has(key));
+        if (missingSourceKeys.length && !allowEmpty) {
+          throw new Error('PostgreSQL has no existing workspace state and the local JSON source is missing (' + missingSourceKeys.join(', ') + '). Restore the persistent DATA_DIR backup or explicitly allow a new empty database with ALLOW_EMPTY_POSTGRES_INITIALIZATION=true.');
         }
 
-        const payload = JSON.stringify(fallbackValue);
-        if (payload === undefined) throw new TypeError('State document ' + key + ' cannot be serialized.');
-
-        await transaction`
-          INSERT INTO threavise_app_state (state_key, payload, updated_at)
-          VALUES (${key}, ${payload}::jsonb, NOW())
-          ON CONFLICT (state_key) DO NOTHING
-        `;
-        documents.set(key, fallbackValue);
-        imported.push(key);
-      }
-
-      for (const [key, value] of stored) {
-        if (!documents.has(key)) documents.set(key, value);
-      }
+        for (const [key, fallbackValue] of initialEntries) {
+          if (stored.has(key)) {
+            documents.set(key, stored.get(key));
+            continue;
+          }
+          const payload = JSON.stringify(fallbackValue);
+          if (payload === undefined) throw new TypeError('State document ' + key + ' cannot be serialized.');
+          await transaction`
+            INSERT INTO threavise_app_state (state_key, payload, updated_at)
+            VALUES (${key}, ${payload}::jsonb, NOW())
+            ON CONFLICT (state_key) DO NOTHING
+          `;
+          documents.set(key, fallbackValue);
+          importedThisAttempt.push(key);
+        }
+        for (const [key, value] of stored) {
+          if (!documents.has(key)) documents.set(key, value);
+        }
+      });
+      return importedThisAttempt;
     });
 
     importedKeys = imported;
@@ -210,6 +266,7 @@ function createPostgresStateStore(options = {}) {
     lastError = null;
     return { documents: Object.fromEntries(documents), importedKeys: [...importedKeys] };
   }
+
 
   function mapImpactJob(row) {
     if (!row) return null;
@@ -243,7 +300,7 @@ function createPostgresStateStore(options = {}) {
   async function enqueueImpactJobs(items = []) {
     if (!initialized) throw new Error('PostgreSQL state store has not been initialized.');
     if (!Array.isArray(items) || !items.length) return [];
-    await sql.begin(transaction => insertImpactJobs(transaction, items));
+    await withConnectionRetry('enqueue-impact-jobs', () => sql.begin(transaction => insertImpactJobs(transaction, items)));
     return items.map(item => ({ ...item, status: 'Pending' }));
   }
 
@@ -252,7 +309,7 @@ function createPostgresStateStore(options = {}) {
     const stateKey = String(key);
     const payload = JSON.stringify(value);
     if (payload === undefined) throw new TypeError('State document ' + stateKey + ' cannot be serialized.');
-    await sql.begin(async transaction => {
+    await withConnectionRetry('persist-document-and-impact-jobs', () => sql.begin(async transaction => {
       await transaction`
         INSERT INTO threavise_app_state (state_key, payload, updated_at)
         VALUES (${stateKey}, ${payload}::jsonb, NOW())
@@ -260,7 +317,7 @@ function createPostgresStateStore(options = {}) {
         DO UPDATE SET payload = EXCLUDED.payload, updated_at = NOW()
       `;
       await insertImpactJobs(transaction, items);
-    });
+    }));
     documents.set(stateKey, value);
     pending.delete(stateKey);
     lastError = null;
@@ -342,22 +399,22 @@ function createPostgresStateStore(options = {}) {
     if (!initialized) throw new Error('PostgreSQL state store has not been initialized.');
     const expiry = expiresAt instanceof Date ? expiresAt : new Date(Number(expiresAt));
     if (!Number.isFinite(expiry.getTime())) throw new TypeError('Session expiry is invalid.');
-    await sql`
+    await withConnectionRetry('upsert-session', () => sql`
       INSERT INTO threavise_app_sessions (token_hash, user_id, expires_at)
       VALUES (${String(key)}, ${String(userId)}, ${expiry})
       ON CONFLICT (token_hash)
       DO UPDATE SET user_id = EXCLUDED.user_id, expires_at = EXCLUDED.expires_at
-    `;
+    `);
   }
 
   async function getSession(key) {
     if (!initialized) throw new Error('PostgreSQL state store has not been initialized.');
-    const rows = await sql`
+    const rows = await withConnectionRetry('get-session', () => sql`
       SELECT user_id, expires_at
       FROM threavise_app_sessions
       WHERE token_hash = ${String(key)} AND expires_at > NOW()
       LIMIT 1
-    `;
+    `);
     const row = rows[0];
     if (!row) return null;
     const expiresAt = row.expires_at instanceof Date ? row.expires_at.getTime() : Date.parse(row.expires_at);
@@ -367,12 +424,12 @@ function createPostgresStateStore(options = {}) {
 
   async function deleteSession(key) {
     if (!initialized) throw new Error('PostgreSQL state store has not been initialized.');
-    await sql`DELETE FROM threavise_app_sessions WHERE token_hash = ${String(key)}`;
+    await withConnectionRetry('delete-session', () => sql`DELETE FROM threavise_app_sessions WHERE token_hash = ${String(key)}`);
   }
 
   async function deleteSessionsForUser(userId) {
     if (!initialized) throw new Error('PostgreSQL state store has not been initialized.');
-    await sql`DELETE FROM threavise_app_sessions WHERE user_id = ${String(userId)}`;
+    await withConnectionRetry('delete-user-sessions', () => sql`DELETE FROM threavise_app_sessions WHERE user_id = ${String(userId)}`);
   }
 
   function has(key) {
@@ -411,7 +468,7 @@ function createPostgresStateStore(options = {}) {
 
     flushing = (async () => {
       try {
-        await sql.begin(async transaction => {
+        await withConnectionRetry('flush-state-documents', () => sql.begin(async transaction => {
           for (const [key, payload] of batch) {
             await transaction`
               INSERT INTO threavise_app_state (state_key, payload, updated_at)
@@ -420,7 +477,7 @@ function createPostgresStateStore(options = {}) {
               DO UPDATE SET payload = EXCLUDED.payload, updated_at = NOW()
             `;
           }
-        });
+        }));
         lastError = null;
         lastPersistedAt = new Date().toISOString();
       } catch (error) {
@@ -437,6 +494,29 @@ function createPostgresStateStore(options = {}) {
     await flushing;
   }
 
+  async function checkHealth() {
+    if (!initialized) throw new Error('PostgreSQL state store has not been initialized.');
+    const rows = await withConnectionRetry('storage-health-check', () => sql`
+      SELECT
+        NOW()::text AS database_time,
+        current_database() AS database_name,
+        current_user AS database_role,
+        pg_postmaster_start_time()::text AS compute_started_at,
+        current_setting('max_connections')::integer AS max_connections,
+        pg_is_in_recovery() AS is_replica,
+        (SELECT count(*)::integer FROM pg_stat_activity WHERE datname = current_database()) AS connection_count
+    `);
+    return {
+      connected: true,
+      mode: 'postgres',
+      target: connectionTarget(),
+      server: rows[0] || {},
+      lastSuccessfulQueryAt,
+      lastQueryDurationMs,
+      reconnectCount
+    };
+  }
+
   function getStatus() {
     return {
       mode: 'postgres',
@@ -444,9 +524,14 @@ function createPostgresStateStore(options = {}) {
       pendingDocuments: pending.size,
       importedKeys: [...importedKeys],
       lastPersistedAt,
-      lastError: lastError ? String(lastError.message || lastError) : ''
+      lastError: lastError ? String(lastError.message || lastError) : '',
+      lastSuccessfulQueryAt,
+      lastQueryDurationMs,
+      reconnectCount,
+      target: connectionTarget()
     };
   }
+
 
   async function close() {
     try {
@@ -477,6 +562,7 @@ function createPostgresStateStore(options = {}) {
     hasPendingWrites: () => pending.size > 0 || !!flushing,
     flush,
     getStatus,
+    checkHealth,
     close
   };
 }
