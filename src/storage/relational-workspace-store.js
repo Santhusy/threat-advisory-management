@@ -274,6 +274,16 @@ function createRelationalWorkspaceStore() {
     };
   }
 
+  async function getWorkspaceUpdatedAt(executor) {
+    const rows = await executor`
+      SELECT COALESCE(payload->>'updatedAt', updated_at::text) AS updated_at
+      FROM threavise_workspace_meta
+      WHERE meta_key = 'workspace'
+      LIMIT 1
+    `;
+    return String(rows[0]?.updated_at || '');
+  }
+
   async function getInventoryAnalysisStatus(executor, options = {}) {
     const ids = Array.isArray(options.ids) ? [...new Set(options.ids.map(String).filter(Boolean))] : [];
     const includeAll = options.includeAll === true;
@@ -431,7 +441,7 @@ function createRelationalWorkspaceStore() {
     return { mode:'postgres-relational', migrated:!!fingerprints, collections:fingerprints ? Object.keys(fingerprints) : [] };
   }
 
-  return { initialize, prepareForWrite, writePrepared, markCommitted, changedCollections, listProducts, listInventory, getInventoryAnalysisStatus, listImpactResults, getStatus };
+  return { initialize, prepareForWrite, writePrepared, markCommitted, changedCollections, listProducts, listInventory, getWorkspaceUpdatedAt, getInventoryAnalysisStatus, listImpactResults, getStatus };
 }
 
 module.exports = { createRelationalWorkspaceStore, prepareSnapshot };
