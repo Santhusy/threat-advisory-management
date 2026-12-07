@@ -25,6 +25,16 @@ test('React frontend is a separate production build served at /react/', () => {
   assert.ok(build.includes('npm run build --prefix frontend'));
 });
 
+test('AIC-compatible Node deployments run the React production build and root route falls back safely', () => {
+  const packageJson = JSON.parse(read('package.json'));
+  const server = read('src/server.js');
+
+  assert.equal(packageJson.scripts.build, 'bash build.sh');
+  assert.ok(server.includes("const reactEntryRequest=u.pathname==='/'||u.pathname==='/react'||u.pathname==='/react/'"));
+  assert.ok(server.includes('if(reactEntryRequest&&!fs.existsSync(file))'));
+  assert.ok(server.includes("const legacyEntry=path.join(PUBLIC,'index.html')"));
+});
+
 test('React dashboard uses a bounded summary endpoint, not the full workspace response', () => {
   const app = read('frontend/src/App.jsx');
   const server = read('src/server.js');
