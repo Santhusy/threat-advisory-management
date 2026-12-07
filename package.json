@@ -5,7 +5,8 @@
   "scripts": {
     "start": "node server.js",
     "test": "node --test tests/*.js",
-    "check:build-pipeline": "node --test tests/build-pipeline.test.js"
+    "check:build-pipeline": "node --test tests/build-pipeline.test.js",
+    "build": "bash build.sh"
   },
   "engines": {
     "node": ">=18"
