@@ -30,8 +30,8 @@ The build writes static assets to \`public/react/\`. The Node.js server serves t
 
 ## Migration status
 
-The React foundation, sign-in flow, protected shell, dashboard summary and module navigation are implemented first. The existing workspace remains available for modules that have not yet completed migration. This is intentional: the new UI is not made the default until module-by-module parity and regression testing are complete.
+The React frontend includes the sign-in and SSO flow, protected shell, dashboard, Product Management, paginated Product Inventory and bulk CSV upload, Threat Intelligence source controls and refresh, paginated Impact Results, Remediation notifications and audit history, Reports, and Administration for users, teams and Super Admin authentication settings. The existing workspace remains available at `/` as the rollback path while deployed end-to-end validation is completed.
 
 The React dashboard calls the lightweight \`/api/dashboard-summary\` endpoint rather than downloading the full workspace. It refreshes at most once per minute while visible and prevents overlapping requests.
 
-The application continues to use the existing backend APIs and the existing Prisma Postgres database. No database reset or data migration is performed by this frontend.
+The application continues to use the existing backend APIs and Prisma Postgres as the only database. Configure `DATABASE_URL` with the direct Prisma Postgres connection string in the hosting provider's secret settings. Do not leave a Neon URL configured. No database reset or data migration is performed by this frontend.
