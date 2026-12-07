@@ -77,4 +77,8 @@ Do not remove `DATABASE_URL` after relational writes have started. The retained 
 
 ## Current performance boundary
 
-This migration removes the single large JSONB workspace as the active persistence document and prevents the application from rewriting that whole document on every change. The current application still reconstructs its compatibility arrays in memory at startup and some APIs still return broad datasets. Server-side pagination and direct query-backed page loading are the next performance phase; relational storage alone does not guarantee that every page will become instant. A free hosting service may also sleep independently of Neon.
+The migration removes the single large JSONB workspace as the active persistence document and prevents whole-workspace JSONB rewrites for core collection changes. Product Management, Product Inventory and Impact Results now have indexed relational query paths. Inventory and Impact Results use server-side filtering and pagination; the browser renders only the requested page.
+
+The legacy dashboard, scanner and feed-processing services still use in-memory compatibility arrays and the initial dashboard bootstrap still returns a broad data set. They are not yet fully converted to lazy SQL reads or an independent worker process. Relational persistence and page-level pagination reduce database writes and page-query payloads, but they do not guarantee that every cold start will be instant. A free hosting service can also sleep independently of Neon.
+
+After deployment, use **Super Admin → Configurations → Database & Storage Health**. The check now reports the running storage mode and whether the relational migration was loaded. In Neon SQL Editor, `threavise_schema_migrations` should contain `001-relational-workspace`; if the table is absent, the application version containing the migration has not yet completed startup against that database.
