@@ -317,9 +317,9 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
    if(!postgresStateStore.enabled)return sendHttp(res,200,{connected:false,mode:'json',message:'DATABASE_URL is not configured; the application is using JSON-file storage.'},{'cache-control':'no-store'});
    let timeoutHandle;
    try{
-    const probeTimeoutMs=9000;
+    const probeTimeoutMs=11000;
     const timeout=new Promise((_,reject)=>{
-     timeoutHandle=setTimeout(()=>reject(Object.assign(new Error('The database health probe timed out after 9 seconds.'),{code:'HEALTH_CHECK_TIMEOUT'})),probeTimeoutMs);
+     timeoutHandle=setTimeout(()=>reject(Object.assign(new Error('The database health probe timed out after 11 seconds.'),{code:'HEALTH_CHECK_TIMEOUT'})),probeTimeoutMs);
      if(timeoutHandle&&typeof timeoutHandle.unref==='function')timeoutHandle.unref();
     });
     const health=await Promise.race([postgresStateStore.checkHealth({timeoutMs:8000}),timeout]);
@@ -329,7 +329,7 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
     const storeStatus=postgresStateStore.getStatus();
     console.error('Database storage health check failed:',error.message||error);
     const timedOut=error&&error.code==='HEALTH_CHECK_TIMEOUT';
-    return sendHttp(res,timedOut?504:503,{connected:false,mode:storeStatus.mode,error:timedOut?'Database connection did not respond within 9 seconds.':String(error.message||error||'Database connection failed.'),reconnectCount:storeStatus.reconnectCount||0},{'cache-control':'no-store'});
+    return sendHttp(res,timedOut?504:503,{connected:false,mode:storeStatus.mode,error:timedOut?'Database connection did not respond within 11 seconds.':String(error.message||error||'Database connection failed.'),reconnectCount:storeStatus.reconnectCount||0},{'cache-control':'no-store'});
    }finally{
     if(timeoutHandle)clearTimeout(timeoutHandle);
    }
