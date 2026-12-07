@@ -17,11 +17,15 @@ const frontend = readFrontendSource();
 const markup = readMarkup();
 
 test('idle inventory worker backs off beyond Neon scale-to-zero and still has fast retry paths', () => {
-  assert.match(worker, /pollIntervalMs\s*=\s*8\s*\*\s*60\s*\*\s*1000/);
+  assert.doesNotMatch(worker, /pollIntervalMs/);
+  assert.ok(worker.includes('queue.getNextImpactJobDelay(leaseMs)'));
+  assert.ok(worker.includes('No durable job means no polling.'));
+  assert.match(worker, /retryIntervalMs\\s*=\\s*15\\s*\\*\\s*1000/);
+  assert.match(worker, /failedJobRetryIntervalMs\\s*=\\s*60\\s*\\*\\s*1000/);
+  assert.match(worker, /if \\(cycleFailed\\) schedule\\(retryIntervalMs\\)/);
   assert.match(worker, /retryIntervalMs\s*=\s*15\s*\*\s*1000/);
   assert.match(worker, /failedJobRetryIntervalMs\s*=\s*60\s*\*\s*1000/);
   assert.match(worker, /const nextDelay = cycleFailed \? retryIntervalMs/);
-  assert.doesNotMatch(worker, /pollIntervalMs\s*=\s*1500/);
   assert.ok(server.includes('inventoryImpactWorker?.wake()'), 'new inventory saves must still wake the worker immediately');
 });
 
