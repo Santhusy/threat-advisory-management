@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, api, clearToken, saveToken } from "./api.js";
 
 const NAV_ITEMS = [
@@ -164,6 +164,22 @@ function LoginPage({ setupRequired, googleSsoEnabled, initialError, onLogin }) {
   const [error, setError] = useState(initialError);
   const [busy, setBusy] = useState(false);
 
+  async function forgotPassword() {
+    const email = window.prompt("Enter your registered company email address:");
+    if (!email) return;
+    try {
+      await api("/api/password/forgot", { method: "POST", body: { email: email.trim() } });
+      const otp = window.prompt("Enter the six-digit OTP sent to your email:");
+      if (!otp) return;
+      const newPassword = window.prompt("Enter your new password (at least 10 characters):");
+      if (!newPassword) return;
+      const result = await api("/api/password/reset", { method: "POST", body: { email: email.trim(), otp: otp.trim(), newPassword } });
+      window.alert(result.message || "Password reset successfully. Please sign in.");
+    } catch (requestError) {
+      setError(requestError.message || "Password recovery failed.");
+    }
+  }
+
   async function submit(event) {
     event.preventDefault();
     setBusy(true);
@@ -191,6 +207,7 @@ function LoginPage({ setupRequired, googleSsoEnabled, initialError, onLogin }) {
           {error && <div className="error-message" role="alert">{error}</div>}
           <button className="primary-button full-width" type="submit" disabled={busy}>{busy ? "Signing in…" : setupRequired ? "Create Super Admin" : "Sign in"}</button>
         </form>
+        {!setupRequired && <button className="forgot-password" type="button" onClick={forgotPassword}>Forgot password?</button>}
         {googleSsoEnabled && !setupRequired && <><div className="separator"><span>or</span></div><a className="secondary-button full-width" href="/auth/google">Continue with Google Workspace</a></>}
         <div className="login-footer">Threavise · Security Intelligence</div>
       </section>
