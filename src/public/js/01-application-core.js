@@ -97,6 +97,10 @@ async function checkStorageHealth(){
    '<div>Compute started: '+esc(server.compute_started_at||'Not reported')+'</div>'+
    '<div>Connections: '+esc(server.connection_count??'—')+' / '+esc(server.max_connections??'—')+'</div>'+
    '<div>Query latency: '+esc(health.lastQueryDurationMs??'—')+' ms · Reconnect retries: '+esc(health.reconnectCount??0)+'</div>'+
+   '<div>Storage mode: '+esc(health.storageMode||health.mode||'PostgreSQL')+'</div>'+
+   '<div>Relational migration: '+(health.relational?.migrated?'Applied':'Not yet verified')+'</div>'+
+   '<div>Collections: '+esc((health.relational?.collections||[]).join(', ')||'Not reported')+'</div>'+
+   '<div>Pending relational save: '+(health.relationalPending?'Yes':'No')+'</div>'+
    '<div>Pending saved documents: '+esc(health.pendingDocuments??0)+'</div>';
  }catch(error){
   host.innerHTML='<b>Database connection check failed.</b><div>'+esc(error.message||error)+'</div><div>The check has stopped. You can retry without refreshing the application. Check the AIC DATABASE_URL secret and application logs; the secret value is never displayed.</div>';
