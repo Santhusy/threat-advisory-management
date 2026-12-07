@@ -228,15 +228,15 @@ async function initializeStorage(){
  authSettings=documents.auth_settings&&typeof documents.auth_settings==='object'?documents.auth_settings:{};
  sessions.clear();
  sessionExpires.clear();
- for(const record of Array.isArray(documents.sessions)?documents.sessions:[]){
-  if(record&&record.key&&record.userId&&Number(record.expiresAt)>Date.now()){
-   sessions.set(record.key,record.userId);
-   sessionExpires.set(record.key,Number(record.expiresAt));
+ if(!postgresStateStore.enabled){
+  for(const record of Array.isArray(documents.sessions)?documents.sessions:[]){
+   if(record&&record.key&&record.userId&&Number(record.expiresAt)>Date.now()){
+    sessions.set(record.key,record.userId);
+    sessionExpires.set(record.key,Number(record.expiresAt));
+   }
   }
  }
- if(postgresStateStore.enabled){
-  for(const [key,userId] of sessions)await postgresStateStore.upsertSession(key,userId,sessionExpires.get(key));
- }
+ // PostgreSQL-backed sessions are validated from the shared session table. Do not import the legacy JSON session snapshot: it may contain previously revoked tokens.
  normalizeRestoredState();
  promoteFirstSuperAdmin();
  getImpactNotificationSettings();
