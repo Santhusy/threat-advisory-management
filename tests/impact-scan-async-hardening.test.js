@@ -37,9 +37,10 @@ test('impact scan yields to the Node.js event loop in bounded batches', () => {
   );
 });
 
-test('manual scans and bulk inventory uploads share one restart-safe scan scheduler', () => {
+test('inventory uploads use a restart-safe database queue and component-level worker', () => {
   assert.ok(scheduler.includes('function queueImpactScanJob('));
-  assert.ok(scheduler.includes('function queueInventoryUploadScan('));
+  const worker = readServiceSource('inventory-impact-worker.js');
+  const store = fs.readFileSync('src/storage/postgres-state-store.js', 'utf8');
   assert.ok(scheduler.includes('settings.impactScanJobStatus=impactScanStatusSnapshot()'),
     'scan job status must be persisted');
   assert.ok(scheduler.includes('Resuming an interrupted impact scan.'),
@@ -54,7 +55,12 @@ test('manual scans and bulk inventory uploads share one restart-safe scan schedu
   assert.ok(server.includes('createImpactScanScheduler('));
   assert.ok(server.includes('impactScanScheduler.queueImpactScanJob({source:\'manual\'})'));
   assert.ok(server.includes('await impactScanScheduler.waitForJob(job.jobId)'));
-  assert.equal(server.includes('impactScanScheduler.queueInventoryUploadScan('), false, 'inventory upload must not automatically enqueue a background scan');
+  assert.ok(server.includes('persistInventoryAndQueueImpact'));
+  assert.ok(server.includes('persistDocumentAndEnqueueImpactJobs'));
+  assert.ok(worker.includes('queue.claimImpactJob'));
+  assert.ok(worker.includes('await scan({ inventoryItemIds: [String(job.componentId)] })'));
+  assert.ok(store.includes('FOR UPDATE SKIP LOCKED'));
+  assert.ok(scanner.includes('scanInventoryItemIds'));
   assert.ok(server.includes("if(req.method==='POST'&&u.pathname==='/api/scan')"), 'manual scanning must remain available');
 });
 
@@ -68,7 +74,7 @@ test('the tracked build validates all extracted JavaScript services', () => {
   const build = fs.readFileSync('build.sh', 'utf8');
   assert.ok(build.includes("find src -type f -name '*.js'"));
   assert.ok(build.includes('node --check "$asset"'));
-  for (const module of ['impact-scanner.js', 'impact-scan-scheduler.js']) {
+  for (const module of ['impact-scanner.js', 'impact-scan-scheduler.js', 'inventory-impact-worker.js']) {
     assert.ok(fs.existsSync('src/services/' + module), 'Missing extracted module: ' + module);
   }
 });
