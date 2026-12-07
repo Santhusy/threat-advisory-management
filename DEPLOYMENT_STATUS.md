@@ -7,6 +7,7 @@ This repository contains deployment preparation files. Do not deploy this applic
 - Node.js 18 or later
 - `npm install`
 - `npm start`
+- Set `DATABASE_URL` to the direct connection string for the Prisma Postgres database. Do not use a Neon connection string. Keep the credential only in the hosting provider's encrypted secret settings.
 - The server must bind to `0.0.0.0` and use the hosting provider's `PORT` variable.
 - Set `DATA_DIR` to a mounted persistent storage directory.
 
