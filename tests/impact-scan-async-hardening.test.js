@@ -24,7 +24,7 @@ test('impact scan yields to the Node.js event loop in bounded batches', () => {
   assert.ok(scan.includes('updateImpactScanProgress('), 'scan must publish progress');
   assert.ok(scan.includes('scanComponents'), 'scan should accept a targeted component set');
   assert.ok(scan.includes('scanAdvisories'), 'scan should evaluate only matching advisories during an inventory upload');
-  assert.ok(scan.includes('const previousScanResults=scanComponents?[]:allPreviousResults'), 'targeted scans should retain unrelated historical findings without copying the full result set');
+  assert.ok(scan.includes('const previousScanResults=(scanInventoryItemIds||scanComponents)?[]:allPreviousResults'), 'targeted scans should retain unrelated historical findings without copying the full result set');
   assert.ok(scan.includes('await forEachWithYield(previousScanResults'), 'targeted scans should build previous-result maps in bounded batches');
   assert.ok(scan.includes('advisoryRowsForComponents'), 'component backfills should use the cached advisory identity index');
   assert.ok(scan.includes('if(!scanComponents)dedupeAdvisoryRecords()'), 'component backfills must not deduplicate the complete historical advisory dataset');
