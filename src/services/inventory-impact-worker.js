@@ -8,7 +8,9 @@ function createInventoryImpactWorker({
   canRun = () => true,
   onIdle = () => {},
   workerId = 'inventory-impact-worker',
-  pollIntervalMs = 1500,
+  pollIntervalMs = 8 * 60 * 1000,
+  retryIntervalMs = 15 * 1000,
+  failedJobRetryIntervalMs = 60 * 1000,
   leaseMs = 600000,
   heartbeatIntervalMs = 30000,
   logger = console
@@ -42,13 +44,13 @@ function createInventoryImpactWorker({
     const item = findItem(job, db);
     if (!item) {
       await queue.completeImpactJob(job.jobId, workerId);
-      return;
+      return 'completed';
     }
 
     if (String(item.updatedAt || '') !== String(job.inventoryRevision || '')) {
       // A newer component revision already has its own queue entry.
       await queue.completeImpactJob(job.jobId, workerId);
-      return;
+      return 'completed';
     }
 
     activeJobId = String(job.jobId);
@@ -79,6 +81,7 @@ function createInventoryImpactWorker({
       if (!completed) {
         logger.warn?.('Inventory impact job completion was not confirmed; the queue will recover it after its lease expires.', job.jobId);
       }
+      return 'completed';
     } catch (error) {
       const failed = await queue.failImpactJob(job.jobId, workerId, error);
       const latest = findItem(job);
@@ -89,6 +92,7 @@ function createInventoryImpactWorker({
       }
       await flushWorkspace();
       logger.error?.('Inventory impact analysis failed:', error.message || error);
+      return failed?.status === 'Pending' ? 'retry' : 'failed';
     } finally {
       clearInterval(heartbeat);
       activeJobId = '';
@@ -98,14 +102,18 @@ function createInventoryImpactWorker({
   async function runOnce() {
     if (active || stopped || !canRun()) return false;
     active = true;
+    let retryPendingJob = false;
+    let cycleFailed = false;
     try {
       while (!stopped && canRun()) {
         const job = await queue.claimImpactJob(workerId, leaseMs);
         if (!job) break;
-        await processJob(job);
+        const outcome = await processJob(job);
+        if (outcome === 'retry') retryPendingJob = true;
       }
       return true;
     } catch (error) {
+      cycleFailed = true;
       logger.error?.('Inventory impact worker cycle failed:', error.message || error);
       return false;
     } finally {
@@ -113,7 +121,11 @@ function createInventoryImpactWorker({
       try { onIdle(); } catch (error) {
         logger.error?.('Inventory impact worker idle callback failed:', error.message || error);
       }
-      if (started && !stopped) schedule(pollIntervalMs);
+      if (started && !stopped) {
+        const nextDelay = cycleFailed ? retryIntervalMs :
+          (retryPendingJob ? failedJobRetryIntervalMs : pollIntervalMs);
+        schedule(nextDelay);
+      }
     }
   }
 
