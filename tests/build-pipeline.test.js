@@ -335,3 +335,14 @@ test('administrator module data is loaded when opened instead of blocking sign-i
   assert.equal(boot.includes('Promise.allSettled(jobs.map(fn=>fn()))'), false);
   assert.ok(boot.includes('window.__threaviseKnownWorkspaceRevision'));
 });
+
+
+test('dashboard startup uses compact records and does not download inventory detail rows', () => {
+  assert.ok(server.includes("u.pathname==='/api/dashboard-data'"));
+  assert.ok(server.includes('inventoryCount:(dashboard.inventory||[]).length'));
+  assert.ok(server.includes("const advisoryFields="));
+  assert.ok(server.includes("const resultFields="));
+  assert.ok(appCore.includes("api('/api/dashboard-data')"));
+  assert.ok(appCore.includes('async function refreshDashboardData()'));
+  assert.ok(componentUi.includes('Number(db.inventoryCount??db.inventory.length)'));
+});
