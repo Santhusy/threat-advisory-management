@@ -339,22 +339,3 @@ function DashboardSkeleton() {
   return <div className="skeleton-area"><div className="metric-grid">{[1, 2, 3, 4].map(item => <div className="skeleton-card" key={item} />)}</div><div className="skeleton-wide" /></div>;
 }
 
-function ModulePlaceholder({ pageId, user }) {
-  const title = NAV_ITEMS.find(item => item.id === pageId)?.label || "Module";
-  const description = {
-    products: "Manage product ownership, teams and product SPOCs.",
-    inventory: "Maintain component inventory and trigger asynchronous impact analysis.",
-    feeds: "Monitor CISA KEV, NVD, EPSS, CERT-In and other threat intelligence sources.",
-    results: "Review paginated impact results, CVSS, EPSS and exploitation signals.",
-    remediation: "Track acknowledgement, patching, validation and audit history.",
-    reports: "Review security posture, inventory health and vulnerability trends.",
-    administration: "Manage users, teams, authentication and notification settings."
-  }[pageId] || "This workspace module is being migrated.";
-  return (
-    <section className="module-placeholder">
-      <span className="eyebrow">REACT MIGRATION</span><h1>{title}</h1><p>{description}</p>
-      <div className="migration-card"><div className="migration-icon">↗</div><div><strong>This module is being moved to the new frontend.</strong><p>Your current workspace remains available while this screen is migrated and tested.</p><a href="/">Open the current {title.toLowerCase()} module ↗</a></div></div>
-      <div className="migration-meta">Signed in as {user.displayName || user.username} · {user.role}</div>
-    </section>
-  );
-}
