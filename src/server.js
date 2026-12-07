@@ -523,10 +523,23 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
   }
   if(req.method==='GET'&&u.pathname==='/api/inventory-analysis-status'){
    const requested=new Set(String(u.searchParams.get('ids')||'').split(',').map(value=>value.trim()).filter(Boolean).slice(0,500));
-   const visible=item=>isCrossTeamUser(a.user)||userTeamSet(a.user).has(String(item.teamId||''));
-   const items=[...(db.inventory||[]),...(db.onPremInventory||[])].filter(item=>visible(item)&&(!requested.size||requested.has(String(item.id||''))));
-   const ids=new Set(items.map(item=>String(item.id||'')));
-   const results=teamScopedResults(a.user).filter(row=>ids.has(String(row.inventoryItemId||'')));
+   let items,results;
+   if(postgresStateStore.enabled){
+    // Read analysis state from PostgreSQL, not this process's cached workspace.
+    // A different application replica may have completed the durable job.
+    const snapshot=await postgresStateStore.getInventoryAnalysisStatus({
+     ids:[...requested],
+     includeAll:isCrossTeamUser(a.user),
+     teamIds:[...userTeamSet(a.user)]
+    });
+    items=snapshot.items;
+    results=snapshot.results;
+   }else{
+    const visible=item=>isCrossTeamUser(a.user)||userTeamSet(a.user).has(String(item.teamId||''));
+    items=[...(db.inventory||[]),...(db.onPremInventory||[])].filter(item=>visible(item)&&(!requested.size||requested.has(String(item.id||''))));
+    const ids=new Set(items.map(item=>String(item.id||'')));
+    results=teamScopedResults(a.user).filter(row=>ids.has(String(row.inventoryItemId||'')));
+   }
    return send(res,200,{ok:true,items,results,updatedAt:db.updatedAt});
   }
   if(req.method==='GET'&&u.pathname==='/api/data'){return send(res,200,teamScopedDashboardData(a.user));}
