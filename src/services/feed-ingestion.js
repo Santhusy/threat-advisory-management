@@ -44,7 +44,7 @@ function reconcileAdvisoryRetention({
 
   const removed = db.advisories.filter(advisory => {
     const cve = String(advisory.cve || advisory.advisoryId || '').trim().toUpperCase();
-    if (!/^CVE-\\d{4}-\\d{4,7}$/.test(cve) || !isCoreFeedRecord(advisory)) return false;
+    if (!/^CVE-\d{4}-\d{4,7}$/.test(cve) || !isCoreFeedRecord(advisory)) return false;
     if (activeKev.has(cve) || activeEuvd.has(cve)) return false;
     const lastSeen = activityTime(advisory);
     return lastSeen !== null && lastSeen < cutoff;
@@ -313,6 +313,12 @@ async function runAllFeeds(forceSources=false){const runStartedAt=Date.now(),log
   const meta=settings.sourceMeta?.[id]||{};
   return meta.lastStatus==='Successful'&&Date.parse(meta.lastChecked||'')>=runStartedAt;
  });
+ if(successfulCoreSources.includes('cisaKev')){
+  for(const advisory of db.advisories||[]){
+   const cve=String(advisory.cve||'').trim().toUpperCase();
+   if(cve)advisory.kev=kevCatalogIds.has(cve)?'Yes':'No';
+  }
+ }
  const retention=reconcileAdvisoryRetention({
   db,
   enabledSources:enabledCoreSources,
