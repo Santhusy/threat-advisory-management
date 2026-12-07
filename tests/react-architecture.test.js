@@ -35,6 +35,44 @@ test('AIC-compatible Node deployments run the React production build and root ro
   assert.ok(server.includes("const legacyEntry=path.join(PUBLIC,'index.html')"));
 });
 
+test('React Impact Results first-load rendering does not dereference an unopened edit form', () => {
+  const modules = read('frontend/src/ModulePages.jsx');
+  const start = modules.indexOf('function ImpactResultsPage({ user }) {');
+  const end = modules.indexOf('\nfunction RemediationPage', start);
+  assert.ok(start >= 0 && end > start);
+  const component = modules.slice(start, end);
+  assert.equal(component.includes('editing.status ==='), false);
+  assert.ok(component.includes('const requestSequence = useRef(0)'));
+  assert.ok(component.includes('new AbortController()'));
+  assert.ok(component.includes('requestId === requestSequence.current'));
+});
+
+test('React Impact Results restores legacy finding fields, actions, filters and audit detail', () => {
+  const modules = read('frontend/src/ModulePages.jsx');
+  const styles = read('frontend/src/styles.css');
+  const start = modules.indexOf('function ImpactResultsPage({ user }) {');
+  const end = modules.indexOf('\nfunction RemediationPage', start);
+  const component = modules.slice(start, end);
+  for (const field of ['Reported date', 'Source', 'EPSS percentile', 'CISA KEV', 'Priority', 'Matched item', 'Version check', 'Assigned team', 'Assigned SPOC / assignee', 'Patch verification', 'Patched version', 'Action status', 'Comment / update']) {
+    assert.ok(component.includes(field), 'Missing legacy Impact Results field: ' + field);
+  }
+  assert.ok(component.includes('/api/remediation/history?resultId='));
+  assert.ok(component.includes('/api/result'));
+  assert.ok(component.includes('/api/export-results'));
+  assert.ok(component.includes('tas_page_size'));
+  assert.ok(styles.includes('.impact-results-table'));
+  assert.ok(styles.includes('.impact-detail-dialog'));
+});
+
+test('React shared modules use legacy Threavise workspace visual styling', () => {
+  const styles = read('frontend/src/styles.css');
+  assert.ok(styles.includes('Shared workspace styling: align React modules with the established legacy UI.'));
+  assert.ok(styles.includes('font-family:"Segoe UI",Arial,sans-serif;'));
+  assert.ok(styles.includes('linear-gradient(180deg,#101b31 0%,#172744 100%)'));
+  assert.ok(styles.includes('.content-card,.metric-card'));
+  assert.ok(styles.includes('.primary-button,.secondary-button'));
+});
+
 test('React dashboard uses a bounded summary endpoint, not the full workspace response', () => {
   const app = read('frontend/src/App.jsx');
   const server = read('src/server.js');
