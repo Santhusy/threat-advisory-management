@@ -52,6 +52,7 @@ test('local app authentication, RBAC, exact matching and CSV template',async(t)=
  r=await post('/api/users',{username:'viewer',password:'ViewerTestPassword123!',role:'viewer'},token);assert.equal(r.status,200);
  r=await post('/api/login',{username:'viewer',password:'ViewerTestPassword123!'});let viewer=(await r.json()).token;
  r=await fetch(base+'/api/config',{headers:{authorization:'Bearer '+viewer}});assert.equal(r.status,403);
+  r=await fetch(base+'/api/products',{headers:{authorization:'Bearer '+viewer}});assert.equal(r.status,403,'Product management lookup must be restricted to Admin and Super Admin');
  r=await fetch(base+'/api/inventory-template',{headers:{authorization:'Bearer '+token}});assert.equal(r.status,200);assert.match(r.headers.get('content-type'),/text\/csv/);
  const csv=Buffer.from('Product,Component,Version,UsedFor,Environment,Owner\nIT Infra,nginx,1.24,Web,Production,infra@example.com').toString('base64');
  r=await post('/api/inventory-upload',{file:csv,teamId:team,productId:product.id,spocId:spoc},token);assert.equal(r.status,202);const uploadResponse=await r.json();assert.equal(uploadResponse.imported,1);assert.equal(uploadResponse.scanQueued,true);
@@ -142,7 +143,9 @@ const revertedInventory=confirmedInventory.map(x=>x.id==='asset-a-prod'?{...x,ve
 test('frontend startup flow defines every required authentication bootstrap helper',()=>{
  const html=readFrontendSource();
  for(const fn of ['boot','canEdit','logout','page','pill','table','teamName','paginatedTable','loadCertInLatest'])assert.match(html,new RegExp('function\\s+'+fn+'\\s*\\('),`Missing frontend function: ${fn}`);
- assert.match(html,/await\s+boot\s*\(\s*\)/,'Authentication flow must await boot() after successful setup/login');
+ assert.match(html,/await\s+boot\s*\(\s*(?:profile|result\.user)\s*\)/,'Authentication flow must await boot() with the authenticated user profile');
+ assert.match(html,/function\s+showAuthenticatedShell\s*\(/,'The authenticated shell must be displayed before dashboard data is fully loaded');
+ assert.match(html,/Your session is being retained/,'Transient startup failures must not discard a valid session token');
  assert.match(html,/!\['admin','superadmin'\]\.includes\(me\.role\)/,'Admin-only modules must remain restricted to Admin and Super Admin');
  assert.match(html,/id="feedScheduleStatus"/,'Feed schedule status must remain in Feed Configuration');
  assert.match(html,/onclick="saveSources\(\)"/,'Source catalog must expose an explicit Save source settings action');
