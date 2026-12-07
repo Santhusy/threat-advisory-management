@@ -82,7 +82,10 @@ test('React dashboard uses a bounded summary endpoint, not the full workspace re
   assert.ok(app.includes('}, 60000)'));
   assert.ok(app.includes('document.visibilityState'));
   assert.ok(server.includes("u.pathname==='/api/dashboard-summary'"));
-  assert.ok(server.includes('.slice(0,8).map(row=>({'));
+  assert.ok(server.includes('.slice(0,30).map(row=>({'));
+  assert.ok(server.includes("teamStatusSummary"));
+  assert.ok(server.includes("watchlistCounts"));
+  assert.ok(server.includes("watchlist:highRisk.slice(0,500)"));
 });
 
 test('dashboard summary is scoped through the existing team access service', () => {
@@ -210,4 +213,54 @@ test('React Reports Excel XML serializer uses valid JavaScript string escaping',
   const modules = read('frontend/src/ModulePages.jsx');
   assert.ok(modules.includes('ss:Type=\\"String\\"'));
   assert.equal(modules.includes('ss:Type=\\\\"String\\\\"'), false);
+});
+
+
+test('React workspace restores the legacy dashboard layout and keeps its dashboard response bounded', () => {
+  const app = read('frontend/src/App.jsx');
+  const server = read('src/server.js');
+  for (const label of [
+    'Security overview', 'High-risk CVE / EPSS watchlist',
+    'Team and action status overview', 'Remediation status distribution',
+    'Impacts by team', 'Latest impact findings', 'Awaiting verification',
+    'Refresh impact scan'
+  ]) assert.ok(app.includes(label), 'Missing legacy dashboard element: ' + label);
+  for (const field of ['teamStatusSummary', 'watchlistCounts', 'awaitingVerification', 'watchlistTotal']) {
+    assert.ok(server.includes(field), 'Missing bounded dashboard summary field: ' + field);
+  }
+  assert.ok(app.includes('api("/api/dashboard-summary"'));
+  assert.equal(app.includes('api("/api/dashboard-data"'), false);
+});
+
+test('React Product Management contains Product and Inventory tabs instead of separate sidebar items', () => {
+  const app = read('frontend/src/App.jsx');
+  const modules = read('frontend/src/ModulePages.jsx');
+  assert.ok(app.includes('id: "products", label: "Product Management"'));
+  assert.equal(app.includes('id: "inventory"'), false);
+  assert.ok(modules.includes('function ProductManagementPage({ user, initialTab })'));
+  assert.ok(modules.includes('>Product Management</button>'));
+  assert.ok(modules.includes('>Product Inventory</button>'));
+  assert.ok(modules.includes('<ProductsPage user={user} />'));
+  assert.ok(modules.includes('<InventoryPage user={user} />'));
+  assert.ok(modules.includes('case "inventory": return <ProductManagementPage user={user} initialTab="inventory" />'));
+});
+
+test('React Team Management restores the legacy Team and User Management tabs', () => {
+  const modules = read('frontend/src/ModulePages.jsx');
+  assert.ok(modules.includes('aria-label="Team Management modules"'));
+  assert.ok(modules.includes('>Team Management</button>'));
+  assert.ok(modules.includes('>User Management</button>'));
+  assert.ok(modules.includes('initialTab="teams"'));
+  assert.ok(modules.includes('initialTab="users"'));
+});
+
+test('React shell restores legacy topbar, sidebar collapse, notification panel and responsive shell styles', () => {
+  const app = read('frontend/src/App.jsx');
+  const styles = read('frontend/src/styles.css');
+  for (const text of ['legacy-theme-toggle', 'legacy-user-role', 'legacy-notification-button', 'legacy-signout-button', 'legacy-sidebar-collapse', 'Assigned advisory notifications']) {
+    assert.ok(app.includes(text), 'Missing legacy shell element: ' + text);
+  }
+  for (const style of ['.legacy-sidebar{', '.legacy-topbar{', '.legacy-kpi-grid{', '.legacy-watchlist-panel', '.legacy-chart-grid{', '.legacy-mobile-menu']) {
+    assert.ok(styles.includes(style), 'Missing legacy shell style: ' + style);
+  }
 });

@@ -568,21 +568,122 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
    const results=Array.isArray(dashboard.results)?dashboard.results:[];
    const inventory=Array.isArray(dashboard.inventory)?dashboard.inventory:[];
    const onPremInventory=Array.isArray(dashboard.onPremInventory)?dashboard.onPremInventory:[];
+   const teams=Array.isArray(dashboard.teams)?dashboard.teams:[];
+   const teamById=new Map(teams.map(team=>[String(team.id),team.name||'Unassigned']));
+   const remediation=dashboard.remediationSummary||{};
    const actionable=results.filter(row=>['IMPACTED','LIKELY IMPACTED','VERIFY MATCH'].includes(String(row.verdict||'').toUpperCase()));
-   const recentResults=[...actionable].sort((left,right)=>Date.parse(right.updatedAt||0)-Date.parse(left.updatedAt||0)).slice(0,8).map(row=>({
+   const recentResults=[...results].filter(row=>
+    ['IMPACTED','LIKELY IMPACTED','VERIFY MATCH'].includes(String(row.verdict||'').toUpperCase())||row.status==='Verified Patched'
+   ).sort((left,right)=>Date.parse(right.updatedAt||0)-Date.parse(left.updatedAt||0)).slice(0,30).map(row=>({
     id:row.id,cve:row.cve||row.advisoryId||'',advisoryId:row.advisoryId||'',
     component:row.component||'',product:row.product||'',verdict:row.verdict||'',
-    status:row.status||'Open',updatedAt:row.updatedAt||''
+    status:row.status||'Open',updatedAt:row.updatedAt||'',teamId:row.teamId||'',
+    teamName:teamById.get(String(row.teamId||''))||'Unassigned',notes:row.notes||''
    }));
+
+   const groupMap=new Map();
+   for(const row of results){
+    const teamId=String(row.teamId||'');
+    const status=String(row.status||'Open');
+    const verdict=String(row.verdict||'Unknown');
+    const key=teamId+'|'+status+'|'+verdict;
+    const item=groupMap.get(key)||{teamId,teamName:teamById.get(teamId)||'Unassigned',status,verdict,count:0};
+    item.count++;
+    groupMap.set(key,item);
+   }
+   const teamStatusSummary=[...groupMap.values()].sort((left,right)=>
+    left.teamName.localeCompare(right.teamName)||left.status.localeCompare(right.status)||left.verdict.localeCompare(right.verdict)
+   );
+
+   const rules=dashboard.priorityRules||{};
+   const isKev=row=>row?.kev===true||['yes','true','1'].includes(String(row?.kev||'').toLowerCase());
+   const numeric=value=>value!==undefined&&value!==null&&value!==''&&Number.isFinite(Number(value));
+   const watchPriority=row=>{
+    if(isKev(row))return 'Critical';
+    const cvss=numeric(row.cvss)?Number(row.cvss):null;
+    const epss=numeric(row.epss)?Number(row.epss):null;
+    if(cvss!==null&&cvss>=Number(rules.critical?.cvss??9))return 'Critical';
+    if(cvss!==null&&cvss>=Number(rules.high?.cvss??7))return 'High';
+    if(epss!==null&&epss>=Number(rules.epssThreshold??0.1))return 'High';
+    return '';
+   };
+   const watchKey=row=>{
+    const cve=String(row.cve||row.advisoryId||'').trim().toUpperCase();
+    const component=String(row.component||'').trim().toLowerCase();
+    return cve?cve+'|'+component:'';
+   };
+   const advisoryByKey=new Map();
+   advisories.forEach(row=>{
+    const key=watchKey(row);
+    if(key&&!advisoryByKey.has(key))advisoryByKey.set(key,row);
+   });
+   const matchedAdvisories=new Set();
+   const candidates=[];
+   const preferred=(value,fallback)=>value!==undefined&&value!==null&&value!==''?value:fallback;
+   results.forEach(row=>{
+    const key=watchKey(row),advisory=key?advisoryByKey.get(key):null;
+    if(key&&advisory)matchedAdvisories.add(key);
+    const merged=advisory?{...advisory,...row}: {...row};
+    for(const field of ['cvss','epss','epssPercentile','kev','component','source']){
+     merged[field]=preferred(row[field],advisory?.[field]);
+    }
+    merged.cve=preferred(row.cve,advisory?.cve||advisory?.advisoryId);
+    merged.advisoryId=preferred(row.advisoryId,advisory?.advisoryId);
+    merged.product=row.product||'—';
+    merged.priority=watchPriority(merged);
+    if(merged.priority)candidates.push(merged);
+   });
+   advisoryByKey.forEach((advisory,key)=>{
+    if(matchedAdvisories.has(key))return;
+    const row={...advisory,product:'—',verdict:'NO PRODUCT USES THIS COMPONENT',status:'Not assessed'};
+    row.priority=watchPriority(row);
+    if(row.priority)candidates.push(row);
+   });
+   const uniqueWatch=new Map();
+   candidates.forEach(row=>{
+    const key=watchKey(row)+'|'+String(row.product||'—').toLowerCase();
+    if(key&&!uniqueWatch.has(key))uniqueWatch.set(key,row);
+   });
+   const highRisk=[...uniqueWatch.values()].sort((left,right)=>{
+    const priority=(left.priority==='Critical'?0:1)-(right.priority==='Critical'?0:1);
+    if(priority)return priority;
+    const lc=numeric(left.cvss)?Number(left.cvss):-1,rc=numeric(right.cvss)?Number(right.cvss):-1;
+    if(lc!==rc)return rc-lc;
+    const le=numeric(left.epss)?Number(left.epss):-1,re=numeric(right.epss)?Number(right.epss):-1;
+    return re-le;
+   });
+   const cveSet=rows=>new Set(rows.map(row=>String(row.cve||row.advisoryId||'').trim().toUpperCase()).filter(Boolean));
+   const criticalRows=highRisk.filter(row=>row.priority==='Critical');
+   const highRows=highRisk.filter(row=>row.priority==='High');
+   const watchlistCounts={
+    total:cveSet(highRisk).size,
+    criticalHigh:cveSet(highRisk).size,
+    critical:cveSet(criticalRows).size,
+    high:cveSet(highRows).size,
+    kev:cveSet(highRisk.filter(isKev)).size,
+    highEpss:cveSet(highRisk.filter(row=>numeric(row.epss)&&Number(row.epss)>=Number(rules.epssThreshold??0.1))).size
+   };
    return send(res,200,{
     summary:{
      advisories:advisories.length,
-     critical:advisories.filter(row=>String(row.severity||'').toLowerCase()==='critical'||String(row.priority||'').toLowerCase()==='critical'||(row.cvss!==undefined&&row.cvss!==null&&row.cvss!==''&&Number(row.cvss)>=9)).length,
-     inventoryComponents:inventory.length+onPremInventory.length,
-     impacted:results.filter(row=>String(row.verdict||'').toUpperCase()==='IMPACTED'&&!['Verified Patched','Not Affected','False positive','Accepted risk'].includes(row.status)).length,
+     critical:advisories.filter(row=>String(row.severity||'').toLowerCase()==='critical'||String(row.priority||'').toLowerCase()==='critical'||(numeric(row.cvss)&&Number(row.cvss)>=9)).length,
+     inventoryComponents:Number(inventory.length+onPremInventory.length),
+     impacted:results.filter(row=>String(row.verdict||'').toUpperCase()==='IMPACTED').length,
      needsReview:results.filter(row=>['LIKELY IMPACTED','VERIFY MATCH'].includes(String(row.verdict||'').toUpperCase())).length,
-     verifiedPatched:results.filter(row=>row.status==='Verified Patched').length
+     verifiedPatched:Number(remediation.patched??results.filter(row=>row.status==='Verified Patched').length),
+     awaitingVerification:Number((remediation.patchApplied||0)+(remediation.validationPending||0))
     },
+    teams:teams.map(team=>({id:team.id,name:team.name||'Unassigned'})),
+    teamStatusSummary,
+    watchlist:highRisk.slice(0,500).map(row=>({
+     id:row.id||'',cve:row.cve||row.advisoryId||'',advisoryId:row.advisoryId||'',
+     component:row.component||'',product:row.product||'—',cvss:row.cvss??null,
+     epss:row.epss??null,epssPercentile:row.epssPercentile??null,kev:row.kev||false,
+     verdict:row.verdict||'Not assessed',status:row.status||'Open',priority:row.priority,
+     source:row.source||''
+    })),
+    watchlistTotal:highRisk.length,
+    watchlistCounts,
     recentResults,
     updatedAt:dashboard.updatedAt||null
    });
