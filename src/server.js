@@ -383,6 +383,7 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
    const snapshot=impactScanScheduler.snapshot(),requestedJobId=String(u.searchParams.get('jobId')||'');
    if(!requestedJobId||requestedJobId!==String(snapshot.jobId||''))return send(res,409,{error:'The requested inventory scan is no longer the latest job. Refresh the workspace and retry.'});
    if(snapshot.status!=='Completed')return send(res,409,{error:'Inventory impact analysis has not completed yet.',status:snapshot.status});
+   if(!snapshot.product||!Array.isArray(snapshot.components)||!snapshot.components.length)return send(res,409,{error:'This scan updates the full workspace and requires a full data refresh.'});
    const payload=buildInventoryImpactRefreshPayload({snapshot,db,user:a.user,teamScopedResults,isCrossTeamUser,userTeamSet,norm});
    return send(res,200,payload);
   }
