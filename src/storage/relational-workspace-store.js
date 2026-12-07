@@ -273,6 +273,39 @@ function createRelationalWorkspaceStore() {
     };
   }
 
+  async function getInventoryAnalysisStatus(executor, options = {}) {
+    const ids = Array.isArray(options.ids) ? [...new Set(options.ids.map(String).filter(Boolean))] : [];
+    const includeAll = options.includeAll === true;
+    const teamIds = Array.isArray(options.teamIds) ? options.teamIds.map(String) : [];
+    const allIds = ids.length === 0;
+    const inventoryRows = await executor`
+      SELECT scope, payload
+      FROM threavise_inventory_components
+      WHERE (${includeAll} OR team_id = ANY(${teamIds}::text[]))
+        AND (${allIds} OR id = ANY(${ids}::text[]))
+      ORDER BY sort_order, id
+    `;
+    const visibleIds = inventoryRows
+      .map(row => String(row.payload?.id || ''))
+      .filter(Boolean);
+    if (!visibleIds.length) return { items: [], results: [] };
+
+    const resultRows = await executor`
+      SELECT payload
+      FROM threavise_impact_results
+      WHERE inventory_item_id = ANY(${visibleIds}::text[])
+        AND (${includeAll} OR team_id = ANY(${teamIds}::text[]))
+      ORDER BY sort_order DESC, id
+    `;
+    return {
+      items: inventoryRows.map(row => ({
+        ...row.payload,
+        scope: String(row.scope || row.payload?.scope || 'product')
+      })),
+      results: resultRows.map(row => row.payload)
+    };
+  }
+
   async function listInventory(executor, options = {}) {
     const includeAll = options.includeAll === true;
     const teamIds = Array.isArray(options.teamIds) ? options.teamIds.map(String) : [];
@@ -397,7 +430,7 @@ function createRelationalWorkspaceStore() {
     return { mode:'postgres-relational', migrated:!!fingerprints, collections:fingerprints ? Object.keys(fingerprints) : [] };
   }
 
-  return { initialize, prepareForWrite, writePrepared, markCommitted, changedCollections, listProducts, listInventory, listImpactResults, getStatus };
+  return { initialize, prepareForWrite, writePrepared, markCommitted, changedCollections, listProducts, listInventory, getInventoryAnalysisStatus, listImpactResults, getStatus };
 }
 
 module.exports = { createRelationalWorkspaceStore, prepareSnapshot };
