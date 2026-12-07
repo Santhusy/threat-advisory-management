@@ -411,6 +411,21 @@ function ThreatIntelligencePage({ user, section = "feeds" }) {
     } catch (requestError) { setError(shortError(requestError)); }
     finally { setBusy(false); }
   }
+  async function testRss() {
+    setError(""); setNotice("");
+    const line = rssText.split(/\r?\n/).map(value => value.trim()).find(Boolean);
+    if (!line) { setError("Enter an RSS / Atom feed before testing it."); return; }
+    const parts = line.split("|");
+    const url = (parts.length > 1 ? parts.slice(1).join("|") : parts[0]).trim();
+    if (!/^https?:\/\//i.test(url)) { setError("Enter a valid HTTP or HTTPS RSS / Atom URL."); return; }
+    setBusy(true);
+    try {
+      const result = await api("/api/feeds/test-rss", { method: "POST", body: { url } });
+      setNotice("RSS feed test completed. " + Number(result.items || result.recordsFound || 0).toLocaleString() + " item(s) detected.");
+    } catch (requestError) { setError(shortError(requestError)); }
+    finally { setBusy(false); }
+  }
+
   async function saveFeedConfig(event) {
     event.preventDefault(); setBusy(true); setError(""); setNotice("");
     const rssFeeds = [];
@@ -502,7 +517,7 @@ function ThreatIntelligencePage({ user, section = "feeds" }) {
   }
   async function testSource() {
     try {
-      const result = await api("/api/source-test", { method: "POST", body: { url: sourceForm.listingUrl || sourceForm.url, listingUrl: sourceForm.listingUrl, type: sourceForm.type, parser: sourceForm.parser } });
+      const result = await api("/api/feeds/test-rss", { method: "POST", body: { url: sourceForm.listingUrl || sourceForm.url, listingUrl: sourceForm.listingUrl, type: sourceForm.type, parser: sourceForm.parser } });
       setNotice("Source test completed: " + result.recordsFound + " record(s) detected.");
     } catch (requestError) { setError(shortError(requestError)); }
   }
@@ -558,7 +573,7 @@ function ThreatIntelligencePage({ user, section = "feeds" }) {
               <label className="inline-check"><input type="checkbox" checked={feedConfig.autoScan} onChange={e => setFeedConfig({ ...feedConfig, autoScan: e.target.checked })} /> Auto-scan after promotion</label>
             </div>
             <Field label="RSS / Atom feeds — one per line: Feed name | URL" wide><textarea rows="5" value={rssText} onChange={e => setRssText(e.target.value)} placeholder={"The Hacker News | https://example.com/security/rss.xml"} /></Field>
-            <div className="field-wide module-form-actions"><span className="table-sub">Saved API keys are masked by the server. Leave the NVD key blank to retain the configured value.</span><button className="primary-button" type="submit" disabled={busy}>{busy ? "Saving…" : "Save feed configuration"}</button></div>
+            <div className="field-wide module-form-actions"><span className="table-sub">Saved API keys are masked by the server. Leave the NVD key blank to retain the configured value.</span><button className="secondary-button" type="button" onClick={testRss} disabled={busy}>Test first RSS feed</button><button className="primary-button" type="submit" disabled={busy}>{busy ? "Saving…" : "Save feed configuration"}</button></div>
           </form>
         </Card>}
       </>}
