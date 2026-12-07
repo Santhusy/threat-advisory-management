@@ -366,30 +366,55 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
 
   if(req.method==='GET'&&u.pathname==='/api/inventory-items'){
    const elevated=isCrossTeamUser(a.user),allowed=userTeamSet(a.user);
-   const inventory=(db.inventory||[]).filter(item=>elevated||allowed.has(String(item.teamId||'')));
-   const productIds=new Set(inventory.map(item=>String(item.productId||item.productMasterId||'')).filter(Boolean));
-   const productNames=new Set(inventory.map(item=>norm(item.product)).filter(Boolean));
-   const visibleProducts=(db.products||[]).filter(product=>elevated||allowed.has(String(product.teamId||''))||productIds.has(String(product.id||''))||productNames.has(norm(product.name)));
+   const requestedTeam=String(u.searchParams.get('teamId')||'');
+   if(requestedTeam&&!elevated&&!allowed.has(requestedTeam))return send(res,403,{error:'You can only view inventory for your assigned teams.'});
+   const queryOptions={
+    includeAll:elevated,
+    teamIds:[...allowed],
+    teamId:requestedTeam,
+    productId:String(u.searchParams.get('productId')||''),
+    search:String(u.searchParams.get('q')||''),
+    page:Number(u.searchParams.get('page')||1),
+    pageSize:Number(u.searchParams.get('pageSize')||200)
+   };
+   let inventory,products,total=0,page=1,pageSize=200;
+   if(postgresStateStore.enabled){
+    const [inventoryPage,productPage]=await Promise.all([
+     postgresStateStore.listInventory(queryOptions),
+     postgresStateStore.listProducts({includeAll:elevated,teamIds:[...allowed]})
+    ]);
+    inventory=inventoryPage.items;total=inventoryPage.total;page=inventoryPage.page;pageSize=inventoryPage.pageSize;
+    products=productPage.products;
+   }else{
+    inventory=(db.inventory||[]).filter(item=>(elevated||allowed.has(String(item.teamId||'')))&&(!requestedTeam||String(item.teamId||'')===requestedTeam)&&(!queryOptions.productId||String(item.productId||'')===queryOptions.productId)&&(!queryOptions.search||[item.product,item.component,item.version].join(' ').toLowerCase().includes(queryOptions.search.toLowerCase())));
+    total=inventory.length;page=queryOptions.page;pageSize=Math.min(200,Math.max(1,queryOptions.pageSize));
+    inventory=inventory.slice((page-1)*pageSize,page*pageSize);
+    products=(db.products||[]).filter(product=>elevated||allowed.has(String(product.teamId||'')));
+   }
    const visibleTeams=(teams||[]).filter(team=>elevated||allowed.has(String(team.id||'')));
    const visibleUsers=(users||[]).filter(user=>user.active!==false&&(elevated||(user.teamIds||[]).some(id=>allowed.has(String(id)))));
-   return send(res,200,{inventory,products:visibleProducts,teams:visibleTeams,users:visibleUsers.map(cleanUser),updatedAt:db.updatedAt||null});
+   return send(res,200,{inventory,products,teams:visibleTeams,users:visibleUsers.map(cleanUser),total,page,pageSize,updatedAt:db.updatedAt||null});
   }
   if(req.method==='GET'&&u.pathname==='/api/products'){
    if(!requireRole(a,res,['admin']))return;
    const visibleUsers=a.user.role==='superadmin'
     ? users.filter(x=>x.active!==false)
     : users.filter(x=>x.active!==false&&(!['admin','superadmin'].includes(x.role)||x.id===a.user.id));
-   const inventoryCounts=Object.create(null);
-   for(const item of db.inventory||[]){
-    let productId=String(item.productId||item.productMasterId||'');
-    if(!productId){
-     const linked=(db.products||[]).find(product=>norm(product.name)===norm(item.product));
-     productId=String(linked?.id||'');
+   let products,inventoryCounts;
+   if(postgresStateStore.enabled){
+    const result=await postgresStateStore.listProducts({includeAll:true});
+    products=result.products;inventoryCounts=result.inventoryCounts;
+   }else{
+    products=db.products||[];inventoryCounts=Object.create(null);
+    for(const item of db.inventory||[]){
+     let productId=String(item.productId||item.productMasterId||'');
+     if(!productId){const linked=products.find(product=>norm(product.name)===norm(item.product));productId=String(linked?.id||'');}
+     if(productId)inventoryCounts[productId]=(inventoryCounts[productId]||0)+1;
     }
-    if(productId)inventoryCounts[productId]=(inventoryCounts[productId]||0)+1;
    }
-   return send(res,200,{products:db.products||[],teams,users:visibleUsers.map(cleanUser),inventoryCounts});
+   return send(res,200,{products,teams,users:visibleUsers.map(cleanUser),inventoryCounts});
   }
+
   if(req.method==='POST'&&u.pathname==='/api/products'){
    if(!requireRole(a,res,['admin']))return;
    const b=await body(req),name=String(b.name||'').trim(),team=teams.find(t=>t.id===b.teamId);
@@ -458,6 +483,35 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
    const id=u.pathname.split('/').pop(),removed=db.inventory.find(x=>x.id===id);
    if(!removed)return send(res,404,{error:'Inventory component not found.'});
    db.inventory=db.inventory.filter(x=>x.id!==id);saveDb();return send(res,200,{ok:true,scanRequired:true});
+  }
+  if(req.method==='GET'&&u.pathname==='/api/impact-results'){
+   const elevated=isCrossTeamUser(a.user),allowed=userTeamSet(a.user);
+   const requestedTeam=String(u.searchParams.get('teamId')||'');
+   if(requestedTeam&&!elevated&&!allowed.has(requestedTeam))return send(res,403,{error:'You can only view findings for your assigned teams.'});
+   const queryOptions={
+    includeAll:elevated,
+    teamIds:[...allowed],
+    teamId:requestedTeam,
+    verdict:String(u.searchParams.get('verdict')||''),
+    status:String(u.searchParams.get('status')||''),
+    search:String(u.searchParams.get('q')||''),
+    page:Number(u.searchParams.get('page')||1),
+    pageSize:Number(u.searchParams.get('pageSize')||50),
+    sort:String(u.searchParams.get('sort')||'updated_at'),
+    direction:String(u.searchParams.get('direction')||'desc')
+   };
+   if(postgresStateStore.enabled){
+    const result=await postgresStateStore.listImpactResults(queryOptions);
+    return send(res,200,{...result,updatedAt:db.updatedAt||null});
+   }
+   const filtered=teamScopedResults(a.user).filter(row=>
+    (!requestedTeam||String(row.teamId||'')===requestedTeam)&&
+    (!queryOptions.verdict||row.verdict===queryOptions.verdict)&&
+    (!queryOptions.status||String(row.status||'Open')===queryOptions.status)&&
+    (!queryOptions.search||[row.cve,row.component,row.product,row.matched].join(' ').toLowerCase().includes(queryOptions.search.toLowerCase()))
+   );
+   const page=Math.max(1,queryOptions.page),pageSize=Math.min(200,Math.max(1,queryOptions.pageSize));
+   return send(res,200,{items:filtered.slice((page-1)*pageSize,page*pageSize),total:filtered.length,page,pageSize,updatedAt:db.updatedAt||null});
   }
   if(req.method==='GET'&&u.pathname==='/api/inventory-impact-refresh'){
    const snapshot=impactScanScheduler.snapshot(),requestedJobId=String(u.searchParams.get('jobId')||'');
