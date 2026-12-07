@@ -54,7 +54,7 @@ async function handleAuthenticationRoute(req, res, u, deps) {
     };
     setUsers([user]);
     writeUsers();
-    const token = createSession(user.id);
+    const token = await createSession(user.id);
     send(res, 200, { ok: true, user: cleanUser(user), token });
     return true;
   }
@@ -73,7 +73,7 @@ async function handleAuthenticationRoute(req, res, u, deps) {
       return true;
     }
     authSucceeded(attempt);
-    const token = createSession(user.id);
+    const token = await createSession(user.id);
     send(res, 200, { ok: true, user: cleanUser(user), token });
     return true;
   }
@@ -92,7 +92,7 @@ async function handleAuthenticationRoute(req, res, u, deps) {
       send(res, 403, { error: 'This account is no longer active.' });
       return true;
     }
-    const token = createSession(user.id);
+    const token = await createSession(user.id);
     send(res, 200, { ok: true, user: cleanUser(user), token });
     return true;
   }
