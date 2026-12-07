@@ -9,7 +9,7 @@ function impactIdentityKeys(record, norm = value => String(value || '').trim().t
     if (key) keys.add(key);
   };
   const addAliases = value => {
-    for (const alias of String(value || '').split(/[,;\\n]+/)) add(alias);
+    for (const alias of String(value || '').split(/[,;]/)) add(alias);
   };
 
   add(record.component);
@@ -44,7 +44,7 @@ function impactIdentityKeys(record, norm = value => String(value || '').trim().t
     add(purl);
     const withoutVersion = purl.split('@').slice(0, purl.startsWith('pkg:') ? 1 : -1).join('@');
     if (withoutVersion) add(withoutVersion);
-    const packagePath = purl.replace(/^pkg:[^/]+\\//i, '').split('@')[0];
+    const packagePath = purl.replace(/^pkg:[^/]+[/]/i, '').split('@')[0];
     if (packagePath) {
       add(packagePath);
       add(packagePath.split('/').pop());
