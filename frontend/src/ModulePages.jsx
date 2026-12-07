@@ -74,8 +74,8 @@ export default function ModulePage({ pageId, user }) {
   const admin = elevated(user);
   const superAdmin = String(user?.role || "").toLowerCase() === "superadmin";
   switch (pageId) {
-    case "products": return <ProductsPage user={user} />;
-    case "inventory": return <InventoryPage user={user} />;
+    case "products": return <ProductManagementPage user={user} />;
+    case "inventory": return <ProductManagementPage user={user} initialTab="inventory" />;
     case "feeds": return admin ? <ThreatIntelligencePage user={user} section="feeds" /> : <EmptyRows>Administrator access is required for Threat Intelligence.</EmptyRows>;
     case "sources": return admin ? <ThreatIntelligencePage user={user} section="sources" /> : <EmptyRows>Administrator access is required for Source Catalog.</EmptyRows>;
     case "priority": return admin ? <ThreatIntelligencePage user={user} section="priority" /> : <EmptyRows>Administrator access is required for Risk Prioritization.</EmptyRows>;
@@ -88,6 +88,23 @@ export default function ModulePage({ pageId, user }) {
     case "reports": return admin ? <ReportsPage user={user} /> : <EmptyRows>Administrator access is required for Reports.</EmptyRows>;
     default: return <EmptyRows>This module is not available.</EmptyRows>;
   }
+}
+
+function ProductManagementPage({ user, initialTab }) {
+  const admin = elevated(user);
+  const [tab, setTab] = useState(initialTab || (admin ? "products" : "inventory"));
+  useEffect(() => {
+    setTab(initialTab || (admin ? "products" : "inventory"));
+  }, [initialTab, admin]);
+  return (
+    <section className="legacy-module-page">
+      <div className="module-tabs legacy-module-tabs" role="tablist" aria-label="Product Management modules">
+        {admin && <button type="button" role="tab" aria-selected={tab === "products"} className={tab === "products" ? "active" : ""} onClick={() => setTab("products")}>Product Management</button>}
+        <button type="button" role="tab" aria-selected={tab === "inventory"} className={tab === "inventory" ? "active" : ""} onClick={() => setTab("inventory")}>Product Inventory</button>
+      </div>
+      {tab === "products" && admin ? <ProductsPage user={user} /> : <InventoryPage user={user} />}
+    </section>
+  );
 }
 
 function ProductsPage({ user }) {
@@ -1546,11 +1563,10 @@ function AdministrationPage({ user, initialTab = "users" }) {
       <PageHeading eyebrow={initialTab === "settings" ? "PLATFORM CONFIGURATION" : "ACCESS CONTROL"} title={tab === "settings" ? "Configurations" : tab === "teams" ? "Team Management" : "User Management"} description={tab === "settings" ? "Manage database health, Google Workspace sign-on, and SMTP email delivery." : tab === "teams" ? "Create teams and maintain the team membership structure." : "Manage user accounts, roles, SPOCs, and team access."} />
       <ModuleError error={error} retry={load} />
       {notice && <div className="success-notice">{notice}<button type="button" onClick={() => setNotice("")}>Dismiss</button></div>}
-      <div className="module-tabs" role="tablist">
-        <button className={tab === "users" ? "active" : ""} onClick={() => setTab("users")} type="button">Users</button>
-        <button className={tab === "teams" ? "active" : ""} onClick={() => setTab("teams")} type="button">Teams</button>
-        {superAdmin && <button className={tab === "settings" ? "active" : ""} onClick={() => setTab("settings")} type="button">Authentication & Email</button>}
-      </div>
+      {initialTab !== "settings" && <div className="module-tabs legacy-module-tabs" role="tablist" aria-label="Team Management modules">
+        <button className={tab === "teams" ? "active" : ""} onClick={() => setTab("teams")} type="button" role="tab" aria-selected={tab === "teams"}>Team Management</button>
+        <button className={tab === "users" ? "active" : ""} onClick={() => setTab("users")} type="button" role="tab" aria-selected={tab === "users"}>User Management</button>
+      </div>}
       {tab === "users" && <Card title="User accounts" description="Roles and team membership determine application access."
         actions={<button className="primary-button" type="button" onClick={() => editUser()}>+ Add user</button>}>
         {loading ? <ModuleLoading /> : <DataTable columns={[
