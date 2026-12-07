@@ -20,6 +20,10 @@ function createDisabledStore() {
     get: (_key, fallback) => fallback,
     bind: (_key, value) => value,
     set: () => false,
+    upsertSession: async () => {},
+    getSession: async () => null,
+    deleteSession: async () => {},
+    deleteSessionsForUser: async () => {},
     hasPendingWrites: () => false,
     flush: async () => {},
     getStatus: () => ({ mode: 'json', initialized: false, pendingDocuments: 0, importedKeys: [] }),
@@ -68,6 +72,15 @@ function createPostgresStateStore(options = {}) {
         updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       )
     `;
+    await sql`
+      CREATE TABLE IF NOT EXISTS threavise_app_sessions (
+        token_hash TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        expires_at TIMESTAMPTZ NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `;
+    await sql`CREATE INDEX IF NOT EXISTS threavise_app_sessions_user_id_idx ON threavise_app_sessions (user_id)`;
 
     const initialEntries = Object.entries(initialDocuments);
     const imported = [];
@@ -110,6 +123,43 @@ function createPostgresStateStore(options = {}) {
     initialized = true;
     lastError = null;
     return { documents: Object.fromEntries(documents), importedKeys: [...importedKeys] };
+  }
+
+  async function upsertSession(key, userId, expiresAt) {
+    if (!initialized) throw new Error('PostgreSQL state store has not been initialized.');
+    const expiry = expiresAt instanceof Date ? expiresAt : new Date(Number(expiresAt));
+    if (!Number.isFinite(expiry.getTime())) throw new TypeError('Session expiry is invalid.');
+    await sql`
+      INSERT INTO threavise_app_sessions (token_hash, user_id, expires_at)
+      VALUES (${String(key)}, ${String(userId)}, ${expiry})
+      ON CONFLICT (token_hash)
+      DO UPDATE SET user_id = EXCLUDED.user_id, expires_at = EXCLUDED.expires_at
+    `;
+  }
+
+  async function getSession(key) {
+    if (!initialized) throw new Error('PostgreSQL state store has not been initialized.');
+    const rows = await sql`
+      SELECT user_id, expires_at
+      FROM threavise_app_sessions
+      WHERE token_hash = ${String(key)} AND expires_at > NOW()
+      LIMIT 1
+    `;
+    const row = rows[0];
+    if (!row) return null;
+    const expiresAt = row.expires_at instanceof Date ? row.expires_at.getTime() : Date.parse(row.expires_at);
+    if (!Number.isFinite(expiresAt) || expiresAt <= Date.now()) return null;
+    return { userId: String(row.user_id), expiresAt };
+  }
+
+  async function deleteSession(key) {
+    if (!initialized) throw new Error('PostgreSQL state store has not been initialized.');
+    await sql`DELETE FROM threavise_app_sessions WHERE token_hash = ${String(key)}`;
+  }
+
+  async function deleteSessionsForUser(userId) {
+    if (!initialized) throw new Error('PostgreSQL state store has not been initialized.');
+    await sql`DELETE FROM threavise_app_sessions WHERE user_id = ${String(userId)}`;
   }
 
   function has(key) {
@@ -201,6 +251,10 @@ function createPostgresStateStore(options = {}) {
     get,
     bind,
     set,
+    upsertSession,
+    getSession,
+    deleteSession,
+    deleteSessionsForUser,
     hasPendingWrites: () => pending.size > 0 || !!flushing,
     flush,
     getStatus,
