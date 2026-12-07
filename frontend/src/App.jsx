@@ -296,6 +296,9 @@ function Sidebar({ user, activePage, collapsed, mobileOpen, onNavigate, onToggle
           <span className="nav-icon">{item.icon}</span><span className="legacy-nav-label">{item.label}</span>
         </button>)}
       </nav>
+      <div className="legacy-sidebar-footer">
+        <a className="legacy-sidebar-old-workspace" href="/legacy/">Open legacy workspace ↗</a>
+      </div>
     </aside>
   );
 }
