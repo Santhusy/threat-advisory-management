@@ -1122,7 +1122,6 @@ function ReportsPage({ user }) {
     return value === true || ["yes", "true", "1", "listed"].includes(String(value ?? "").toLowerCase());
   };
   const activeStatuses = ["open", "acknowledged", "in progress", "patch applied", "validation pending"];
-  const terminalStatuses = ["verified patched", "not affected", "accepted risk", "false positive", "n/a", "closed"];
   const active = rows.filter(row => activeStatuses.includes(String(row.status || "").toLowerCase()));
   const identified = rows.filter(row => String(row.status || "").toLowerCase() !== "verified patched");
   const critical = rows.filter(row => severityOf(row) === "Critical").length;
@@ -1328,14 +1327,6 @@ function ReportsPage({ user }) {
     const url = URL.createObjectURL(new Blob([content], { type }));
     const link = document.createElement("a"); link.href = url; link.download = fileName + extension; link.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-  }
-
-  function BarRows({ items, max }) {
-    return <div className="reports-bar-list">{items.map(item => <div className="reports-bar-row" key={item[0]}>
-      <span className="reports-bar-label" title={item[0]}>{item[0]}</span>
-      <span className="reports-bar-track"><i style={{ width: ((Number(item[1]) || 0) / Math.max(1, max) * 100) + "%" }} /></span>
-      <strong className="reports-bar-value">{item[1]}</strong>
-    </div>)}</div>;
   }
 
   const trendMax = Math.max(1, ...trendHistory.flatMap(item => [Number(item.identified) || 0, Number(item.patched) || 0]));
