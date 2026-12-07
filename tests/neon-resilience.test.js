@@ -41,21 +41,37 @@ test('PostgreSQL operations recover from Neon idle-compute disconnects', () => {
   assert.ok(storeSource.includes("'08006'"));
   assert.ok(storeSource.includes("withConnectionRetry('get-session'"));
   assert.ok(storeSource.includes("withConnectionRetry('flush-state-documents'"));
-  assert.ok(storeSource.includes('async function checkHealth()'));
+  assert.ok(storeSource.includes('async function checkHealth(options = {})'));
+  assert.ok(storeSource.includes("const probeSql = createClient(connectionString"));
+  assert.ok(storeSource.includes("probeSql.end({ timeout: 1 })"));
 });
 
-test('Super Admin can check the running application database target without exposing credentials', () => {
+test('Super Admin database diagnostics bypass database-backed session lookup and always return a bounded response', () => {
   assert.ok(server.includes("u.pathname==='/api/admin/storage-health'"));
   const routeStart = server.indexOf("if(req.method==='GET'&&u.pathname==='/api/admin/storage-health')");
+  const authGate = server.indexOf("const a=await requireAuth(req,res);if(!a)return;");
   const routeEnd = server.indexOf("if(req.method==='GET'&&u.pathname==='/api/admin/auth-config')", routeStart);
-  assert.ok(routeStart >= 0 && routeEnd > routeStart);
+  assert.ok(routeStart >= 0 && authGate > routeStart, 'health route must run before database-backed session validation');
+  assert.ok(routeEnd > routeStart);
   const route = server.slice(routeStart, routeEnd);
-  assert.ok(route.includes("requireRole(a,res,['superadmin'])"));
-  assert.ok(route.includes('postgresStateStore.checkHealth()'));
+  assert.ok(route.includes('cachedSessionUser(req)'));
+  assert.ok(route.includes("healthUser.role!=='superadmin'"));
+  assert.ok(route.includes('postgresStateStore.checkHealth({timeoutMs:8000})'));
+  assert.ok(route.includes('probeTimeoutMs=11000'));
+  assert.ok(route.includes('sendHttp(res,503'));
   assert.ok(!route.includes('connectionString'));
   assert.ok(!/password\\s*:/i.test(route));
   assert.ok(markup.includes('id="storageHealthStatus"'));
+  assert.ok(markup.includes('id="storageHealthButton"'));
   assert.ok(markup.includes('onclick="checkStorageHealth()"'));
   assert.ok(frontend.includes("api('/api/admin/storage-health'"));
-  assert.ok(frontend.includes('Database connection check failed.'));
+  assert.ok(frontend.includes("undefined,'GET',14000"));
+  assert.ok(frontend.includes('button.disabled=true'));
+  assert.ok(frontend.includes('button.disabled=false'));
+  assert.ok(frontend.includes('Request timed out after '));
+  const apiStart = frontend.indexOf('async function api(url,body,method,timeoutMs=0){');
+  const apiEnd = frontend.indexOf('function showAuth(setup){',apiStart);
+  const apiHelper = frontend.slice(apiStart,apiEnd);
+  assert.ok(apiHelper.indexOf('result=await response.json()') < apiHelper.indexOf('if(timer)window.clearTimeout(timer)'),
+    'browser request timeout must remain active while reading the response body');
 });
