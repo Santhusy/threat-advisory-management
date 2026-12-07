@@ -20,54 +20,49 @@ test('feed-triggered impact scans are queued through the shared impact scan sche
   assert.ok(server.includes('queueImpactScan:options=>{if(!impactScanScheduler)'));
 });
 
-test('inventory uploads debounce for 300 seconds and reset the due time on every upload', () => {
-  assert.ok(scheduler.includes('function queueInventoryUploadScan(imported,productName,components)'));
-  assert.ok(scheduler.includes('function inventoryChangeDebounceMs(components,source)'));
-  assert.ok(scheduler.includes('debounceMs:inventoryChangeDebounceMs(components,source)'));
-  assert.ok(scheduler.includes("process.env.TREAVISE_SCAN_TEST_MODE==='1')return 25"));
-  assert.ok(scheduler.includes("source==='inventory-single-change'||normalizeImpactScanComponents(components).length<=1?500:300000"));
-  assert.ok(scheduler.includes("return queueInventoryChangeScan(productName,components,'inventory-upload',imported)"));
-  assert.ok(scheduler.includes('dueAt=new Date(Date.now()+Math.max(0,Number(meta.debounceMs)||0)).toISOString()'));
-  assert.ok(scheduler.includes('const mergedComponents=mergeImpactScanComponents(impactScanJobStatus.components,components)'));
-  assert.ok(scheduler.includes('components:mergedComponents,source:mergedSource'));
+test('inventory changes are saved with durable per-component jobs', () => {
+  const store = readServiceSource('../storage/postgres-state-store.js');
+  const worker = readServiceSource('inventory-impact-worker.js');
+  assert.ok(server.includes('persistInventoryAndQueueImpact'));
+  assert.ok(server.includes("persistInventoryAndQueueImpact(added,'inventory-add')"));
+  assert.ok(server.includes("persistInventoryAndQueueImpact([item],'inventory-update')"));
+  assert.ok(server.includes("persistInventoryAndQueueImpact(added,'inventory-csv-upload')"));
+  assert.ok(server.includes("persistDocumentAndEnqueueImpactJobs('workspace',db,jobs)"));
+  assert.ok(store.includes('CREATE TABLE IF NOT EXISTS threavise_impact_jobs'));
+  assert.ok(store.includes('FOR UPDATE SKIP LOCKED'));
+  assert.ok(worker.includes('queue.claimImpactJob'));
+  assert.ok(worker.includes('queue.completeImpactJob'));
+  assert.ok(server.includes("u.pathname==='/api/inventory-analysis-status'"));
 });
 
-
-test('inventory component changes save without queuing an automatic impact scan', () => {
-  const addStart = server.indexOf("if(req.method==='POST'&&u.pathname==='/api/inventory-items')");
-  const editStart = server.indexOf("if(req.method==='PUT'&&u.pathname.startsWith('/api/inventory-items/'))");
-  const deleteStart = server.indexOf("if(req.method==='DELETE'&&u.pathname.startsWith('/api/inventory-items/'))");
-  const uploadStart = server.indexOf("if(req.method==='POST'&&u.pathname==='/api/inventory-upload')");
-  const manualStart = server.indexOf("if(req.method==='POST'&&u.pathname==='/api/scan')");
-  assert.ok(addStart >= 0 && editStart > addStart && deleteStart > editStart && uploadStart > deleteStart && manualStart > uploadStart);
-  const inventoryRoutes = server.slice(addStart, manualStart);
-  assert.equal(inventoryRoutes.includes('queueInventoryChangeScan'), false);
-  assert.equal(inventoryRoutes.includes('queueInventoryUploadScan'), false);
-  assert.ok(inventoryRoutes.includes('scanRequired:true'));
-  assert.ok(server.includes("queueImpactScanJob({source:'manual'})"), 'the explicit manual scan endpoint must remain available');
+test('feed refresh and inventory analysis remain independent and coordinate scanner access', () => {
+  assert.ok(server.includes('isFeedRunBusy:()=>feedRunBusy||!!inventoryImpactWorker?.isActive()'));
+  assert.ok(server.includes('canRun:()=>!feedRunBusy&&!impactScanScheduler?.isActive()'));
+  assert.ok(server.includes('inventoryImpactWorker.start()'));
+  assert.ok(feedIngestion.includes("queueImpactScan({source:'feed-refresh'})"));
 });
 
-test('Product Inventory exposes a manual impact scan that does not refresh feeds first', () => {
+test('Product Inventory explains automatic analysis and renders each component analysis status', () => {
   const html = readFrontendSource();
-  assert.ok(html.includes('id="runInventoryImpactScan"'));
-  assert.ok(html.includes('Run Impact Scan'));
-  assert.ok(html.includes('function runManualInventoryImpactScan()'));
-  const start = html.indexOf('async function runManualInventoryImpactScan(){');
-  const end = html.indexOf('async function scan(){', start);
-  assert.ok(start >= 0 && end > start);
-  const manual = html.slice(start, end);
-  assert.ok(manual.includes("api('/api/scan',{})"));
-  assert.equal(manual.includes('/api/feeds/refresh'), false);
+  assert.equal(html.includes('id="runInventoryImpactScan"'), false);
+  assert.ok(html.includes('New or updated components are automatically compared'));
+  assert.ok(html.includes('async function monitorInventoryImpactJobs(componentIds)'));
+  assert.ok(html.includes('/api/inventory-analysis-status?ids='));
+  assert.ok(html.includes('monitorInventoryImpactJobs(saved.map(item=>item.id))'));
+  const table = readFrontendSource('01a-dashboard-render.js');
+  assert.ok(table.includes('Analysis status'));
+  assert.ok(table.includes('x.analysisStatus'));
 });
 
-test('single and bulk inventory save handlers never start the background scan monitor', () => {
+test('single and bulk inventory saves automatically start component-level status monitoring', () => {
   const html = readFrontendSource();
   const start = html.indexOf('function showInventory(x={})');
   const bulkStart = html.indexOf('function showBulkComponents()', start);
   const removeStart = html.indexOf('async function removeInventory(id)', bulkStart);
   assert.ok(start >= 0 && bulkStart > start && removeStart > bulkStart);
   const saveHandlers = html.slice(start, removeStart);
-  assert.equal(saveHandlers.includes('monitorInventoryUploadScan'), false);
+  assert.ok(saveHandlers.includes('applyInventorySaveResult(result)'));
+  assert.ok(html.includes("monitorInventoryImpactJobs(saved.map(item=>item.id))"));
 });
 
 test('inventory scan jobs persist the due time and resume after restart', () => {
