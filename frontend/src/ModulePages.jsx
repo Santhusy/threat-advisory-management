@@ -307,7 +307,14 @@ function ThreatIntelligencePage({ user }) {
   async function toggleSource(source, enabled) {
     setError("");
     try {
-      if (source.builtIn) {
+      if (source.id === "certin") {
+        const customSources = sources.filter(item => !item.builtIn);
+        const existing = customSources.findIndex(item => item.id === "certin");
+        const certin = { ...source, enabled };
+        if (existing >= 0) customSources[existing] = certin;
+        else customSources.push(certin);
+        await api("/api/source-catalog", { method: "POST", body: { customSources } });
+      } else if (source.builtIn) {
         const sourceEnabled = Object.fromEntries(sources.filter(item => item.builtIn && item.id !== "certin").map(item => [item.id, item.id === source.id ? enabled : item.enabled]));
         await api("/api/source-catalog", { method: "POST", body: { sourceEnabled } });
       } else {
@@ -316,6 +323,24 @@ function ThreatIntelligencePage({ user }) {
       }
       await load(); setNotice(source.name + (enabled ? " enabled." : " disabled."));
     } catch (requestError) { setError(shortError(requestError)); }
+  }
+  async function removeSource(source) {
+    if (!window.confirm("Remove custom source " + source.name + "?")) return;
+    try {
+      const customSources = sources.filter(item => !item.builtIn && item.id !== source.id);
+      await api("/api/source-catalog", { method: "POST", body: { customSources } });
+      await load(); setNotice("Custom source removed.");
+    } catch (requestError) { setError(shortError(requestError)); }
+  }
+  async function refreshEpss() {
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const result = await api("/api/epss/refresh", { method: "POST", body: {} });
+      setEpss(await api("/api/epss/status"));
+      if (result.feedStatus) setStatus(result.feedStatus);
+      setNotice("EPSS synchronization completed.");
+    } catch (requestError) { setError(shortError(requestError)); }
+    finally { setBusy(false); }
   }
   async function saveSource(event) {
     event.preventDefault();
@@ -357,7 +382,8 @@ function ThreatIntelligencePage({ user }) {
           <span className="table-sub">Next run: {dateLabel(schedule.nextRun)}</span>
         </form>
       </Card>}
-      {admin && <Card title="EPSS synchronization" description="Daily FIRST EPSS dataset synchronization and score update status.">
+      {admin && <Card title="EPSS synchronization" description="Daily FIRST EPSS dataset synchronization and score update status."
+        actions={<button type="button" className="secondary-button" onClick={refreshEpss} disabled={busy}>Refresh EPSS scores</button>}>
         {epss ? <div className="details-grid"><div><span>State</span><strong>{epss.lastStatus || "Not run"}</strong></div><div><span>Scores downloaded</span><strong>{Number(epss.scoresDownloaded || 0).toLocaleString()}</strong></div><div><span>Advisories updated</span><strong>{Number(epss.advisoriesUpdated || 0).toLocaleString()}</strong></div><div><span>Last sync</span><strong>{dateLabel(epss.lastSync)}</strong></div><div><span>Next sync</span><strong>{dateLabel(epss.nextSync)}</strong></div><div><span>Score date</span><strong>{epss.scoreDate || "—"}</strong></div></div> : <EmptyRows>EPSS status is unavailable.</EmptyRows>}
       </Card>}
       {admin && <Card title="Threat source catalog" description="Enable or disable configured sources. Changes are saved through the existing source catalog API."
@@ -367,7 +393,7 @@ function ThreatIntelligencePage({ user }) {
           { key: "enabled", label: "State", render: row => <StatusTag value={row.enabled ? "Enabled" : "Disabled"} /> },
           { key: "lastStatus", label: "Last result", render: row => row.lastStatus || "Not run" },
           { key: "lastChecked", label: "Last checked", render: row => dateLabel(row.lastChecked) },
-          { key: "actions", label: "Actions", render: row => <label className="toggle-label"><input type="checkbox" checked={row.enabled !== false} onChange={e => toggleSource(row, e.target.checked)} /> Enabled</label> }
+          { key: "actions", label: "Actions", render: row => <div className="table-actions"><label className="toggle-label"><input type="checkbox" checked={row.enabled !== false} onChange={e => toggleSource(row, e.target.checked)} /> Enabled</label>{!row.builtIn && <><button type="button" className="text-button" onClick={() => setSourceForm({ ...row })}>Edit</button><button type="button" className="text-button danger-text" onClick={() => removeSource(row)}>Remove</button></>}</div> }
         ]} rows={sources} empty="No feed sources are configured." />}
       </Card>}
       {sourceForm && <Card title={sourceForm.id ? "Edit source" : "Add custom source"}>
@@ -378,6 +404,7 @@ function ThreatIntelligencePage({ user }) {
           <Field label="Advisory listing URL"><input type="url" value={sourceForm.listingUrl || ""} onChange={e => setSourceForm({ ...sourceForm, listingUrl: e.target.value })} /></Field>
           <Field label="Parser"><select value={sourceForm.parser || "generic-rss"} onChange={e => setSourceForm({ ...sourceForm, parser: e.target.value })}><option value="generic-rss">RSS / Atom</option><option value="certin">CERT-In</option><option value="generic-html">Generic HTML</option><option value="generic-json">Generic JSON</option></select></Field>
           <Field label="Interval (minutes)"><input type="number" min="15" value={sourceForm.intervalMinutes || 30} onChange={e => setSourceForm({ ...sourceForm, intervalMinutes: Number(e.target.value) })} /></Field>
+          <label className="inline-check"><input type="checkbox" checked={sourceForm.enabled !== false} onChange={e => setSourceForm({ ...sourceForm, enabled: e.target.checked })} /> Source enabled</label>
           <div className="field-wide module-form-actions"><button className="secondary-button" type="button" onClick={testSource}>Test source</button><FormActions busy={busy} onCancel={() => setSourceForm(null)} /></div>
         </form>
       </Card>}
@@ -705,6 +732,7 @@ function AdministrationPage({ user }) {
       GOOGLE_SSO_ENABLED: String(!!authForm.googleSsoEnabled),
       GOOGLE_ALLOWED_DOMAINS: authForm.allowedGoogleDomains || "",
       GOOGLE_CLIENT_ID: authForm.googleClientId || "",
+      GOOGLE_REDIRECT_URI: authForm.googleRedirectUri || "",
       SMTP_HOST: authForm.smtpHost || "",
       SMTP_PORT: Number(authForm.smtpPort || 587),
       SMTP_SECURE: String(!!authForm.smtpSecure),
@@ -716,7 +744,7 @@ function AdministrationPage({ user }) {
     try {
       const result = await api("/api/admin/auth-config", { method: "POST", body });
       setAuthForm(value => ({ ...value, googleClientSecret: "", smtpPassword: "" }));
-      setAuth(result); setNotice("Authentication and email configuration saved.");
+      setAuth(value => ({ ...value, ...result })); setNotice("Authentication and email configuration saved.");
     } catch (requestError) { setError(shortError(requestError)); }
     finally { setBusy(false); }
   }
@@ -756,6 +784,7 @@ function AdministrationPage({ user }) {
           <label className="inline-check field-wide"><input type="checkbox" checked={!!authForm.googleSsoEnabled} onChange={e => setAuthForm({ ...authForm, googleSsoEnabled: e.target.checked })} /> Enable Google Workspace SSO</label>
           <Field label="Allowed Workspace domains"><input value={authForm.allowedGoogleDomains || ""} onChange={e => setAuthForm({ ...authForm, allowedGoogleDomains: e.target.value })} placeholder="company.com, subsidiary.com" /></Field>
           <Field label="Google OAuth client ID"><input value={authForm.googleClientId || ""} onChange={e => setAuthForm({ ...authForm, googleClientId: e.target.value })} /></Field>
+          <Field label="Google OAuth callback URL"><input value={authForm.googleRedirectUri || ""} onChange={e => setAuthForm({ ...authForm, googleRedirectUri: e.target.value })} placeholder="https://your-host/auth/google/callback" /></Field>
           <Field label="Google OAuth client secret"><input type="password" value={authForm.googleClientSecret || ""} onChange={e => setAuthForm({ ...authForm, googleClientSecret: e.target.value })} placeholder={auth?.googleClientSecretSet ? "Configured — leave blank to keep" : "Enter client secret"} /></Field>
           <div className="field-wide settings-subheading">SMTP email delivery</div>
           <Field label="SMTP host"><input value={authForm.smtpHost || ""} onChange={e => setAuthForm({ ...authForm, smtpHost: e.target.value })} /></Field>
