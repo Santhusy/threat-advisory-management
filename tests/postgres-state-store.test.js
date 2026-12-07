@@ -10,6 +10,19 @@ function createFakeClient(seed = {}, options = {}) {
   let transientFailure = null;
   let ended = false;
   const sessions = new Map();
+  const relational = {
+    users:new Map(),teams:new Map(),memberships:new Map(),products:new Map(),
+    inventory:new Map(),advisories:new Map(),results:new Map(),
+    auditEvents:new Map(),reportSnapshots:new Map(),meta:new Map(),migrations:new Set()
+  };
+  const parseJson = value => Array.isArray(value) ? value : JSON.parse(String(value || '[]'));
+  const upsertRecords = (target, value, key='id') => {
+    for (const item of parseJson(value)) target.set(String(item[key]), item);
+  };
+  const deleteMissing = (target, value, key='id') => {
+    const keep = new Set(Array.isArray(value) ? value.map(String) : []);
+    for (const itemKey of target.keys()) if (!keep.has(String(itemKey))) target.delete(itemKey);
+  };
 
   const client = async (strings, ...values) => {
     if (transientFailure) {
@@ -32,6 +45,38 @@ function createFakeClient(seed = {}, options = {}) {
       }];
     }
     if (query.startsWith('create table') || query.startsWith('create index')) return [];
+    if (query.startsWith('select migration_key from threavise_schema_migrations')) {
+      return relational.migrations.has('001-relational-workspace') ? [{migration_key:'001-relational-workspace'}] : [];
+    }
+    if (query.startsWith('insert into threavise_schema_migrations')) {
+      relational.migrations.add(String(values[0] || '001-relational-workspace')); return [];
+    }
+    const relationalTables = [
+      ['threavise_users','users'],['threavise_teams','teams'],
+      ['threavise_products','products'],['threavise_inventory_components','inventory'],
+      ['threavise_advisories','advisories'],['threavise_impact_results','results'],
+      ['threavise_audit_events','auditEvents'],['threavise_report_snapshots','reportSnapshots']
+    ];
+    for (const [table,key] of relationalTables) {
+      if (query.startsWith('insert into '+table)) { upsertRecords(relational[key],values[0],key==='reportSnapshots'?'date':'id'); return []; }
+      if (query.startsWith('delete from '+table)) { deleteMissing(relational[key],values[0],key==='reportSnapshots'?'date':'id'); return []; }
+      if (query.startsWith('select payload from '+table)) {
+        return [...relational[key].values()].sort((a,b)=>(a.ordinal||0)-(b.ordinal||0)).map(row=>({payload:row.payload}));
+      }
+    }
+    if (query.startsWith('insert into threavise_user_teams')) { upsertRecords(relational.memberships,values[0],'user_id'); return []; }
+    if (query.startsWith('delete from threavise_user_teams')) {
+      const keep=new Set(parseJson(values[0]).map(x=>String(x.user_id)+'|'+String(x.team_id)));
+      for(const [key,row] of relational.memberships)if(!keep.has(String(row.user_id)+'|'+String(row.team_id)))relational.memberships.delete(key);
+      return [];
+    }
+    if (query.startsWith('insert into threavise_workspace_meta')) { relational.meta.set('workspace',JSON.parse(String(values[0]))); return []; }
+    if (query.startsWith('select payload from threavise_workspace_meta')) {
+      const payload=relational.meta.get('workspace'); return payload===undefined?[]:[{payload}];
+    }
+    if (query.startsWith('select scope, payload from threavise_inventory_components')) {
+      return [...relational.inventory.values()].sort((a,b)=>(a.ordinal||0)-(b.ordinal||0)).map(row=>({scope:row.scope,payload:row.payload}));
+    }
     if (query.startsWith('select state_key, payload')) {
       return [...rows.entries()].map(([state_key, payload]) => ({ state_key, payload }));
     }
@@ -69,6 +114,7 @@ function createFakeClient(seed = {}, options = {}) {
   client.failNextQuery = error => { transientFailure = error || Object.assign(new Error('terminating connection due to administrator command'), { code: '57P01' }); };
   client.rows = rows;
   client.sessions = sessions;
+  client.relational = relational;
   client.wasEnded = () => ended;
   return client;
 }
