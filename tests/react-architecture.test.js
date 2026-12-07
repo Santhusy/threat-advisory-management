@@ -67,6 +67,8 @@ test('React module placeholders retain access to the existing workspace during p
 
   assert.ok(app.includes('href="/"'));
   assert.ok(app.includes('This module is being moved to the new frontend.'));
+  assert.ok(app.includes('/api/password/forgot'));
+  assert.ok(app.includes('/api/password/reset'));
   assert.ok(frontendReadme.includes('existing frontend remains available at'));
   assert.ok(frontendReadme.includes('No database reset or data migration'));
 });
