@@ -17,7 +17,7 @@ The application source of truth is now tracked under `src/`:
 - `src/public/css/app.css` — application styles.
 - `src/public/js/` — ordered browser scripts. The former application-core bundle is divided into bootstrap/authentication, dashboard rendering, product and inventory, threat intelligence, and advisory/remediation features.
 
-The root `server.js` is a small compatibility entry point. The build copies the tracked frontend assets into `public/` for the server's static-file handler.
+The root `server.js` is a small compatibility entry point. The build copies tracked frontend assets into `public/` for the server's static-file handler. If a hosting provider skips the build step, the server falls back to serving the tracked assets directly from `src/public/`.
 
 ## Build and test locally
 
