@@ -13,8 +13,10 @@ const feedScheduler = readServiceSource('feed-refresh-scheduler.js');
 
 test('inventory uploads debounce for 300 seconds and reset the due time on every upload', () => {
   assert.ok(scheduler.includes('function queueInventoryUploadScan(imported,productName,components)'));
-  assert.ok(scheduler.includes('debounceMs:testDelay'));
+  assert.ok(scheduler.includes('function inventoryChangeDebounceMs()'));
+  assert.ok(scheduler.includes('debounceMs:inventoryChangeDebounceMs()'));
   assert.ok(scheduler.includes("process.env.TREAVISE_SCAN_TEST_MODE==='1'?25:300000"));
+  assert.ok(scheduler.includes("return queueInventoryChangeScan(productName,components,'inventory-upload',imported)"));
   assert.ok(scheduler.includes('dueAt=new Date(Date.now()+Math.max(0,Number(meta.debounceMs)||0)).toISOString()'));
   assert.ok(scheduler.includes('impactScanJobStatus={...impactScanJobStatus,...meta,components:mergeImpactScanComponents'));
 });
