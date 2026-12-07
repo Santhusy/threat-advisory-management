@@ -160,7 +160,8 @@ test('the application keeps JSON-file storage when DATABASE_URL is not configure
     mode: 'json',
     initialized: false,
     pendingDocuments: 0,
-    importedKeys: []
+    importedKeys: [],
+    impactJobs: []
   });
 });
 
