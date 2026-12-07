@@ -8,7 +8,6 @@ function createInventoryImpactWorker({
   canRun = () => true,
   onIdle = () => {},
   workerId = 'inventory-impact-worker',
-  pollIntervalMs = 8 * 60 * 1000,
   retryIntervalMs = 15 * 1000,
   failedJobRetryIntervalMs = 60 * 1000,
   leaseMs = 600000,
@@ -104,10 +103,16 @@ function createInventoryImpactWorker({
     active = true;
     let retryPendingJob = false;
     let cycleFailed = false;
+    let nextAvailableDelay = null;
     try {
       while (!stopped && canRun()) {
         const job = await queue.claimImpactJob(workerId, leaseMs);
-        if (!job) break;
+        if (!job) {
+          if (typeof queue.getNextImpactJobDelay === 'function') {
+            nextAvailableDelay = await queue.getNextImpactJobDelay(leaseMs);
+          }
+          break;
+        }
         const outcome = await processJob(job);
         if (outcome === 'retry') retryPendingJob = true;
       }
@@ -122,14 +127,16 @@ function createInventoryImpactWorker({
         logger.error?.('Inventory impact worker idle callback failed:', error.message || error);
       }
       if (started && !stopped) {
-        const nextDelay = cycleFailed ? retryIntervalMs :
-          (retryPendingJob ? failedJobRetryIntervalMs : pollIntervalMs);
-        schedule(nextDelay);
+        if (cycleFailed) schedule(retryIntervalMs);
+        else if (retryPendingJob) schedule(failedJobRetryIntervalMs);
+        else if (nextAvailableDelay !== null) schedule(Math.max(1000, nextAvailableDelay));
+        // No durable job means no polling. A new inventory write or the end of
+        // a feed/scan gate calls wake(), so an empty queue lets Neon scale to zero.
       }
     }
   }
 
-  function schedule(delay = pollIntervalMs) {
+  function schedule(delay = 0) {
     if (stopped || timer) return;
     timer = setTimeout(() => {
       timer = null;
