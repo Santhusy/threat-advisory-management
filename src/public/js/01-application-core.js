@@ -3,20 +3,37 @@ function esc(value){return String(value??'').replace(/[&<>\"']/g,ch=>({'&':'&amp
 async function api(url,body,method,timeoutMs=0){
  const controller=Number(timeoutMs)>0&&typeof AbortController!=='undefined'?new AbortController():null;
  const timer=controller?window.setTimeout(()=>controller.abort(),Number(timeoutMs)):null;
- let response;
  try{
-  response=await fetch(url,{method:method||(body?'POST':'GET'),headers:{'content-type':'application/json','authorization':'Bearer '+token},body:body?JSON.stringify(body):undefined,...(controller?{signal:controller.signal}:{})});
+  const response=await fetch(url,{
+   method:method||(body?'POST':'GET'),
+   headers:{'content-type':'application/json','authorization':'Bearer '+token},
+   body:body?JSON.stringify(body):undefined,
+   ...(controller?{signal:controller.signal}:{})
+  });
+  let result;
+  try{
+   // Keep the timeout active until the response body has been fully read.
+   result=await response.json();
+  }catch(error){
+   if(controller&&controller.signal.aborted)throw error;
+   throw Error('The server returned an invalid response ('+response.status+').');
+  }
+  if(response.status===401){
+   const error=new Error(result.error||'Please sign in again.');
+   error.status=401;
+   if(!authBootstrapInProgress)logout(false);
+   throw error;
+  }
+  if(!response.ok)throw Error(result.error||response.statusText);
+  return result;
  }catch(error){
-  if(controller&&controller.signal.aborted)throw Error('Request timed out after '+Math.ceil(Number(timeoutMs)/1000)+' seconds. Please retry.');
+  if(controller&&controller.signal.aborted){
+   throw Error('Request timed out after '+Math.ceil(Number(timeoutMs)/1000)+' seconds. Please retry.');
+  }
   throw error;
  }finally{
   if(timer)window.clearTimeout(timer);
  }
- let result;
- try{result=await response.json()}catch{throw Error('The server returned an invalid response ('+response.status+').')}
- if(response.status===401){const error=new Error(result.error||'Please sign in again.');error.status=401;if(!authBootstrapInProgress)logout(false);throw error}
- if(!response.ok)throw Error(result.error||response.statusText);
- return result;
 }
 function showAuth(setup){
  document.getElementById('auth').classList.remove('hidden');document.getElementById('app').classList.add('hidden');
@@ -58,10 +75,15 @@ async function forgotPassword(){
  const r=await fetch('/api/password/reset',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({email:email.trim(),otp:otp.trim(),newPassword})}),x=await r.json();if(!r.ok)throw Error(x.error||'Password reset failed.');alert(x.message||'Password reset successfully. Please sign in.');
  }catch(e){alert(e.message||'Password recovery failed.')}}
 async function checkStorageHealth(){
- const host=document.getElementById('storageHealthStatus');if(!host)return;
- host.textContent='Checking the database connection used by this application…';
+ const host=document.getElementById('storageHealthStatus');
+ const button=document.getElementById('storageHealthButton');
+ if(!host||button?.disabled)return;
+ const originalLabel=button?.textContent||'Check database connection';
+ if(button){button.disabled=true;button.textContent='Checking database…'}
+ host.textContent='Testing the database connection used by this application. This check will finish or time out automatically.';
+ host.setAttribute('aria-busy','true');
  try{
-  const health=await api('/api/admin/storage-health',undefined,'GET',20000);
+  const health=await api('/api/admin/storage-health',undefined,'GET',12000);
   if(!health.connected){
    host.innerHTML='<b>PostgreSQL is not active for this application.</b><div>'+esc(health.message||'The application is using local JSON storage.')+'</div>';
    return;
@@ -77,8 +99,11 @@ async function checkStorageHealth(){
    '<div>Query latency: '+esc(health.lastQueryDurationMs??'—')+' ms · Reconnect retries: '+esc(health.reconnectCount??0)+'</div>'+
    '<div>Pending saved documents: '+esc(health.pendingDocuments??0)+'</div>';
  }catch(error){
-  host.innerHTML='<b>Database connection check failed.</b><div>'+esc(error.message||error)+'</div><div>Check the AIC DATABASE_URL secret and application logs. The secret value is not displayed here.</div>';
+  host.innerHTML='<b>Database connection check failed.</b><div>'+esc(error.message||error)+'</div><div>The check has stopped. You can retry without refreshing the application. Check the AIC DATABASE_URL secret and application logs; the secret value is never displayed.</div>';
   console.error('Database storage health check failed:',error);
+ }finally{
+  host.removeAttribute('aria-busy');
+  if(button){button.disabled=false;button.textContent=originalLabel}
  }
 }
 async function loadAuthConfiguration(){if(!me||me.role!=='superadmin')return;const emailStatus=document.getElementById('authConfigStatus'),googleStatus=document.getElementById('googleAuthConfigStatus');try{const c=await api('/api/admin/auth-config');document.getElementById('smtpHostInput').value=c.smtpHost||'';document.getElementById('smtpPortInput').value=c.smtpPort||587;document.getElementById('smtpFromInput').value=c.smtpFrom||'';document.getElementById('smtpUserInput').value=c.smtpUser||'';document.getElementById('smtpSecureInput').value=c.smtpSecure?'true':'false';document.getElementById('smtpPassInput').value='';document.getElementById('smtpPassInput').placeholder=c.smtpPasswordSet?'Saved; leave blank to keep current':'Not configured';document.getElementById('googleSsoEnabledInput').checked=!!c.googleSsoEnabled;document.getElementById('googleClientIdInput').value=c.googleClientId||'';document.getElementById('googleClientSecretInput').value='';document.getElementById('googleClientSecretInput').placeholder=c.googleClientSecretSet?'Saved; leave blank to keep current':'Not configured';document.getElementById('googleDomainsInput').value=(c.allowedGoogleDomains||[]).join(', ');document.getElementById('googleRedirectInput').value=c.googleRedirectUri||'';document.getElementById('authSessionTtl').value=(c.sessionTtlDays||14)+' days';document.getElementById('smtpState').textContent=c.smtpConfigured?'Configured':'Not configured';document.getElementById('googleState').textContent=c.googleSsoEnabled?'Enabled and configured':'Disabled or incomplete';document.getElementById('authSecretState').textContent=c.smtpPasswordSet?'Saved':'Not saved';document.getElementById('googleSecretState').textContent=c.googleClientSecretSet?'Saved':'Not saved';document.getElementById('googleCallbackHint').textContent=location.origin+'/auth/google/callback';if(emailStatus)emailStatus.textContent='Email configuration loaded.';if(googleStatus)googleStatus.textContent='Google Workspace authentication settings loaded.'}catch(e){if(emailStatus)emailStatus.textContent='Could not load email configuration: '+e.message;if(googleStatus)googleStatus.textContent='Could not load Google Workspace authentication settings: '+e.message}}
