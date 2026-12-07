@@ -141,7 +141,7 @@ export default function App() {
       />
       <main className="main-area">
         <header className="topbar">
-          <div className="mobile-brand"><span className="brand-mark">T</span> Threavise</div>
+          <div className="mobile-brand"><img className="brand-mark brand-logo-image" src="/threavise-logo.webp" alt="" /> Threavise</div>
           <div className="breadcrumb">Workspace <span>/</span> {NAV_ITEMS.find(item => item.id === activePage)?.label || "Dashboard"}</div>
           <div className="topbar-actions">
             <button className="icon-button" type="button" title={dark ? "Switch to light mode" : "Switch to dark mode"} onClick={() => setDark(value => !value)}>{dark ? "☀" : "☾"}</button>
@@ -159,7 +159,7 @@ export default function App() {
 }
 
 function FullPageState({ title, detail }) {
-  return <div className="full-page-state"><div className="brand-mark">T</div><h1>{title}</h1><p>{detail}</p><span className="loader" /></div>;
+  return <div className="full-page-state"><img className="brand-mark brand-logo-image" src="/threavise-logo.webp" alt="" /><h1>{title}</h1><p>{detail}</p><span className="loader" /></div>;
 }
 
 function LoginPage({ setupRequired, googleSsoEnabled, initialError, onLogin }) {
@@ -203,7 +203,7 @@ function LoginPage({ setupRequired, googleSsoEnabled, initialError, onLogin }) {
   return (
     <div className="login-screen">
       <section className="login-card">
-        <div className="login-brand"><span className="brand-mark">T</span><div><strong>Threavise</strong><small>SECURITY INTELLIGENCE</small></div></div>
+        <div className="login-brand"><img className="brand-mark brand-logo-image" src="/threavise-logo.webp" alt="" /><div><strong>Threavise</strong><small>SECURITY INTELLIGENCE</small></div></div>
         <div className="login-heading"><span className="eyebrow">{setupRequired ? "INITIAL CONFIGURATION" : "SECURE WORKSPACE"}</span><h1>{setupRequired ? "Create your administrator" : "Welcome back"}</h1><p>{setupRequired ? "Set up the first Super Admin account to secure your workspace." : "Sign in to continue to your security workspace."}</p></div>
         <form onSubmit={submit} className="login-form">
           {setupRequired && <label>One-time setup token<input type="password" value={setupToken} onChange={event => setSetupToken(event.target.value)} required autoComplete="off" /></label>}
@@ -225,7 +225,7 @@ function Sidebar({ user, activePage, onNavigate, onLogout }) {
   const visibleItems = NAV_ITEMS.filter(item => (!item.admin || isElevated(user)) && (!item.superAdmin || String(user?.role || "").toLowerCase() === "superadmin"));
   return (
     <aside className="sidebar">
-      <div className="sidebar-brand"><span className="brand-mark">T</span><div><strong>Threavise</strong><small>SECURITY INTELLIGENCE</small></div></div>
+      <div className="sidebar-brand"><img className="brand-mark brand-logo-image" src="/threavise-logo.webp" alt="" /><div><strong>Threavise</strong><small>SECURITY INTELLIGENCE</small></div></div>
       <div className="workspace-label">WORKSPACE</div>
       <nav className="primary-nav" aria-label="Primary navigation">
         {visibleItems.map(item => (
