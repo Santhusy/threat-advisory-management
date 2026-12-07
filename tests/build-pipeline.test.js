@@ -128,6 +128,7 @@ test('server imports focused domain, authentication, HTTP and feed modules', () 
     'src/services/feed-refresh-scheduler.js',
     'src/services/impact-scanner.js',
     'src/services/impact-scan-scheduler.js',
+    'src/services/inventory-impact-worker.js',
     'src/services/reporting.js'
   ]) assert.ok(fs.existsSync(path.join(root, file)), 'Missing module file: ' + file);
 });
@@ -201,25 +202,21 @@ test('routine status polling stays quiet without a global sliding progress anima
   assert.doesNotMatch(appStyles, /#apiProgress|api-progress/);
 });
 
-test('inventory component changes save without auto-scanning and provide a manual scan action', () => {
+test('inventory component changes are queued for automatic asynchronous impact analysis', () => {
   const postStart = server.indexOf("if(req.method==='POST'&&u.pathname==='/api/inventory-items')");
   const putStart = server.indexOf("if(req.method==='PUT'&&u.pathname.startsWith('/api/inventory-items/'))");
   const deleteStart = server.indexOf("if(req.method==='DELETE'&&u.pathname.startsWith('/api/inventory-items/'))");
   const dataStart = server.indexOf("if(req.method==='GET'&&u.pathname==='/api/data')");
   assert.ok(postStart >= 0 && putStart > postStart && deleteStart > putStart && dataStart > deleteStart);
   const routes = server.slice(postStart, dataStart);
-  assert.equal(routes.includes('queueInventoryChangeScan'), false);
-  assert.equal(routes.includes('queueInventoryUploadScan'), false);
-  assert.ok(routes.includes('scanRequired:true'));
-  assert.doesNotMatch(routes, /\bscan\(\)/);
-  assert.ok(componentUi.includes('function runManualInventoryImpactScan()'));
-  assert.ok(componentUi.includes("api('/api/scan',{})"));
+  assert.ok(routes.includes("persistInventoryAndQueueImpact(added,'inventory-add')"));
+  assert.ok(routes.includes("persistInventoryAndQueueImpact([item],'inventory-update')"));
+  assert.ok(server.includes("u.pathname==='/api/inventory-analysis-status'"));
+  assert.ok(componentUi.includes('async function monitorInventoryImpactJobs(componentIds)'));
+  assert.ok(componentUi.includes("api('/api/inventory-analysis-status?ids="));
   assert.ok(componentUi.includes('applyInventorySaveResult(result)'));
-  const inventoryUi = componentUi.slice(componentUi.indexOf('function showInventory'), componentUi.indexOf('async function removeInventory'));
-  assert.equal(inventoryUi.includes('monitorInventoryUploadScan'), false);
-  assert.ok(markup.includes('id="runInventoryImpactScan"'));
+  assert.equal(markup.includes('id="runInventoryImpactScan"'), false);
 });
-
 test('frontend markup loads its stylesheet and JavaScript as external assets', () => {
   assert.ok(markup.includes('<link rel="stylesheet" href="/css/app.css">'));
   const scriptPaths = [...markup.matchAll(/<script\b[^>]*src="(\/js\/[^"]+\.js)"[^>]*><\/script>/g)].map(match => match[1]);
