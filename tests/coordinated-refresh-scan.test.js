@@ -33,10 +33,41 @@ test('inventory uploads debounce for 300 seconds and reset the due time on every
 });
 
 
-test('single component changes start promptly while multi-component batches retain the debounce window', () => {
-  assert.ok(scheduler.includes("source==='inventory-single-change'||normalizeImpactScanComponents(components).length<=1?500:300000"));
-  assert.ok(server.includes("added.length===1?'inventory-single-change':'inventory-bulk-change'"));
-  assert.ok(server.includes("queueInventoryChangeScan(product.name,[previousComponent,component],'inventory-single-change')"));
+test('inventory component changes save without queuing an automatic impact scan', () => {
+  const addStart = server.indexOf("if(req.method==='POST'&&u.pathname==='/api/inventory-items')");
+  const editStart = server.indexOf("if(req.method==='PUT'&&u.pathname.startsWith('/api/inventory-items/'))");
+  const deleteStart = server.indexOf("if(req.method==='DELETE'&&u.pathname.startsWith('/api/inventory-items/'))");
+  const uploadStart = server.indexOf("if(req.method==='POST'&&u.pathname==='/api/inventory-upload')");
+  const manualStart = server.indexOf("if(req.method==='POST'&&u.pathname==='/api/scan')");
+  assert.ok(addStart >= 0 && editStart > addStart && deleteStart > editStart && uploadStart > deleteStart && manualStart > uploadStart);
+  const inventoryRoutes = server.slice(addStart, manualStart);
+  assert.equal(inventoryRoutes.includes('queueInventoryChangeScan'), false);
+  assert.equal(inventoryRoutes.includes('queueInventoryUploadScan'), false);
+  assert.ok(inventoryRoutes.includes('scanRequired:true'));
+  assert.ok(server.includes("queueImpactScanJob({source:'manual'})"), 'the explicit manual scan endpoint must remain available');
+});
+
+test('Product Inventory exposes a manual impact scan that does not refresh feeds first', () => {
+  const html = readFrontendSource();
+  assert.ok(html.includes('id="runInventoryImpactScan"'));
+  assert.ok(html.includes('Run Impact Scan'));
+  assert.ok(html.includes('function runManualInventoryImpactScan()'));
+  const start = html.indexOf('async function runManualInventoryImpactScan(){');
+  const end = html.indexOf('async function scan(){', start);
+  assert.ok(start >= 0 && end > start);
+  const manual = html.slice(start, end);
+  assert.ok(manual.includes("api('/api/scan',{})"));
+  assert.equal(manual.includes('/api/feeds/refresh'), false);
+});
+
+test('single and bulk inventory save handlers never start the background scan monitor', () => {
+  const html = readFrontendSource();
+  const start = html.indexOf('function showInventory(x={})');
+  const bulkStart = html.indexOf('function showBulkComponents()', start);
+  const removeStart = html.indexOf('async function removeInventory(id)', bulkStart);
+  assert.ok(start >= 0 && bulkStart > start && removeStart > bulkStart);
+  const saveHandlers = html.slice(start, removeStart);
+  assert.equal(saveHandlers.includes('monitorInventoryUploadScan'), false);
 });
 
 test('inventory scan jobs persist the due time and resume after restart', () => {
