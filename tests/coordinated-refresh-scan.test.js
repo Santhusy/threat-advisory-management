@@ -66,6 +66,21 @@ test('incremental follow-up scans merge uploads and retain the same visible job 
   assert.ok(scheduler.includes("status:'Queued',queued:true,running:false"));
 });
 
+test('completed inventory scans refresh shared workspace data on every active page', () => {
+  const html = readFrontendSource();
+  const start = html.indexOf('window.monitorInventoryUploadScan=async function(jobId){');
+  const end = html.indexOf('/* bulk-inventory-text-upload-v1 */', start);
+  assert.ok(start >= 0 && end > start, 'inventory scan monitor must be present');
+  const monitor = html.slice(start, end);
+  assert.ok(monitor.includes("if(state.status==='Completed')"));
+  assert.ok(monitor.includes('window.refreshThreaviseDataOnce(refreshKey)'),
+    'a completed inventory scan must refresh the shared results cache');
+  assert.ok(monitor.includes("if(!refreshed&&!window.__threaviseRefreshGate?.paused&&typeof reload==='function')await reload()"),
+    'the monitor must fall back to a direct workspace reload when the coordinator misses a short scan');
+  assert.ok(monitor.includes("active.id==='products'"),
+    'the inventory page must redraw after the refreshed workspace is loaded');
+});
+
 test('automatic page data refresh is paused during feed and scan activity and refreshed after completion', () => {
   const html = readFrontendSource();
   assert.ok(html.includes('threavise-operation-refresh-coordinator-v1'));
