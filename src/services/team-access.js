@@ -68,8 +68,8 @@ function createTeamAccessService({ getDb, getTeams, getSettings, norm, cleanUser
     const notificationQueue = elevated ? (db.notificationQueue || []) :
       (db.notificationQueue || []).filter(item => owns(item) || resultIds.has(String(item.resultId || '')));
     const visibleTeams = elevated ? teams : (teams || []).filter(team => allowed.has(String(team.id || '')));
-    const notifications = (assignedNotifications(user) || [])
-      .filter(item => elevated || owns(item) || resultIds.has(String(item.resultId || '')));
+    // assignedNotifications already applies visibleResults team/user scoping.
+    const notifications = assignedNotifications(user) || [];
     const remediationSummary = {
       total: results.length,
       patched: results.filter(row => row.status === 'Verified Patched').length,
@@ -78,24 +78,35 @@ function createTeamAccessService({ getDb, getTeams, getSettings, norm, cleanUser
       open: results.filter(row => ['Open', 'Acknowledged', 'In Progress'].includes(row.status || 'Open')).length
     };
 
+    const feedLog = elevated
+      ? (db.feedLog || []).slice(0, 12).map(item => ({
+          source: item.source || '',
+          time: item.time || '',
+          added: Number(item.added) || 0,
+          updated: Number(item.updated) || 0
+        }))
+      : [];
+
+    // Return only fields consumed by the browser workspace. In particular,
+    // never spread internal report snapshots or the email-delivery outbox into
+    // the general dashboard response.
     return {
-      ...db,
+      updatedAt: db.updatedAt || null,
+      advisories,
       inventory,
       onPremInventory,
       results,
       products,
-      advisories,
-      auditLog,
-      notificationQueue,
-      feedLog: elevated ? (db.feedLog || []) : [],
       teams: visibleTeams,
+      auditLog,
+      feedLog,
       currentUser: cleanUser(user),
       notifications,
       notificationQueueCount: elevated
         ? (db.notificationQueue || []).filter(row => row.status === 'Pending review').length
         : notificationQueue.filter(row => row.status === 'Pending review').length,
       remediationSummary,
-      priorityRules: settings.priorityRules
+      priorityRules: settings.priorityRules || {}
     };
   }
 
