@@ -1,6 +1,7 @@
 'use strict';
 
 const STATE_TABLE = 'threavise_app_state';
+const { createRelationalWorkspaceStore } = require('./relational-workspace-store');
 
 function decodePayload(value) {
   if (typeof value !== 'string') return value;
@@ -125,6 +126,8 @@ function createPostgresStateStore(options = {}) {
     ...(options.clientOptions || {})
   });
 
+  const relationalWorkspaceStore = createRelationalWorkspaceStore();
+
   let reconnectCount = 0;
   let lastSuccessfulQueryAt = null;
   let lastQueryDurationMs = null;
@@ -183,6 +186,7 @@ function createPostgresStateStore(options = {}) {
 
   const documents = new Map();
   const pending = new Map();
+  let relationalPending = false;
   let initialized = false;
   let flushing = null;
   let lastError = null;
@@ -269,6 +273,17 @@ function createPostgresStateStore(options = {}) {
         for (const [key, value] of stored) {
           if (!documents.has(key)) documents.set(key, value);
         }
+
+        // Migrate the legacy workspace JSONB document once. From this point,
+        // relational tables become the source of truth for core collections.
+        const relational = await relationalWorkspaceStore.initialize(transaction, {
+          workspace: documents.get('workspace') || initialDocuments.workspace || {},
+          users: documents.get('users') || initialDocuments.users || [],
+          teams: documents.get('teams') || initialDocuments.teams || []
+        });
+        documents.set('workspace', relational.workspace);
+        documents.set('users', relational.users);
+        documents.set('teams', relational.teams);
       });
       return importedThisAttempt;
     });
@@ -319,19 +334,36 @@ function createPostgresStateStore(options = {}) {
   async function persistDocumentAndEnqueueImpactJobs(key, value, items = []) {
     if (!initialized) throw new Error('PostgreSQL state store has not been initialized.');
     const stateKey = String(key);
-    const payload = JSON.stringify(value);
-    if (payload === undefined) throw new TypeError('State document ' + stateKey + ' cannot be serialized.');
-    await withConnectionRetry('persist-document-and-impact-jobs', () => sql.begin(async transaction => {
-      await transaction`
-        INSERT INTO threavise_app_state (state_key, payload, updated_at)
-        VALUES (${stateKey}, ${payload}::jsonb, NOW())
-        ON CONFLICT (state_key)
-        DO UPDATE SET payload = EXCLUDED.payload, updated_at = NOW()
-      `;
-      await insertImpactJobs(transaction, items);
-    }));
-    documents.set(stateKey, value);
-    pending.delete(stateKey);
+    if (stateKey === 'workspace') {
+      const snapshot = {
+        workspace: value,
+        users: documents.get('users') || [],
+        teams: documents.get('teams') || []
+      };
+      const prepared = relationalWorkspaceStore.prepareForWrite(snapshot);
+      const changed = relationalWorkspaceStore.changedCollections(prepared);
+      await withConnectionRetry('persist-relational-workspace-and-impact-jobs', () => sql.begin(async transaction => {
+        if (changed.length) await relationalWorkspaceStore.writePrepared(transaction, prepared, changed);
+        await insertImpactJobs(transaction, items);
+      }));
+      relationalWorkspaceStore.markCommitted(prepared);
+      documents.set('workspace', value);
+      relationalPending = false;
+    } else {
+      const payload = JSON.stringify(value);
+      if (payload === undefined) throw new TypeError('State document ' + stateKey + ' cannot be serialized.');
+      await withConnectionRetry('persist-document-and-impact-jobs', () => sql.begin(async transaction => {
+        await transaction`
+          INSERT INTO threavise_app_state (state_key, payload, updated_at)
+          VALUES (${stateKey}, ${payload}::jsonb, NOW())
+          ON CONFLICT (state_key)
+          DO UPDATE SET payload = EXCLUDED.payload, updated_at = NOW()
+        `;
+        await insertImpactJobs(transaction, items);
+      }));
+      documents.set(stateKey, value);
+      pending.delete(stateKey);
+    }
     lastError = null;
     lastPersistedAt = new Date().toISOString();
     return items.map(item => ({ ...item, status: 'Pending' }));
@@ -482,27 +514,46 @@ function createPostgresStateStore(options = {}) {
 
   function set(key, value) {
     if (!initialized) throw new Error('PostgreSQL state store has not been initialized.');
+    const stateKey = String(key);
+    if (['workspace', 'users', 'teams'].includes(stateKey)) {
+      documents.set(stateKey, value);
+      relationalPending = true;
+      return true;
+    }
     const payload = JSON.stringify(value);
-    if (payload === undefined) throw new TypeError('State document ' + key + ' cannot be serialized.');
-    documents.set(key, value);
-    pending.set(String(key), payload);
+    if (payload === undefined) throw new TypeError('State document ' + stateKey + ' cannot be serialized.');
+    documents.set(stateKey, value);
+    pending.set(stateKey, payload);
     return true;
   }
 
   async function flush() {
-    if (!initialized || pending.size === 0) return;
+    if (!initialized || (pending.size === 0 && !relationalPending)) return;
     if (flushing) {
       await flushing;
-      if (pending.size) return flush();
+      if (pending.size || relationalPending) return flush();
       return;
     }
 
     const batch = [...pending.entries()];
     for (const [key] of batch) pending.delete(key);
+    const hasRelationalBatch = relationalPending;
+    const relationalSnapshot = hasRelationalBatch ? {
+      workspace: documents.get('workspace') || {},
+      users: documents.get('users') || [],
+      teams: documents.get('teams') || []
+    } : null;
+    if (hasRelationalBatch) relationalPending = false;
 
     flushing = (async () => {
+      let prepared = null;
       try {
-        await withConnectionRetry('flush-state-documents', () => sql.begin(async transaction => {
+        await withConnectionRetry('flush-storage', () => sql.begin(async transaction => {
+          if (relationalSnapshot) {
+            prepared = relationalWorkspaceStore.prepareForWrite(relationalSnapshot);
+            const changed = relationalWorkspaceStore.changedCollections(prepared);
+            if (changed.length) await relationalWorkspaceStore.writePrepared(transaction, prepared, changed);
+          }
           for (const [key, payload] of batch) {
             await transaction`
               INSERT INTO threavise_app_state (state_key, payload, updated_at)
@@ -512,12 +563,14 @@ function createPostgresStateStore(options = {}) {
             `;
           }
         }));
+        if (prepared) relationalWorkspaceStore.markCommitted(prepared);
         lastError = null;
         lastPersistedAt = new Date().toISOString();
       } catch (error) {
         for (const [key, payload] of batch) {
           if (!pending.has(key)) pending.set(key, payload);
         }
+        if (hasRelationalBatch) relationalPending = true;
         lastError = error;
         throw error;
       } finally {
@@ -526,6 +579,7 @@ function createPostgresStateStore(options = {}) {
     })();
 
     await flushing;
+    if (pending.size || relationalPending) return flush();
   }
 
   async function checkHealth(options = {}) {
@@ -592,6 +646,8 @@ function createPostgresStateStore(options = {}) {
       mode: 'postgres',
       initialized,
       pendingDocuments: pending.size,
+      relationalPending,
+      relational: relationalWorkspaceStore.getStatus(),
       importedKeys: [...importedKeys],
       lastPersistedAt,
       lastError: lastError ? String(lastError.message || lastError) : '',
@@ -630,7 +686,7 @@ function createPostgresStateStore(options = {}) {
     failImpactJob,
     heartbeatImpactJob,
     getNextImpactJobDelay,
-    hasPendingWrites: () => pending.size > 0 || !!flushing,
+    hasPendingWrites: () => pending.size > 0 || relationalPending || !!flushing,
     flush,
     getStatus,
     checkHealth,
