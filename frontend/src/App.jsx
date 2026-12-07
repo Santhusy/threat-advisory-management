@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, api, clearToken, saveToken } from "./api.js";
 import ModulePage from "./ModulePages.jsx";
 
@@ -514,8 +514,8 @@ function DashboardPage({ user, onNavigate }) {
             {latestFindings.map(row => {
               const expanded = expandedFindingId === row.id;
               const history = historyByFinding[row.id] || [];
-              return <>
-                <tr key={row.id}><td><button className="legacy-link-button" type="button" onClick={() => onNavigate("results")}>{row.cve || row.advisoryId || "—"}</button></td>
+              return <Fragment key={row.id}>
+                <tr><td><button className="legacy-link-button" type="button" onClick={() => onNavigate("results")}>{row.cve || row.advisoryId || "—"}</button></td>
                   <td>{row.component || "—"}</td><td>{row.product || "—"}</td><td><StatusPill value={row.verdict} /></td><td>{row.teamName || teamName(row.teamId)}</td>
                   <td><StatusPill value={row.status || "Open"} /></td><td>{row.notes || "—"}</td><td>{formatDate(row.updatedAt)}</td>
                   <td><button className="legacy-link-button" type="button" aria-expanded={expanded} onClick={() => toggleFindingHistory(row)}>{expanded ? "Hide history" : "View history"}</button></td>
@@ -544,7 +544,7 @@ function DashboardPage({ user, onNavigate }) {
                       </div> : <div className="legacy-empty">No audit events have been recorded for this finding yet.</div>}
                   </section>
                 </td></tr>}
-              </>;
+              </Fragment>;
             })}
           </tbody></table></div> : <div className="legacy-empty">No impact findings to display. Findings will appear here when the assessment matches an advisory to inventory.</div>}
         </section>
