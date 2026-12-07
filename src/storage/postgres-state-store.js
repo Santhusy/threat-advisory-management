@@ -559,7 +559,6 @@ function createPostgresStateStore(options = {}) {
             new Error('The PostgreSQL health query timed out after ' + Math.ceil(timeoutMs / 1000) + ' seconds.'),
             { code: 'HEALTH_CHECK_TIMEOUT' }
           )), timeoutMs);
-          if (timeoutHandle && typeof timeoutHandle.unref === 'function') timeoutHandle.unref();
         })
       ]);
       lastSuccessfulQueryAt = new Date().toISOString();
