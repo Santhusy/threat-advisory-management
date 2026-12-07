@@ -1,30 +1,80 @@
 (function(){
  var busy=false;
+ async function refreshVisibleModuleData(){
+  var active=document.querySelector('.page.active');
+  if(!active)return false;
+  var pageId=active.id;
+  if(pageId==='dashboard'){
+   if(typeof reload==='function')await reload();
+   window.__threaviseKnownWorkspaceRevision=String(db.updatedAt||'');
+  }else if(pageId==='products'){
+   var inventoryPanel=document.querySelector('#products [data-module-panel="inventory"]');
+   if(inventoryPanel&&!inventoryPanel.hidden&&typeof renderInventoryTable==='function')await renderInventoryTable();
+   else if(typeof renderProducts==='function')await renderProducts();
+  }else if(pageId==='inventory'&&typeof loadInventoryData==='function')await loadInventoryData();
+  else if(pageId==='results'&&typeof renderImpactResultsTable==='function')await renderImpactResultsTable();
+  else if(pageId==='feeds'){
+   if(typeof loadThreatSourceStatus==='function')await loadThreatSourceStatus();
+   if(typeof loadCertInLatest==='function')await loadCertInLatest();
+   if(typeof loadEpssStatus==='function')await loadEpssStatus();
+  }else if(pageId==='sources'&&typeof loadSources==='function')await loadSources();
+  else if(pageId==='queue'){
+   if(typeof loadQueue==='function')await loadQueue();
+   if(typeof loadImpactNotificationControls==='function')await loadImpactNotificationControls();
+  }else if((pageId==='users'||pageId==='teams')&&typeof loadAdmin==='function')await loadAdmin();
+  else if(pageId==='priority'&&typeof loadPriority==='function')await loadPriority();
+  else if(pageId==='reports'&&typeof loadThreaviseReports==='function')await loadThreaviseReports();
+  else if(pageId==='configurations'&&typeof loadAuthConfiguration==='function')await loadAuthConfiguration();
+  return true;
+ }
+ window.refreshVisibleModuleData=refreshVisibleModuleData;
+
  async function refreshCurrentPage(){
   if(busy||!token||document.hidden||window.__threaviseRefreshGate?.paused)return;
   var app=document.getElementById('app');if(!app||app.classList.contains('hidden'))return;
   var active=document.querySelector('.page.active');if(!active)return;
   var modalHost=document.getElementById('modalHost');if(modalHost&&modalHost.querySelector('.modal'))return;
-  var focused=document.activeElement;if(focused&&active.contains(focused)&&focused.matches('input,textarea,select,[contenteditable=true]'))return;
+  var focused=document.activeElement;
+  if(focused&&active.contains(focused)&&focused.matches('input,textarea,select,[contenteditable=true]'))return;
   busy=true;
   try{
-   var states=await Promise.all([feedSafeApiRequest('/api/feeds/status'),feedSafeApiRequest('/api/scan/status')]);if(states[0].running||states[1].running){if(window.__threaviseRefreshGate)window.__threaviseRefreshGate.paused=true;return}var latest=await feedSafeApiRequest('/api/data');
-   if(latest.updatedAt&&latest.updatedAt!==db.updatedAt){
-    db={...latest,advisories:Array.isArray(latest.advisories)?latest.advisories:[],inventory:Array.isArray(latest.inventory)?latest.inventory:[],results:Array.isArray(latest.results)?latest.results:[],products:Array.isArray(latest.products)?latest.products:[],teams:Array.isArray(latest.teams)?latest.teams:[]};
-    teams=db.teams||teams;notifications=Array.isArray(db.notifications)?db.notifications:[];
-    var count=document.getElementById('notifyCount');if(count)count.textContent=notifications.length;
-    render();
+   var states=await Promise.all([feedSafeApiRequest('/api/feeds/status'),feedSafeApiRequest('/api/scan/status')]);
+   var scan=states[1],scanBusy=!!scan.running||!!scan.queued||scan.status==='Queued'||scan.status==='Running';
+   if(states[0].running||scanBusy){
+    if(window.__threaviseRefreshGate)window.__threaviseRefreshGate.paused=true;
+    return;
    }
+   if(window.__threaviseRefreshGate)window.__threaviseRefreshGate.paused=false;
    var pageId=active.id;
-   if(pageId==='products'&&typeof renderProducts==='function')renderProducts();
-   else if(pageId==='feeds'){if(typeof loadThreatSourceStatus==='function')await loadThreatSourceStatus();if(typeof loadCertInLatest==='function')await loadCertInLatest();}
-   else if(pageId==='sources'&&typeof loadSources==='function')await loadSources();
-   else if(pageId==='queue'&&typeof loadQueue==='function')await loadQueue();
-   else if((pageId==='users'||pageId==='teams')&&typeof loadAdmin==='function')await loadAdmin();
-   else if(pageId==='priority'&&typeof loadPriority==='function')await loadPriority();
+   if(pageId==='dashboard'){
+    var revision=await feedSafeApiRequest('/api/workspace/revision');
+    var latestRevision=String(revision.updatedAt||'');
+    var knownRevision=String(window.__threaviseKnownWorkspaceRevision||db.updatedAt||'');
+    if(latestRevision&&latestRevision!==knownRevision)await refreshVisibleModuleData();
+   }else{
+    // Each non-dashboard module uses its own bounded API. Do not download the
+    // entire advisory/results workspace just to refresh a page.
+    await refreshVisibleModuleData();
+   }
   }catch(err){console.warn('Automatic page refresh skipped:',err&&err.message||err)}
   finally{busy=false}
  }
+ document.querySelectorAll('.nav button').forEach(button=>button.addEventListener('click',function(){
+  var pageId=button.dataset.page;
+  if(pageId==='feeds'){
+   Promise.allSettled([
+    typeof loadFeedConfig==='function'?loadFeedConfig():Promise.resolve(),
+    typeof loadThreatSourceStatus==='function'?loadThreatSourceStatus():Promise.resolve(),
+    typeof loadCertInLatest==='function'?loadCertInLatest():Promise.resolve()
+   ]);
+  }else if(pageId==='sources'&&typeof loadSources==='function')void loadSources();
+  else if(pageId==='queue'){
+   if(typeof loadQueue==='function')void loadQueue();
+   if(typeof loadImpactNotificationControls==='function')void loadImpactNotificationControls();
+  }else if((pageId==='users'||pageId==='teams')&&typeof loadAdmin==='function')void loadAdmin();
+  else if(pageId==='priority'&&typeof loadPriority==='function')void loadPriority();
+  else if(pageId==='configurations'&&typeof loadAuthConfiguration==='function')void loadAuthConfiguration();
+ }));
  window.setInterval(refreshCurrentPage,30000);
  window.addEventListener('focus',refreshCurrentPage);
  document.addEventListener('visibilitychange',function(){if(!document.hidden)refreshCurrentPage()});
