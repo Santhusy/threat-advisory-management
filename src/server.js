@@ -331,12 +331,31 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
   if(req.method==='GET'&&u.pathname==='/api/notification-queue'){if(!requireRole(a,res,['admin']))return;return send(res,200,{items:db.notificationQueue||[]})}
   if(req.method==='POST'&&u.pathname.startsWith('/api/notification-queue/')){if(!requireRole(a,res,['admin']))return;const id=u.pathname.split('/').pop(),b=await body(req),item=(db.notificationQueue||[]).find(x=>x.id===id);if(!item)return send(res,404,{error:'Notification draft not found'});if(!['approve','hold','reject'].includes(b.action))return send(res,400,{error:'Invalid review action'});item.status=b.action==='approve'?'Approved - awaiting email setup':b.action==='hold'?'On hold':'Rejected';item.reviewedBy=a.user.displayName||a.user.username;item.reviewedAt=new Date().toISOString();if(b.subject!==undefined)item.subject=String(b.subject).slice(0,250);if(b.body!==undefined)item.body=String(b.body).slice(0,12000);if(b.recipients!==undefined)item.recipients=Array.isArray(b.recipients)?b.recipients.filter(x=>/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x)):item.recipients;saveDb();return send(res,200,{ok:true,item})}
 
+  if(req.method==='GET'&&u.pathname==='/api/inventory-items'){
+   const elevated=isCrossTeamUser(a.user),allowed=userTeamSet(a.user);
+   const inventory=(db.inventory||[]).filter(item=>elevated||allowed.has(String(item.teamId||'')));
+   const productIds=new Set(inventory.map(item=>String(item.productId||item.productMasterId||'')).filter(Boolean));
+   const productNames=new Set(inventory.map(item=>norm(item.product)).filter(Boolean));
+   const visibleProducts=(db.products||[]).filter(product=>elevated||allowed.has(String(product.teamId||''))||productIds.has(String(product.id||''))||productNames.has(norm(product.name)));
+   const visibleTeams=(teams||[]).filter(team=>elevated||allowed.has(String(team.id||'')));
+   const visibleUsers=(users||[]).filter(user=>user.active!==false&&(elevated||(user.teamIds||[]).some(id=>allowed.has(String(id)))));
+   return send(res,200,{inventory,products:visibleProducts,teams:visibleTeams,users:visibleUsers.map(cleanUser),updatedAt:db.updatedAt||null});
+  }
   if(req.method==='GET'&&u.pathname==='/api/products'){
    if(!requireRole(a,res,['admin']))return;
    const visibleUsers=a.user.role==='superadmin'
     ? users.filter(x=>x.active!==false)
     : users.filter(x=>x.active!==false&&(!['admin','superadmin'].includes(x.role)||x.id===a.user.id));
-   return send(res,200,{products:db.products||[],teams,users:visibleUsers.map(cleanUser)});
+   const inventoryCounts=Object.create(null);
+   for(const item of db.inventory||[]){
+    let productId=String(item.productId||item.productMasterId||'');
+    if(!productId){
+     const linked=(db.products||[]).find(product=>norm(product.name)===norm(item.product));
+     productId=String(linked?.id||'');
+    }
+    if(productId)inventoryCounts[productId]=(inventoryCounts[productId]||0)+1;
+   }
+   return send(res,200,{products:db.products||[],teams,users:visibleUsers.map(cleanUser),inventoryCounts});
   }
   if(req.method==='POST'&&u.pathname==='/api/products'){
    if(!requireRole(a,res,['admin']))return;
@@ -566,6 +585,13 @@ async function startServer(){
  feedRefreshScheduler=createFeedRefreshScheduler({getSettings:()=>settings,saveSettings,isFeedRunBusy:()=>feedRunBusy||!!inventoryImpactWorker?.isActive(),setFeedRunBusy:value=>{feedRunBusy=!!value},beginFeedRefreshStatus,finishFeedRefreshStatus,setFeedRefreshPhase,runAllFeeds,syncEpssScores,getImpactScanScheduler:()=>impactScanScheduler});
  feedRefreshScheduler.configureDailyEpssSync();
  feedRefreshScheduler.configureAutoRefresh();
+ // Queue legacy Product Inventory records that predate per-component impact analysis.
+ // The revision/status update makes this one-time backfill idempotent across restarts.
+ const unanalysedInventory=(db.inventory||[]).filter(item=>item&&item.id&&String(item.product||'').trim()&&String(item.component||'').trim()&&!item.analysisStatus);
+ if(unanalysedInventory.length){
+  const backfillJobs=await persistInventoryAndQueueImpact(unanalysedInventory,'startup-inventory-backfill');
+  console.log('Queued '+backfillJobs.length+' existing Product Inventory component(s) for impact analysis.');
+ }
  server.listen(PORT,'0.0.0.0',()=>{console.log(`Threat Advisory Impact Scanner listening on ${HOST}:${PORT}`);impactScanScheduler.resume();inventoryImpactWorker.start()});
 }
 startServer().catch(error=>{
