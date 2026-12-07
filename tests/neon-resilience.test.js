@@ -58,7 +58,7 @@ test('Super Admin database diagnostics bypass database-backed session lookup and
   assert.ok(route.includes("healthUser.role!=='superadmin'"));
   assert.ok(route.includes('postgresStateStore.checkHealth({timeoutMs:8000})'));
   assert.ok(route.includes('probeTimeoutMs=11000'));
-  assert.ok(route.includes('sendHttp(res,503'));
+  assert.ok(route.includes('timedOut?504:503'));
   assert.ok(!route.includes('connectionString'));
   assert.ok(!/password\\s*:/i.test(route));
   assert.ok(markup.includes('id="storageHealthStatus"'));
