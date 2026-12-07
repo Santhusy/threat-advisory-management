@@ -483,10 +483,20 @@ function ImpactResultsPage({ user }) {
     } catch (requestError) { setError(shortError(requestError)); }
     finally { setBusy(false); }
   }
+  async function exportResults() {
+    setError("");
+    try {
+      const response = await fetch("/api/export-results", { headers: { authorization: "Bearer " + window.localStorage.getItem("tas_token") } });
+      if (!response.ok) throw new Error("Could not export the Impact Results CSV.");
+      const blob = await response.blob(), url = URL.createObjectURL(blob);
+      const link = document.createElement("a"); link.href = url; link.download = "threat-advisory-impact-report.csv"; link.click(); URL.revokeObjectURL(url);
+    } catch (requestError) { setError(shortError(requestError)); }
+  }
   const pageCount = Math.max(1, Math.ceil((result.total || 0) / 50));
   return (
     <section>
-      <PageHeading eyebrow="VULNERABILITY MATCHING" title="Impact Results" description="Review component matches, prioritise CVEs and track remediation status." />
+      <PageHeading eyebrow="VULNERABILITY MATCHING" title="Impact Results" description="Review component matches, prioritise CVEs and track remediation status."
+        actions={<button type="button" className="secondary-button" onClick={exportResults}>Export CSV</button>} />
       <ModuleError error={error} retry={load} />
       {notice && <div className="success-notice">{notice}<button type="button" onClick={() => setNotice("")}>Dismiss</button></div>}
       <Card title="Findings" description={result.total.toLocaleString() + " result(s) · server-side filtering and pagination"}>
@@ -679,7 +689,7 @@ function ReportsPage({ user }) {
   return (
     <section>
       <PageHeading eyebrow="EXECUTIVE VISIBILITY" title="Reports" description="Security posture, inventory health and vulnerability trends from persisted application data."
-        actions={<button className="secondary-button" type="button" onClick={load}>↻ Refresh</button>} />
+        actions={<><button className="secondary-button" type="button" onClick={load}>↻ Refresh</button><button className="secondary-button" type="button" onClick={() => window.print()}>Print / Save PDF</button></>} />
       <ModuleError error={error} retry={load} />
       {data?.snapshotWarning && <div className="error-banner">Snapshot warning: {data.snapshotWarning}</div>}
       <div className="report-controls"><label>Report view<select value={report} onChange={e => setReport(e.target.value)}><option value="posture">Security posture</option><option value="inventory">Inventory health</option><option value="trends">Vulnerability trends</option></select></label><label>Historical window<select value={range} onChange={e => setRange(e.target.value)}><option value="3">3 months</option><option value="6">6 months</option><option value="12">12 months</option><option value="24">24 months</option></select></label><button className="secondary-button" type="button" onClick={exportCsv} disabled={!data}>Export CSV</button></div>
