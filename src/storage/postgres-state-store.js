@@ -122,7 +122,7 @@ function createPostgresStateStore(options = {}) {
       const url = new URL(connectionString);
       return {
         host: url.hostname,
-        database: decodeURIComponent(url.pathname.replace(/^\\//, '')) || 'neondb',
+        database: decodeURIComponent(url.pathname.replace(/^\//, '')) || 'neondb',
         role: decodeURIComponent(url.username || ''),
         pooled: url.hostname.split('.')[0].includes('-pooler')
       };
