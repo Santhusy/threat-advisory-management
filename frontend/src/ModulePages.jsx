@@ -526,7 +526,7 @@ function ThreatIntelligencePage({ user, section = "feeds" }) {
     ? { eyebrow: "INTELLIGENCE OPERATIONS", title: "Source Catalog", description: "Manage integrated and custom advisory sources, and review source refresh history." }
     : isPriority
       ? { eyebrow: "RISK GOVERNANCE", title: "Risk Prioritization", description: "Configure CVSS and EPSS thresholds and the priorities that trigger notification workflows." }
-      : { eyebrow: "THREAT FEED OPERATIONS", title: "Threat Intelligence", description: "Monitor threat source health, feed refresh activity, and daily FIRST EPSS synchronization." };
+      : { eyebrow: "THREAT FEED OPERATIONS", title: "Threat Feeds", description: "Monitor threat source health, feed refresh activity, and daily FIRST EPSS synchronization." };
 
   return (
     <section className={"feed-module feed-module-" + section}>
@@ -1543,7 +1543,7 @@ function AdministrationPage({ user, initialTab = "users" }) {
 
   return (
     <section>
-      <PageHeading eyebrow={initialTab === "settings" ? "PLATFORM CONFIGURATION" : "ACCESS CONTROL"} title={initialTab === "settings" ? "Configurations" : initialTab === "teams" ? "Team Management" : "User Management"} description={initialTab === "settings" ? "Manage database health, Google Workspace sign-on, and SMTP email delivery." : initialTab === "teams" ? "Create teams and maintain the team membership structure." : "Manage user accounts, roles, SPOCs, and team access."} />
+      <PageHeading eyebrow={initialTab === "settings" ? "PLATFORM CONFIGURATION" : "ACCESS CONTROL"} title={tab === "settings" ? "Configurations" : tab === "teams" ? "Team Management" : "User Management"} description={tab === "settings" ? "Manage database health, Google Workspace sign-on, and SMTP email delivery." : tab === "teams" ? "Create teams and maintain the team membership structure." : "Manage user accounts, roles, SPOCs, and team access."} />
       <ModuleError error={error} retry={load} />
       {notice && <div className="success-notice">{notice}<button type="button" onClick={() => setNotice("")}>Dismiss</button></div>}
       <div className="module-tabs" role="tablist">
