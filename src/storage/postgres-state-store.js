@@ -531,45 +531,60 @@ function createPostgresStateStore(options = {}) {
   async function checkHealth(options = {}) {
     if (!initialized) throw new Error('PostgreSQL state store has not been initialized.');
     const timeoutMs = Math.max(1000, Math.min(15000, Number(options.timeoutMs) || 8000));
-    const rows = await withConnectionRetry('storage-health-check', async () => {
-      const query = sql`
-        SELECT
-          NOW()::text AS database_time,
-          current_database() AS database_name,
-          current_user AS database_role,
-          pg_postmaster_start_time()::text AS compute_started_at,
-          current_setting('max_connections')::integer AS max_connections,
-          pg_is_in_recovery() AS is_replica,
-          (SELECT count(*)::integer FROM pg_stat_activity WHERE datname = current_database()) AS connection_count
-      `;
-      let timeoutHandle;
-      try {
-        return await Promise.race([
-          query,
-          new Promise((_, reject) => {
-            timeoutHandle = setTimeout(() => {
-              try { query.cancel?.(); } catch {}
-              reject(Object.assign(
-                new Error('The PostgreSQL health query timed out after ' + Math.ceil(timeoutMs / 1000) + ' seconds.'),
-                { code: 'HEALTH_CHECK_TIMEOUT' }
-              ));
-            }, timeoutMs);
-            if (timeoutHandle && typeof timeoutHandle.unref === 'function') timeoutHandle.unref();
-          })
-        ]);
-      } finally {
-        if (timeoutHandle) clearTimeout(timeoutHandle);
-      }
+    const probeSql = createClient(connectionString, {
+      ...(options.clientOptions || {}),
+      max: 1,
+      idle_timeout: 1,
+      connect_timeout: Math.min(5, Math.ceil(timeoutMs / 1000)),
+      max_lifetime: 15,
+      prepare: false,
+      max_pipeline: 1
     });
-    return {
-      connected: true,
-      mode: 'postgres',
-      target: connectionTarget(),
-      server: rows[0] || {},
-      lastSuccessfulQueryAt,
-      lastQueryDurationMs,
-      reconnectCount
-    };
+    const startedAt = Date.now();
+    let timeoutHandle;
+    try {
+      const rows = await Promise.race([
+        probeSql`
+          SELECT
+            NOW()::text AS database_time,
+            current_database() AS database_name,
+            current_user AS database_role,
+            pg_postmaster_start_time()::text AS compute_started_at,
+            current_setting('max_connections')::integer AS max_connections,
+            pg_is_in_recovery() AS is_replica,
+            (SELECT count(*)::integer FROM pg_stat_activity WHERE datname = current_database()) AS connection_count
+        `,
+        new Promise((_, reject) => {
+          timeoutHandle = setTimeout(() => reject(Object.assign(
+            new Error('The PostgreSQL health query timed out after ' + Math.ceil(timeoutMs / 1000) + ' seconds.'),
+            { code: 'HEALTH_CHECK_TIMEOUT' }
+          )), timeoutMs);
+          if (timeoutHandle && typeof timeoutHandle.unref === 'function') timeoutHandle.unref();
+        })
+      ]);
+      lastSuccessfulQueryAt = new Date().toISOString();
+      lastQueryDurationMs = Date.now() - startedAt;
+      lastError = null;
+      return {
+        connected: true,
+        mode: 'postgres',
+        target: connectionTarget(),
+        server: rows[0] || {},
+        lastSuccessfulQueryAt,
+        lastQueryDurationMs,
+        reconnectCount
+      };
+    } catch (error) {
+      lastError = error;
+      throw error;
+    } finally {
+      if (timeoutHandle) clearTimeout(timeoutHandle);
+      // This probe owns a one-connection pool. Closing it cannot cancel an
+      // unrelated application query, and its end timeout bounds a dead socket.
+      if (typeof probeSql.end === 'function') {
+        try { await probeSql.end({ timeout: 1 }); } catch {}
+      }
+    }
   }
 
 
