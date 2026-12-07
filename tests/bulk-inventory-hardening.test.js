@@ -9,7 +9,7 @@ const assert = require('node:assert/strict');
 test('impact scan indexes inventory components instead of searching the full inventory for every advisory', () => {
   const scanner = readServiceSource('impact-scanner.js');
   assert.ok(scanner.includes('bulk-inventory-indexed-scan-v1'));
-  assert.ok(scanner.includes('for(const key of impactIdentityKeys(item,norm))'));
+  assert.ok(scanner.includes('for(const key of impactIdentityKeys(item,norm,true))'));
   assert.ok(scanner.includes('inventoryByComponent.get(key)'));
   assert.ok(scanner.includes('productByName.get(norm(i.product))'));
   assert.ok(scanner.includes('ownerByIdentity.get(norm(i.owner))'));
