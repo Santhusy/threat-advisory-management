@@ -500,6 +500,9 @@ function RemediationPage({ user }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [historyFor, setHistoryFor] = useState(null);
+  const [historyItems, setHistoryItems] = useState([]);
+  const [historyBusy, setHistoryBusy] = useState(false);
   const [reminder, setReminder] = useState({ userId: "", teamId: "", subject: "Reminder from Threavise", message: "" });
   const [busy, setBusy] = useState(false);
 
@@ -522,6 +525,15 @@ function RemediationPage({ user }) {
     finally { setLoading(false); }
   }, [admin]);
   useEffect(() => { load(); }, [load]);
+
+  async function showHistory(row) {
+    setHistoryFor(row); setHistoryItems([]); setHistoryBusy(true); setError("");
+    try {
+      const result = await api("/api/remediation/history?resultId=" + encodeURIComponent(row.id));
+      setHistoryItems(result.items || []);
+    } catch (requestError) { setError(shortError(requestError)); }
+    finally { setHistoryBusy(false); }
+  }
 
   async function toggleEmail(enabled) {
     setBusy(true); setError("");
@@ -573,9 +585,14 @@ function RemediationPage({ user }) {
           { key: "product", label: "Product / component", render: row => <>{row.product || "—"}<div className="table-sub">{row.component || row.matched || "—"}</div></> },
           { key: "verdict", label: "Verdict", render: row => <StatusTag value={row.verdict} /> },
           { key: "status", label: "Status", render: row => <StatusTag value={row.status || "Open"} /> },
-          { key: "patchVerificationStatus", label: "Patch verification", render: row => row.patchVerificationStatus || "Not submitted" }
+          { key: "patchVerificationStatus", label: "Patch verification", render: row => row.patchVerificationStatus || "Not submitted" },
+          { key: "history", label: "Audit history", render: row => <button type="button" className="text-button" onClick={() => showHistory(row)}>View history</button> }
         ]} rows={findings} empty="No findings currently require remediation." />}
       </Card>
+      {historyFor && <Card title={"Remediation history · " + (historyFor.cve || historyFor.advisoryId || historyFor.id)} description="Recorded ownership, acknowledgement, patch and status changes."
+        actions={<button className="secondary-button" type="button" onClick={() => setHistoryFor(null)}>Close</button>}>
+        {historyBusy ? <ModuleLoading label="Loading audit history…" /> : historyItems.length ? <div className="audit-timeline">{historyItems.map((item, index) => <article className="audit-timeline-item" key={item.id || index}><div className="audit-timeline-marker" /><div className="audit-timeline-content"><div className="audit-timeline-head"><strong>{item.event || item.action || "Remediation update"}</strong><span>{dateLabel(item.changedAt || item.createdAt)}</span></div><p>{item.previousStatus || item.status ? "Status: " + (item.previousStatus ? item.previousStatus + " → " : "") + (item.status || "Updated") : "Recorded audit event"}</p>{(item.previousVersion !== undefined || item.newVersion !== undefined) && <p>Inventory version: {item.previousVersion || "—"} → {item.newVersion || "—"}</p>}{item.patchedVersion && <p>Patched version: {item.patchedVersion}</p>}<p>Updated by: {item.changedBy || "System"}{item.teamName ? " · " + item.teamName : ""}</p>{(item.comment || item.reason) && <p className="audit-comment">{item.comment || item.reason}</p>}</div></article>)}</div> : <EmptyRows>No audit events have been recorded for this finding.</EmptyRows>}
+      </Card>}
       {!writable && <div className="subtle-note">Your current role is read-only for remediation updates.</div>}
     </section>
   );
