@@ -296,8 +296,8 @@ function createRelationalWorkspaceStore() {
     const rows = await executor`
       SELECT payload
       FROM threavise_inventory_components
-      WHERE ${includeAll} OR team_id = ANY(${teamIds}::text[])
-      AND scope = 'product'
+      WHERE (${includeAll} OR team_id = ANY(${teamIds}::text[]))
+        AND scope = 'product'
       AND (${teamId} = '' OR team_id = ${teamId})
       AND (${productId} = '' OR product_id = ${productId})
       AND (${search} = '' OR component_normalized LIKE '%' || ${search} || '%' OR LOWER(product_name) LIKE '%' || ${search} || '%')
@@ -319,13 +319,6 @@ function createRelationalWorkspaceStore() {
     const offset = (page - 1) * pageSize;
     const sort = ['epss','cvss','updated_at'].includes(String(options.sort || '')) ? String(options.sort) : 'updated_at';
     const direction = String(options.direction || '').toLowerCase() === 'asc' ? 'asc' : 'desc';
-    const where = `
-      (${includeAll} OR team_id = ANY(${teamIds}::text[]))
-      AND (${teamId} = '' OR team_id = ${teamId})
-      AND (${verdict} = '' OR verdict = ${verdict})
-      AND (${status} = '' OR COALESCE(status, 'Open') = ${status})
-      AND (${search} = '' OR LOWER(cve) LIKE '%' || ${search} || '%' OR LOWER(component) LIKE '%' || ${search} || '%' OR LOWER(product) LIKE '%' || ${search} || '%' OR LOWER(matched) LIKE '%' || ${search} || '%')
-    `;
     const countRows = await executor`
       SELECT COUNT(*)::integer AS total
       FROM threavise_impact_results
