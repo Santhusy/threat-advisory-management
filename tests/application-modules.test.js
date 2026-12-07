@@ -76,7 +76,7 @@ test('CVE 5 affected ranges and records are parsed without URL or network depend
 const { handleAuthenticationRoute } = require('../src/routes/authentication');
 const { buildReportsPayload } = require('../src/routes/reports');
 const { buildCertInLatestResponse } = require('../src/routes/advisory');
-const { handleInventoryTemplateRoute, redactImpactScanStatus } = require('../src/routes/inventory');
+const { handleInventoryTemplateRoute, redactImpactScanStatus, buildInventoryImpactRefreshPayload } = require('../src/routes/inventory');
 const { redactFeedRefreshStatus } = require('../src/routes/feeds');
 const { createRemediationAudit, handleRemediationNotificationRoutes } = require('../src/routes/remediation');
 
@@ -137,6 +137,44 @@ test('inventory route module serves the CSV template through injected response h
   assert.equal(downloaded.name, 'product-inventory-template.csv');
   assert.match(downloaded.buffer, /nginx/);
   assert.match(downloaded.contentType, /text\/csv/);
+});
+
+test('inventory impact refresh returns only the completed component delta and respects team scope', () => {
+  const db = {
+    updatedAt: '2026-12-07T13:39:40.293Z',
+    inventory: [
+      { id: 'i-chrome', product: 'IT-INFRA', component: 'Google Chrome', teamId: 'team-1' },
+      { id: 'i-nginx', product: 'IT-INFRA', component: 'Nginx', teamId: 'team-1' },
+      { id: 'i-other-team', product: 'IT-INFRA', component: 'Google Chrome', teamId: 'team-2' }
+    ],
+    impactEmailOutbox: [{ id: 'private-mail' }],
+    advisories: Array.from({ length: 100 }, (_, index) => ({ id: 'advisory-' + index }))
+  };
+  const resultRows = [
+    { id: 'r-chrome', product: 'IT-INFRA', component: 'Google Chrome', matched: 'Google Chrome', teamId: 'team-1', status: 'Open' },
+    { id: 'r-nginx', product: 'IT-INFRA', component: 'Nginx', matched: 'Nginx', teamId: 'team-1', status: 'Open' },
+    { id: 'r-other-team', product: 'IT-INFRA', component: 'Google Chrome', matched: 'Google Chrome', teamId: 'team-2', status: 'Open' }
+  ];
+  const user = { id: 'analyst-1', role: 'analyst', teamIds: ['team-1'] };
+  const payload = buildInventoryImpactRefreshPayload({
+    snapshot: { jobId: 'job-1', status: 'Completed', product: 'IT-INFRA', components: ['google chrome'] },
+    db,
+    user,
+    teamScopedResults: () => resultRows.filter(row => row.teamId === 'team-1'),
+    isCrossTeamUser: currentUser => ['admin', 'superadmin'].includes(currentUser.role),
+    userTeamSet: currentUser => new Set(currentUser.teamIds),
+    norm: value => String(value || '').trim().toLowerCase()
+  });
+
+  assert.equal(payload.ok, true);
+  assert.equal(payload.jobId, 'job-1');
+  assert.equal(payload.status, 'Completed');
+  assert.deepEqual(payload.inventory.map(row => row.id), ['i-chrome']);
+  assert.deepEqual(payload.results.map(row => row.id), ['r-chrome']);
+  assert.equal(payload.updatedAt, db.updatedAt);
+  assert.equal(payload.remediationSummary.total, 2);
+  assert.equal(Object.hasOwn(payload, 'advisories'), false);
+  assert.equal(Object.hasOwn(payload, 'impactEmailOutbox'), false);
 });
 
 test('non-admin impact status hides other teams component names and detailed scan errors', () => {
