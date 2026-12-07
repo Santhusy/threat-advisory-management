@@ -21,8 +21,12 @@ function reconcileAdvisoryRetention({
   }
 
   const cutoff = Number(now) - Math.max(1, Math.min(3650, Number(retentionDays) || 30)) * 86400000;
-  const activeKev = new Set(kevIds.map(value => String(value || '').trim().toUpperCase()).filter(Boolean));
-  const activeEuvd = new Set(euvdIds.map(value => String(value || '').trim().toUpperCase()).filter(Boolean));
+  // The feed collector builds its active KEV / EUVD catalog IDs as Sets.
+  // Accept both arrays and Sets here; calling .map() directly on a Set throws
+  // after a successful feed run and prevents the refresh from completing.
+  const idValues = value => Array.isArray(value) ? value : (value instanceof Set ? Array.from(value) : []);
+  const activeKev = new Set(idValues(kevIds).map(value => String(value || '').trim().toUpperCase()).filter(Boolean));
+  const activeEuvd = new Set(idValues(euvdIds).map(value => String(value || '').trim().toUpperCase()).filter(Boolean));
   const isCoreFeedRecord = advisory => {
     const sources = [advisory.source, ...(Array.isArray(advisory.discoverySources) ? advisory.discoverySources : [])]
       .flatMap(value => String(value || '').split(','))

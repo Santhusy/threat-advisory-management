@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, api, clearToken, saveToken } from "./api.js";
 import ModulePage from "./ModulePages.jsx";
 
@@ -316,6 +316,10 @@ function DashboardPage({ user, onNavigate }) {
   const [watchPageSize, setWatchPageSize] = useState(10);
   const [watchPage, setWatchPage] = useState(0);
   const [watchSort, setWatchSort] = useState("epss-desc");
+  const [expandedFindingId, setExpandedFindingId] = useState("");
+  const [historyByFinding, setHistoryByFinding] = useState({});
+  const [historyLoadingId, setHistoryLoadingId] = useState("");
+  const [historyErrorByFinding, setHistoryErrorByFinding] = useState({});
   const busy = useRef(false);
 
   const load = useCallback(async (signal) => {
@@ -345,6 +349,31 @@ function DashboardPage({ user, onNavigate }) {
       await load(); setNotice("Impact scan requested. Dashboard figures have been refreshed.");
     } catch (requestError) { setError(requestError.message || "Impact scan could not be started."); }
     finally { setScanBusy(false); }
+  }
+
+  async function toggleFindingHistory(row) {
+    if (expandedFindingId === row.id) {
+      setExpandedFindingId("");
+      return;
+    }
+    setExpandedFindingId(row.id);
+    setHistoryErrorByFinding(current => ({ ...current, [row.id]: "" }));
+    if (Object.prototype.hasOwnProperty.call(historyByFinding, row.id)) return;
+    setHistoryLoadingId(row.id);
+    try {
+      const response = await api("/api/remediation/history?resultId=" + encodeURIComponent(row.id));
+      setHistoryByFinding(current => ({
+        ...current,
+        [row.id]: Array.isArray(response?.items) ? response.items : []
+      }));
+    } catch (requestError) {
+      setHistoryErrorByFinding(current => ({
+        ...current,
+        [row.id]: requestError.message || "Unable to load this finding's audit history."
+      }));
+    } finally {
+      setHistoryLoadingId(current => current === row.id ? "" : current);
+    }
   }
 
   const summary = data?.summary || EMPTY_SUMMARY;
@@ -481,10 +510,42 @@ function DashboardPage({ user, onNavigate }) {
         <section className="legacy-panel legacy-latest-findings">
           <div className="legacy-panel-heading"><div><h2>Latest impact findings</h2><p>Action status, latest comment and automatic team assignment are shown together.</p></div>
             <button className="legacy-link-button" type="button" onClick={() => onNavigate("results")}>View all →</button></div>
-          {latestFindings.length ? <div className="table-scroll"><table className="legacy-table"><thead><tr><th>CVE</th><th>Component</th><th>Product</th><th>Verdict</th><th>Team</th><th>Action status</th><th>Latest comment</th><th>Updated</th></tr></thead><tbody>
-            {latestFindings.map(row => <tr key={row.id}><td><button className="legacy-link-button" type="button" onClick={() => onNavigate("results")}>{row.cve || row.advisoryId || "—"}</button></td>
-              <td>{row.component || "—"}</td><td>{row.product || "—"}</td><td><StatusPill value={row.verdict} /></td><td>{row.teamName || teamName(row.teamId)}</td>
-              <td><StatusPill value={row.status || "Open"} /></td><td>{row.notes || "—"}</td><td>{formatDate(row.updatedAt)}</td></tr>)}
+          {latestFindings.length ? <div className="table-scroll"><table className="legacy-table"><thead><tr><th>CVE</th><th>Component</th><th>Product</th><th>Verdict</th><th>Team</th><th>Action status</th><th>Latest comment</th><th>Updated</th><th>Audit history</th></tr></thead><tbody>
+            {latestFindings.map(row => {
+              const expanded = expandedFindingId === row.id;
+              const history = historyByFinding[row.id] || [];
+              return <Fragment key={row.id}>
+                <tr><td><button className="legacy-link-button" type="button" onClick={() => onNavigate("results")}>{row.cve || row.advisoryId || "—"}</button></td>
+                  <td>{row.component || "—"}</td><td>{row.product || "—"}</td><td><StatusPill value={row.verdict} /></td><td>{row.teamName || teamName(row.teamId)}</td>
+                  <td><StatusPill value={row.status || "Open"} /></td><td>{row.notes || "—"}</td><td>{formatDate(row.updatedAt)}</td>
+                  <td><button className="legacy-link-button" type="button" aria-expanded={expanded} onClick={() => toggleFindingHistory(row)}>{expanded ? "Hide history" : "View history"}</button></td>
+                </tr>
+                {expanded && <tr key={row.id + "-audit"} className="legacy-history-row"><td colSpan={9}>
+                  <section className="legacy-history-expanded" aria-label={"Audit history for " + (row.cve || row.advisoryId || row.id)}>
+                    <div className="legacy-history-heading"><div><strong>Remediation audit history · {row.cve || row.advisoryId || row.id}</strong><p>Ownership, status, comments and patch changes recorded for this finding.</p></div>
+                      <span className="legacy-history-current">Current status <StatusPill value={row.status || "Open"} /></span>
+                    </div>
+                    {historyLoadingId === row.id ? <div className="legacy-empty">Loading audit history…</div>
+                      : historyErrorByFinding[row.id] ? <div className="error-banner" role="alert">{historyErrorByFinding[row.id]}</div>
+                      : history.length ? <div className="legacy-history-list">
+                        {history.map((item, index) => {
+                          const hasStatus = item.previousStatus !== undefined && item.previousStatus !== null && item.previousStatus !== ""
+                            || item.status !== undefined && item.status !== null && item.status !== "";
+                          return <article key={item.id || index}>
+                            <div className="legacy-history-event-head"><strong>{item.event || item.action || "Remediation update"}</strong><time>{formatDate(item.changedAt || item.createdAt)}</time></div>
+                            <p><b>Status:</b> {hasStatus ? (item.previousStatus ? item.previousStatus + " → " : "") + (item.status || "Updated") : "Not recorded for this event"}</p>
+                            {(item.previousAssignee !== undefined || item.newAssignee !== undefined) && <p><b>Assignee:</b> {item.previousAssignee || "Unassigned"} → {item.newAssignee || item.assignedTo || "Unassigned"}</p>}
+                            {(item.previousVersion !== undefined || item.newVersion !== undefined) && <p><b>Inventory version:</b> {item.previousVersion || "Not recorded"} → {item.newVersion || "Not recorded"}</p>}
+                            {item.patchedVersion && <p><b>Patched version:</b> {item.patchedVersion}</p>}
+                            <p><b>Updated by:</b> {item.changedBy || "System"}{item.teamName ? " · " + item.teamName : ""}</p>
+                            {(item.comment || item.reason) && <p className="legacy-history-comment">{item.comment || item.reason}</p>}
+                          </article>;
+                        })}
+                      </div> : <div className="legacy-empty">No audit events have been recorded for this finding yet.</div>}
+                  </section>
+                </td></tr>}
+              </Fragment>;
+            })}
           </tbody></table></div> : <div className="legacy-empty">No impact findings to display. Findings will appear here when the assessment matches an advisory to inventory.</div>}
         </section>
       </>}

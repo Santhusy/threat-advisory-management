@@ -8,7 +8,7 @@ test('Latest Impact Findings expands into a complete remediation lifecycle',()=>
  const server=readServerSource();
  const scanner=require('node:fs').readFileSync(require('node:path').join(process.cwd(),'src/services/impact-scanner.js'),'utf8');
  assert.ok(html.includes('remediation-lifecycle-expand-ui-v1'),'the lifecycle UI script must be included');
- for(const marker of ['impact-lifecycle-toggle','impact-lifecycle-detail-row','Remediation lifecycle','Assignment tracking started','Patch submitted by team','Comment:','Finding closed','Finding reopened','MutationObserver'])assert.ok(html.includes(marker),'missing lifecycle UI feature: '+marker);
+ for(const marker of ['impact-lifecycle-toggle','impact-lifecycle-detail-row','Remediation lifecycle','Assignment tracking started','Patch submitted by team','Comment:','Finding closed','Finding reopened','MutationObserver','Not recorded for this event'])assert.ok(html.includes(marker),'missing lifecycle UI feature: '+marker);
  assert.ok(server.includes('const impactScanner = createImpactScanner'),'the server must activate the extracted impact scanner');
  assert.ok(server.includes("appendRemediationAudit(r,'Finding closed'"),'manual terminal status changes must be audited as closure');
  assert.ok(scanner.includes("appendRemediationAudit(result,'Finding closed'"),'automatic terminal status changes must be audited as closure');
