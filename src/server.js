@@ -310,6 +310,19 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
    if(await handleRemediationNotificationRoutes({req,res,u,a,send,requireRole,body,assignedNotifications,getImpactNotificationSettings,smtpIsConfigured:()=>smtpIsConfigured(),getDb:()=>db,getUsers:()=>users,getTeams:()=>teams,saveDb,processImpactEmailOutbox,queueImpactEmailForUser,crypto}))return;
   if(req.method==='POST'&&u.pathname==='/api/logout'){await revokeSession(a.sessionKey);return send(res,200,{ok:true})}
   if(req.method==='GET'&&u.pathname==='/api/me')return send(res,200,{user:cleanUser(a.user),teams:isCrossTeamUser(a.user)?teams:teams.filter(t=>userTeamSet(a.user).has(String(t.id||'')))});
+  if(req.method==='GET'&&u.pathname==='/api/admin/storage-health'){
+   if(!requireRole(a,res,['superadmin']))return;
+   if(!postgresStateStore.enabled)return send(res,200,{connected:false,mode:'json',message:'DATABASE_URL is not configured; the application is using JSON-file storage.'});
+   try{
+    const health=await postgresStateStore.checkHealth();
+    const storeStatus=postgresStateStore.getStatus();
+    return send(res,200,{...health,pendingDocuments:storeStatus.pendingDocuments,lastPersistedAt:storeStatus.lastPersistedAt,lastError:storeStatus.lastError});
+   }catch(error){
+    const storeStatus=postgresStateStore.getStatus();
+    console.error('Database storage health check failed:',error.message||error);
+    return send(res,503,{connected:false,mode:storeStatus.mode,error:String(error.message||error||'Database connection failed.'),status:storeStatus});
+   }
+  }
   if(req.method==='GET'&&u.pathname==='/api/admin/auth-config'){if(a.user.role!=='superadmin')return send(res,403,{error:'Only a Super Admin can view authentication settings.'});return send(res,200,{googleSsoEnabled:googleSsoIsConfigured(),allowedGoogleDomains:allowedGoogleDomains(),googleRedirectUri:googleRedirectUri(),googleClientId:authSetting('GOOGLE_CLIENT_ID')||'',googleClientSecretSet:authSettingSaved('GOOGLE_CLIENT_SECRET'),smtpConfigured:smtpIsConfigured(),smtpHost:authSetting('SMTP_HOST')||'',smtpPort:Number(authSetting('SMTP_PORT'))||587,smtpSecure:String(authSetting('SMTP_SECURE')||'').toLowerCase()==='true',smtpUser:authSetting('SMTP_USER')||'',smtpPasswordSet:authSettingSaved('SMTP_PASS'),smtpFrom:authSetting('SMTP_FROM')||'',sessionTtlDays:Math.round(SESSION_TTL_MS/86400000)})}
   if(req.method==='POST'&&u.pathname==='/api/admin/email-test'){if(a.user.role!=='superadmin')return send(res,403,{error:'Only a Super Admin can send authentication test emails.'});const b=await body(req);if(!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(String(b.to||'')))return send(res,400,{error:'Enter a valid test recipient email.'});try{await sendApplicationEmail(String(b.to).trim(),'Threavise email test','The configured application email service is working.');return send(res,200,{ok:true,message:'Test email sent.'})}catch(error){return send(res,502,{error:'Email delivery failed: '+error.message})}}
   if(req.method==='POST'&&u.pathname==='/api/admin/auth-config'){
