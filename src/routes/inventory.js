@@ -14,7 +14,8 @@ function buildInventoryImpactRefreshPayload({ snapshot, db, user, teamScopedResu
   const inventory = !product || !components.size ? [] : (db.inventory || []).filter(item =>
     canSeeInventory(item) && norm(item.product) === product && components.has(norm(item.component))
   );
-  const results = !product || !components.size ? [] : (teamScopedResults(user) || []).filter(row =>
+  const scopedResults = teamScopedResults(user) || [];
+  const results = !product || !components.size ? [] : scopedResults.filter(row =>
     norm(row.product) === product &&
     [row.matched, row.component].some(value => components.has(norm(value)))
   );
@@ -26,7 +27,14 @@ function buildInventoryImpactRefreshPayload({ snapshot, db, user, teamScopedResu
     product: snapshot?.product || '',
     components: [...components],
     inventory,
-    results
+    results,
+    remediationSummary: {
+      total: scopedResults.length,
+      patched: scopedResults.filter(row => row.status === 'Verified Patched').length,
+      patchApplied: scopedResults.filter(row => row.status === 'Patch Applied').length,
+      validationPending: scopedResults.filter(row => row.status === 'Validation Pending').length,
+      open: scopedResults.filter(row => ['Open', 'Acknowledged', 'In Progress'].includes(row.status || 'Open')).length
+    }
   };
 }
 
