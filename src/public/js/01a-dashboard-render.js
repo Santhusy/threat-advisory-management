@@ -80,8 +80,8 @@ if(watchHost&&highRisk.length){
  const tableWrap=watchHost.querySelector('.tablewrap');watchHost.insertBefore(toolbar,tableWrap||watchHost.firstChild);
 }
 /* watchlist-sort-controls-rendered-v1 */
-renderInventoryTable();
-renderImpactResultsTable();
+if(document.getElementById('inventory')?.classList.contains('active'))renderInventoryTable();
+if(document.getElementById('results')?.classList.contains('active'))void renderImpactResultsTable();
 }
 
 function renderInventoryTable(){
@@ -93,8 +93,34 @@ const filteredInventoryRows=db.inventory.filter(x=>(!selectedTeam||x.teamId===se
 paginatedTable('invTable','inventory',['Product','Component','Version','Environment','Team','Product SPOC','Analysis status','Actions'],filteredInventoryRows,x=>`<tr><td>${esc(x.product)}</td><td>${esc(x.component)}</td><td>${esc(x.version)}</td><td>${esc(x.environment)}</td><td>${esc(teamName(x.teamId))}</td><td>${esc(users.find(u=>u.id===x.spocId)?.username||'Unassigned')}</td><td>${pill(x.analysisStatus||'Not analyzed')}${x.analysisError?`<div class="sub">${esc(x.analysisError)}</div>`:''}</td><td><button class="btn" onclick="editInventory('${x.id}')">Edit</button> <button class="btn danger" onclick="removeInventory('${x.id}')">Remove</button></td></tr>`)
 }
 
-function renderImpactResultsTable(){
-let rq=(document.getElementById('rq')?.value||'').toLowerCase(),rv=document.getElementById('rv')?.value||'';
-const filteredResultRows=sortImpactRows(db.results.filter(x=>(!rv||x.verdict===rv)&&[x.cve,x.component,x.product,x.matched].join(' ').toLowerCase().includes(rq)));
-paginatedTable('resTable','results',['CVE','Reported date','Source','Component','Product','CVSS','EPSS','EPSS percentile','CISA KEV','Priority','Matched item','Version check','Verdict','Vulnerability details','Assigned team','Assigned SPOC / assignee','Patch verification','Patched version','Action status','Comment / update',''],filteredResultRows,x=>`<tr><td>${esc(x.cve||x.advisoryId)}</td><td class="datecell">${esc(x.publishedDate?new Date(x.publishedDate).toLocaleDateString():'—')}</td><td>${esc(x.source||'—')}</td><td>${esc(x.component)}</td><td>${esc(x.product)}</td><td>${esc(x.cvss??'—')}</td><td>${x.epss!==undefined&&x.epss!==''?`${(Number(x.epss)*100).toFixed(2)}%`:'—'}</td><td>${x.epssPercentile!==undefined&&x.epssPercentile!==''?`${(Number(x.epssPercentile)*100).toFixed(2)}%`:'—'}</td><td>${esc(x.kev||'No')}</td><td>${pill(x.priority||'Unrated')}</td><td>${esc(x.matched)}</td><td>${esc(x.versionCheck)}</td><td>${pill(x.verdict)}</td><td><button class="btn" onclick="showVulnerability('${x.id}')">View details</button></td><td>${esc(teamName(x.teamId))}</td><td>${esc(users.find(u=>u.id===x.assignedTo)?.username||'Unassigned')}</td><td><div class="sub">${esc(x.patchVerificationStatus||'Not submitted')}</div><div class="sub">Vendor fixed: ${esc(x.fixed||'Unknown')}</div></td><td><input id="patched-version-${x.id}" value="${esc(x.patchedVersion||'')}" placeholder="Enter patched version" ${canEdit()?'':'disabled'}></td><td><select id="status-${x.id}" ${canEdit()?'':'disabled'}>${statuses.map(s=>`<option ${s===x.status?'selected':''} ${s==='Verified Patched'?'disabled':''}>${s}</option>`).join('')}</select></td><td><input id="notes-${x.id}" value="${esc(x.notes||'')}" placeholder="Add comment / progress update" ${canEdit()?'':'disabled'}></td><td>${canEdit()?`<button class="btn primary" onclick="saveResult('${x.id}',this)">Update</button>`:'Read only'}</td></tr>`)
+let impactResultsRequestSequence=0;
+async function renderImpactResultsTable(){
+ const host=document.getElementById('resTable');
+ if(!host)return;
+ const requestId=++impactResultsRequestSequence;
+ const search=(document.getElementById('rq')?.value||'').trim();
+ const verdict=document.getElementById('rv')?.value||'';
+ const sortValue=document.getElementById('resultSort')?.value||'updated_at-desc';
+ const [sort,direction]=sortValue.split('-');
+ const page=Math.max(1,Number(pageState.results)||1);
+ const pageSize=Math.min(200,Math.max(1,Number(selectedPageSize)||50));
+ const params=new URLSearchParams({q:search,verdict,page:String(page),pageSize:String(pageSize),sort:sort||'updated_at',direction:direction||'desc'});
+ host.innerHTML='<div class="empty">Loading Impact Results…</div>';
+ try{
+  const response=await api('/api/impact-results?'+params.toString(),undefined,'GET',15000);
+  if(requestId!==impactResultsRequestSequence)return;
+  const items=Array.isArray(response.items)?response.items:[];
+  const total=Number(response.total)||0;
+  const totalPages=Math.max(1,Math.ceil(total/pageSize));
+  if(page>totalPages){pageState.results=totalPages;return renderImpactResultsTable()}
+  db.impactResultsPage=items;
+  const rowHtml=items.map(x=>`<tr><td>${esc(x.cve||x.advisoryId)}</td><td class="datecell">${esc(x.publishedDate?new Date(x.publishedDate).toLocaleDateString():'—')}</td><td>${esc(x.source||'—')}</td><td>${esc(x.component)}</td><td>${esc(x.product)}</td><td>${esc(x.cvss??'—')}</td><td>${x.epss!==undefined&&x.epss!==''?`${(Number(x.epss)*100).toFixed(2)}%`:'—'}</td><td>${x.epssPercentile!==undefined&&x.epssPercentile!==''?`${(Number(x.epssPercentile)*100).toFixed(2)}%`:'—'}</td><td>${esc(x.kev||'No')}</td><td>${pill(x.priority||'Unrated')}</td><td>${esc(x.matched)}</td><td>${esc(x.versionCheck)}</td><td>${pill(x.verdict)}</td><td><button class="btn" onclick="showVulnerability('${x.id}')">View details</button></td><td>${esc(teamName(x.teamId))}</td><td>${esc(users.find(u=>u.id===x.assignedTo)?.username||'Unassigned')}</td><td><div class="sub">${esc(x.patchVerificationStatus||'Not submitted')}</div><div class="sub">Vendor fixed: ${esc(x.fixed||'Unknown')}</div></td><td><input id="patched-version-${x.id}" value="${esc(x.patchedVersion||'')}" placeholder="Enter patched version" ${canEdit()?'':'disabled'}></td><td><select id="status-${x.id}" ${canEdit()?'':'disabled'}>${statuses.map(status=>`<option ${status===x.status?'selected':''} ${status==='Verified Patched'?'disabled':''}>${status}</option>`).join('')}</select></td><td><input id="notes-${x.id}" value="${esc(x.notes||'')}" placeholder="Add comment / progress update" ${canEdit()?'':'disabled'}></td><td>${canEdit()?`<button class="btn primary" onclick="saveResult('${x.id}',this)">Update</button>`:'Read only'}</td></tr>`).join('');
+  const from=total?(page-1)*pageSize+1:0,to=Math.min(page*pageSize,total);
+  host.innerHTML=table(['CVE','Reported date','Source','Component','Product','CVSS','EPSS','EPSS percentile','CISA KEV','Priority','Matched item','Version check','Verdict','Vulnerability details','Assigned team','Assigned SPOC / assignee','Patch verification','Patched version','Action status','Comment / update',''],rowHtml?rowHtml.split('</tr>').filter(Boolean).map(row=>row+'</tr>'):[])+
+   `<div class="pager" style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 4px;flex-wrap:wrap"><span class="sub">Showing ${from}–${to} of ${total} records · ${pageSize} per page</span><div style="display:flex;align-items:center;gap:6px"><button class="btn" ${page<=1?'disabled':''} onclick="changePage('results',${page-1})">Previous</button><span class="sub">Page ${page} of ${totalPages}</span><button class="btn" ${page>=totalPages?'disabled':''} onclick="changePage('results',${page+1})">Next</button></div></div>`;
+ }catch(error){
+  if(requestId!==impactResultsRequestSequence)return;
+  host.innerHTML='<div class="notice" role="alert">Unable to load Impact Results: '+esc(error.message||error)+'. Retry by changing the search or reopening this module.</div>';
+  console.error('Impact Results query failed:',error);
+ }
 }
