@@ -215,7 +215,8 @@ test('component changes use the queued impact-scan workflow rather than launchin
   assert.equal(singleComponentUi.includes('await reload()'), false, 'saving one component should not reload the full workspace JSON');
   assert.ok(componentUi.includes('applyInventorySaveResult(result)'));
   const monitor = read('src/public/js/10-bulk-inventory-upload-monitor.js');
-  assert.ok(monitor.includes("active&&active.id==='results'"), 'only the active Impact Results page should trigger a results reload after matching');
+  assert.ok(monitor.includes("if(state.status==='Completed')"), 'every completed inventory scan should refresh shared results regardless of the active page');
+  assert.ok(monitor.includes('window.refreshThreaviseDataOnce(refreshKey)'), 'scan completion should reload the shared workspace through the refresh coordinator');
 });
 
 test('frontend markup loads its stylesheet and JavaScript as external assets', () => {

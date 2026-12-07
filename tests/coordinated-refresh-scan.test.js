@@ -90,7 +90,8 @@ test('automatic page data refresh is paused during feed and scan activity and re
   assert.ok(html.includes('window.refreshThreaviseDataOnce'));
   assert.ok(html.includes('setInterval(poll,4000)'));
   assert.ok(html.includes("window.refreshThreaviseDataOnce('feed:'+completed.lastCompletedAt)"));
-  assert.ok(html.includes("window.refreshThreaviseDataOnce('scan:'+jobId+':'+state.lastCompletedAt)"));
+  assert.ok(html.includes('window.refreshThreaviseDataOnce(refreshKey)'));
+  assert.ok(html.includes("const refreshKey='scan:'+String(state.jobId||jobId||'unknown')"));
 });
 
 test('coordinated scan scheduling is part of tracked source and CI uses the short test debounce', () => {
