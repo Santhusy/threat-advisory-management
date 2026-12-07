@@ -15,7 +15,8 @@ The application source of truth is now tracked under `src/`:
 - `src/services/` — isolated feed ingestion and refresh scheduling, team access, advisory prioritization, impact scanning and scheduling, and reporting services. Services receive application state through injected dependencies.
 - `src/public/index.html` — page markup and navigation structure.
 - `src/public/css/app.css` — application styles.
-- `src/public/js/` — ordered browser scripts. The former application-core bundle is divided into bootstrap/authentication, dashboard rendering, product and inventory, threat intelligence, and advisory/remediation features.
+- `src/public/js/` — ordered browser scripts for the existing workspace.
+- `frontend/` — the phased React frontend, built to `public/react/` and served at `/react/`.
 
 The root `server.js` is a small compatibility entry point. The build copies tracked frontend assets into `public/` for the server's static-file handler. If a hosting provider skips the build step, the server falls back to serving the tracked assets directly from `src/public/`.
 
