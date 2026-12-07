@@ -8,7 +8,7 @@ window.monitorInventoryUploadScan=async function(jobId){
   state=await readStatus();if(jobId&&state.jobId&&state.jobId!==jobId)break;draw();attempts++;
  }
  if(state.queued||state.running||state.status==='Queued'||state.status==='Running'){banner.textContent='Inventory change is saved and available. Impact analysis is still running; status will continue to be available when you revisit Product Inventory.';return state}
- try{await window.refreshThreaviseDataOnce('scan:'+jobId+':'+state.lastCompletedAt)}catch(refreshError){console.warn('Final inventory/impact refresh failed:',refreshError)}
+ try{const active=document.querySelector('.page.active');if(active&&active.id==='results')await window.refreshThreaviseDataOnce('scan:'+jobId+':'+state.lastCompletedAt);else if(active&&active.id==='products'&&typeof renderProducts==='function')renderProducts()}catch(refreshError){console.warn('Final inventory/impact refresh failed:',refreshError)}
  if(state.status==='Failed'||state.lastError){if(window.showToast)window.showToast('Inventory change saved, but impact analysis failed: '+(state.lastError||'Unknown error'),'error');banner.textContent='Inventory change saved. Impact analysis failed: '+(state.lastError||'Unknown error')}
  else{if(window.showToast)window.showToast('Inventory change and impact analysis completed. '+Number(state.scanned||0)+' advisories evaluated.','success');banner.textContent='Inventory change and impact analysis completed.'}
  window.setTimeout(()=>banner.remove(),7000);return state;
