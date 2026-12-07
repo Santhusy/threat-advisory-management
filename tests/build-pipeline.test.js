@@ -13,7 +13,6 @@ const packageJson = JSON.parse(read('package.json'));
 const server = read('src/server.js');
 const { resolvePublicDirectory } = require('../src/http/public-directory');
 const markup = read('src/public/index.html');
-const server = read('src/server.js');
 const progressUi = read('src/public/js/02-shell-navigation.js');
 const feedStatusUi = read('src/public/js/08-global-feed-refresh-status-ui-v1.js');
 const componentUi = read('src/public/js/01b-products-inventory.js');
@@ -172,7 +171,7 @@ test('component changes use the queued impact-scan workflow rather than launchin
   assert.ok(postStart >= 0 && putStart > postStart && deleteStart > putStart && dataStart > deleteStart);
   const routes = server.slice(postStart, dataStart);
   assert.equal((routes.match(/queueInventoryChangeScan/g) || []).length, 3);
-  assert.doesNotMatch(routes, /\\bscan\\(\\)/);
+  assert.doesNotMatch(routes, /\bscan\(\)/);
   assert.ok(componentUi.includes('window.monitorInventoryUploadScan(result.jobId)'));
 });
 
