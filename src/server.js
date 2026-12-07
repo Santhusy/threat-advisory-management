@@ -1,5 +1,5 @@
 const http=require('node:http'),fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
-const { send, body, download } = require('./http/http-utils');
+const { send: sendHttp, body, download } = require('./http/http-utils');
 const { hash, verify, safeSecretEqual } = require('./auth/passwords');
 const { cleanUser } = require('./auth/user-serializer');
 const { readCookie } = require('./auth/cookies');
@@ -20,17 +20,38 @@ const { createFeedIngestionService } = require('./services/feed-ingestion');
 const { createFeedRefreshScheduler } = require('./services/feed-refresh-scheduler');
 const { handleFeedRoutes } = require('./routes/feeds');
 const { resolvePublicDirectory } = require('./http/public-directory');
+const { createPostgresStateStore } = require('./storage/postgres-state-store');
 const PORT=Number(process.env.PORT||3000),HOST=process.env.HOST||'0.0.0.0',ROOT=path.resolve(__dirname,'..'),PUBLIC=resolvePublicDirectory(ROOT,__dirname),DATA=process.env.DATA_DIR||path.join(ROOT,'data');
 fs.mkdirSync(DATA,{recursive:true});
 const DB=path.join(DATA,'workspace.json'),USERS=path.join(DATA,'users.json'),TEAMS=path.join(DATA,'teams.json'),SETTINGS=path.join(DATA,'settings.json');
+const SESSION_FILE=path.join(DATA,'sessions.json'),RESET_FILE=path.join(DATA,'password-reset-challenges.json'),APP_SECRET_FILE=path.join(DATA,'app-secret.key'),AUTH_SETTINGS_FILE=path.join(DATA,'auth-settings.json');
+const STATE_DOCUMENT_FILES=new Map([[path.resolve(DB),'workspace'],[path.resolve(USERS),'users'],[path.resolve(TEAMS),'teams'],[path.resolve(SETTINGS),'settings'],[path.resolve(SESSION_FILE),'sessions'],[path.resolve(RESET_FILE),'password_reset_challenges'],[path.resolve(AUTH_SETTINGS_FILE),'auth_settings']]);
+const postgresStateStore=createPostgresStateStore({connectionString:process.env.DATABASE_URL});
 const sessions=new Map();
 const loginAttempts=new Map();
 function authAttempt(req){const ip=String(req.headers['x-forwarded-for']||req.socket.remoteAddress||'unknown').split(',')[0].trim();const now=Date.now();let state=loginAttempts.get(ip);if(!state||now-state.startedAt>15*60*1000)state={count:0,startedAt:now};if(state.count>=10)return {allowed:false,retryAfter:Math.max(1,Math.ceil((15*60*1000-(now-state.startedAt))/1000))};return {allowed:true,ip,state}}
 function authFailed(attempt){attempt.state.count++;loginAttempts.set(attempt.ip,attempt.state)}
 function authSucceeded(attempt){loginAttempts.delete(attempt.ip)}
-const read=(f,d)=>{try{return JSON.parse(fs.readFileSync(f,'utf8'))}catch{return d}};
-const write=(f,v)=>fs.writeFileSync(f,JSON.stringify(v,null,2));
-const SESSION_FILE=path.join(DATA,'sessions.json'),RESET_FILE=path.join(DATA,'password-reset-challenges.json'),APP_SECRET_FILE=path.join(DATA,'app-secret.key');
+const read=(f,d)=>{
+ const stateKey=STATE_DOCUMENT_FILES.get(path.resolve(f));
+ if(stateKey&&postgresStateStore.enabled&&postgresStateStore.isInitialized()&&postgresStateStore.has(stateKey))return postgresStateStore.get(stateKey,d);
+ try{return JSON.parse(fs.readFileSync(f,'utf8'))}catch{return d}
+};
+const write=(f,v)=>{
+ const stateKey=STATE_DOCUMENT_FILES.get(path.resolve(f));
+ if(stateKey&&postgresStateStore.enabled&&postgresStateStore.isInitialized()){postgresStateStore.set(stateKey,v);return}
+ fs.writeFileSync(f,JSON.stringify(v,null,2));
+};
+function send(res,status,payload,headers){
+ if(!postgresStateStore.enabled||!postgresStateStore.isInitialized()||!postgresStateStore.hasPendingWrites())return sendHttp(res,status,payload,headers);
+ postgresStateStore.flush().then(()=>{
+  if(!res.headersSent&&!res.destroyed)sendHttp(res,status,payload,headers);
+ }).catch(error=>{
+  console.error('PostgreSQL persistence failed; API response was not confirmed:',error.message);
+  if(!res.headersSent&&!res.destroyed)sendHttp(res,503,{error:'Database persistence is temporarily unavailable. Please retry.'});
+  else if(!res.destroyed)res.destroy();
+ });
+}
 const SESSION_TTL_MS=Math.max(1,Math.min(90,Number(process.env.SESSION_TTL_DAYS)||14))*86400000;
 const sessionExpires=new Map();
 for(const rec of read(SESSION_FILE,[])){if(rec&&rec.key&&rec.userId&&Number(rec.expiresAt)>Date.now()){sessions.set(rec.key,rec.userId);sessionExpires.set(rec.key,Number(rec.expiresAt));}}
@@ -38,12 +59,11 @@ function sessionKey(token){return crypto.createHash('sha256').update(String(toke
 function persistSessions(){write(SESSION_FILE,[...sessions].map(([key,userId])=>({key,userId,expiresAt:sessionExpires.get(key)||0})))}
 function createSession(userId){const token=crypto.randomBytes(32).toString('hex'),key=sessionKey(token);sessions.set(key,userId);sessionExpires.set(key,Date.now()+SESSION_TTL_MS);persistSessions();return token}
 let appSecret;try{appSecret=fs.readFileSync(APP_SECRET_FILE)}catch{appSecret=crypto.randomBytes(32);fs.writeFileSync(APP_SECRET_FILE,appSecret,{mode:0o600})}
-const passwordResetChallenges=read(RESET_FILE,{});
+let passwordResetChallenges=read(RESET_FILE,{});
 function persistPasswordResets(){write(RESET_FILE,passwordResetChallenges)}
 function otpDigest(email,otp){return crypto.createHmac('sha256',appSecret).update(norm(email)+'|'+String(otp)).digest('hex')}
 const oauthStates=new Map(),ssoExchangeCodes=new Map();
-const AUTH_SETTINGS_FILE=path.join(DATA,'auth-settings.json');
-const authSettings=read(AUTH_SETTINGS_FILE,{});
+let authSettings=read(AUTH_SETTINGS_FILE,{});
 function authSettingsKey(){return crypto.createHash('sha256').update(appSecret).digest()}
 function encryptAuthSetting(value){const iv=crypto.randomBytes(12),cipher=crypto.createCipheriv('aes-256-gcm',authSettingsKey(),iv),data=Buffer.concat([cipher.update(String(value),'utf8'),cipher.final()]);return {iv:iv.toString('base64'),tag:cipher.getAuthTag().toString('base64'),data:data.toString('base64')}}
 function decryptAuthSetting(key){try{const item=authSettings[key];if(!item)return '';const decipher=crypto.createDecipheriv('aes-256-gcm',authSettingsKey(),Buffer.from(item.iv,'base64'));decipher.setAuthTag(Buffer.from(item.tag,'base64'));return Buffer.concat([decipher.update(Buffer.from(item.data,'base64')),decipher.final()]).toString('utf8')}catch{return ''}}
@@ -65,7 +85,6 @@ db.inventory=db.inventory||[];db.inventoryTabs=db.inventoryTabs||[];db.products=
 // v3.9 starts with an empty product inventory. Teams assign ownership when components are imported.
 
 let users=read(USERS,[]),teams=read(TEAMS,[]);
-promoteFirstSuperAdmin();
 let settings=read(SETTINGS,{minCvss:9,lookbackDays:3,useKev:true,useEuvd:true,includeAllKev:false,autoPromote:true,autoScan:true,autoRefresh:true,refreshMinutes:15,watchMin:8,majorMin:8,newsNeeded:2,majorList:'php, java, openjdk, jdk, jre, nginx, apache http server, tomcat, openssl, openssh, linux kernel, nodejs, python, .net, spring, log4j, mongodb, mysql, postgresql, redis, kubernetes, docker, jenkins, jira, confluence, keycloak, wordpress, glibc, curl, sudo, gitlab, vmware, fortinet, citrix, ivanti, exchange, android',rssFeeds:[{id:'bleepingcomputer',name:'BleepingComputer',url:'https://www.bleepingcomputer.com/feed/',enabled:true},{id:'the-hacker-news',name:'The Hacker News',url:'https://feeds.feedburner.com/TheHackersNews',enabled:true},{id:'cisa-advisories',name:'CISA Cybersecurity Advisories',url:'https://www.cisa.gov/cybersecurity-advisories/all.xml',enabled:true}],customSources:[],nvdApiKey:'',sourceEnabled:{cisaKev:true,cveProgram:true,nvd:true,euvd:true,epss:true},priorityRules:{critical:{cvss:9},high:{cvss:7},medium:{cvss:4},low:{cvss:0.1},epssThreshold:0.1},notifyPriorities:['Critical','High'],marketingEmail:'',adminReviewRequired:true});
 // Workbook-aligned defaults; keep an existing administrator's saved settings unchanged.
 settings.minCvss=settings.minCvss??9;settings.lookbackDays=settings.lookbackDays??3;settings.refreshMinutes=settings.refreshMinutes??15;if(!settings.feedRefreshDefaultMigratedV1){if(Number(settings.refreshMinutes)===60)settings.refreshMinutes=15;settings.feedRefreshDefaultMigratedV1=true;}settings.useKev=settings.useKev??true;settings.useEuvd=settings.useEuvd??true;settings.includeAllKev=settings.includeAllKev??false;settings.autoPromote=settings.autoPromote??true;settings.autoScan=settings.autoScan??true;settings.autoRefresh=settings.autoRefresh??true;settings.sourceEnabled={cisaKev:true,cveProgram:true,nvd:true,euvd:true,epss:true,...(settings.sourceEnabled||{})};
@@ -132,8 +151,7 @@ function queueImpactEmailForUser(user,type,subject,text,eventKey){if(!user||user
 function queueAutomaticAffectedEmail(result,previous){const affected=['IMPACTED','LIKELY IMPACTED'].includes(result.verdict);if(!affected){result.impactEmailEventKey='';return}const priorKey=previous?.impactEmailEventKey||'';result.impactEmailEventKey=priorKey;const cfg=getImpactNotificationSettings();if(!cfg.enabled||priorKey)return;const user=users.find(x=>x.id===result.assignedTo&&x.active!==false);if(!user||!user.email)return;const cve=result.cve||result.advisoryId||'Vulnerability advisory',eventKey='affected:'+result.id+':'+cve,subject='Affected component detected: '+cve+' - '+(result.product||'Product');const lines=['A vulnerability advisory affects a component recorded in Product Inventory.','', 'Advisory: '+cve,'Product: '+(result.product||'—'),'Component: '+(result.matched||result.component||'—'),'Inventory version: '+(result.version||'Not provided'),'Environment: '+(result.environment||'Not specified'),'Impact: '+result.verdict,'Priority: '+(result.priority||result.severity||'Not available'),'CVSS: '+(result.cvss??'Not available'),'EPSS: '+(result.epss??'Not available'),'Affected versions: '+(result.affected||'Not provided'),'Fixed version: '+(result.fixed||'Not provided'),'Source: '+(result.source||'Not available'),'Reference: '+(result.url||'Not available'),'','Please review the affected component and take appropriate remediation action.'];if(queueImpactEmailForUser(user,'affected',subject,lines.join('\n'),eventKey))result.impactEmailEventKey=eventKey}
 let impactEmailWorkerBusy=false;
 async function processImpactEmailOutbox(){if(impactEmailWorkerBusy||typeof smtpIsConfigured!=='function'||!smtpIsConfigured()||typeof sendApplicationEmail!=='function')return;impactEmailWorkerBusy=true;try{const cfg=getImpactNotificationSettings(),now=Date.now(),items=(db.impactEmailOutbox||[]).filter(x=>x.status==='Pending'&&Date.parse(x.nextAttemptAt||0)<=now).slice(0,10);for(const item of items){if(!cfg.enabled)continue;const recipient=users.find(x=>x.id===item.userId&&x.active!==false);if(!recipient||!recipient.email){item.status='Failed';item.lastError='The recipient account is inactive or has no email address.';item.updatedAt=new Date().toISOString();saveDb();continue}item.status='Sending';item.attempts=Number(item.attempts||0)+1;item.updatedAt=new Date().toISOString();try{await sendApplicationEmail(recipient.email,item.subject,item.text);item.status='Sent';item.sentAt=new Date().toISOString();item.lastError=''}catch(error){item.lastError=String(error.message||error).slice(0,500);if(item.attempts>=3)item.status='Failed';else{item.status='Pending';item.nextAttemptAt=new Date(Date.now()+Math.pow(2,item.attempts)*60000).toISOString()}}item.updatedAt=new Date().toISOString();saveDb()}}catch(error){console.error('Impact email delivery failed:',error.message)}finally{impactEmailWorkerBusy=false}}
-getImpactNotificationSettings();
-setInterval(()=>processImpactEmailOutbox().catch(()=>{}),15000).unref?.();
+/* Background email processing starts after the persisted state has been restored. */
 function saveDb(){db.updatedAt=new Date().toISOString();write(DB,db)}
 function saveSettings(){write(SETTINGS,settings)}
 const reportingService = createReportingService({getDb:()=>db,saveDb:()=>saveDb()});
@@ -141,7 +159,97 @@ const {reportsMetricSnapshot,recordReportSnapshot,configureDailyReportSnapshots}
 /* remediation-audit-trail-v1 */
 const appendRemediationAudit=createRemediationAudit({getDb:()=>db,getTeams:()=>teams,getUsers:()=>users,crypto});
 db.auditLog=Array.isArray(db.auditLog)?db.auditLog:[];
-if(db.remediationAuditVersion!==1){for(const item of db.results||[])if(item.assignedTo&&!db.auditLog.some(x=>x.resultId===item.id&&['Assigned','Reassigned','Assignment tracking started'].includes(x.event)))appendRemediationAudit(item,'Assignment tracking started',{newAssignee:item.assignedTo,changedBy:'System - audit migration',reason:'Existing assignment found. Its original assignment date was not available.'});db.remediationAuditVersion=1;saveDb()}
+
+function replaceDocument(target,value){
+ const snapshot={...value};
+ for(const key of Object.keys(target))delete target[key];
+ Object.assign(target,snapshot);
+ return target;
+}
+function normalizeRestoredState(){
+ db.auditLog=Array.isArray(db.auditLog)?db.auditLog:[];
+ db.onPremInventory=Array.isArray(db.onPremInventory)?db.onPremInventory:[];
+ db.notificationQueue=Array.isArray(db.notificationQueue)?db.notificationQueue:[];
+ db.inventory=Array.isArray(db.inventory)?db.inventory:[];
+ db.inventoryTabs=Array.isArray(db.inventoryTabs)?db.inventoryTabs:[];
+ db.products=Array.isArray(db.products)?db.products:[];
+ settings.minCvss=settings.minCvss??9;
+ settings.lookbackDays=settings.lookbackDays??3;
+ settings.refreshMinutes=settings.refreshMinutes??15;
+ if(!settings.feedRefreshDefaultMigratedV1){if(Number(settings.refreshMinutes)===60)settings.refreshMinutes=15;settings.feedRefreshDefaultMigratedV1=true;}
+ settings.useKev=settings.useKev??true;settings.useEuvd=settings.useEuvd??true;settings.includeAllKev=settings.includeAllKev??false;
+ settings.autoPromote=settings.autoPromote??true;settings.autoScan=settings.autoScan??true;settings.autoRefresh=settings.autoRefresh??true;
+ settings.sourceEnabled={cisaKev:true,cveProgram:true,nvd:true,euvd:true,epss:true,...(settings.sourceEnabled||{})};
+ settings.rssFeeds=settings.rssFeeds||[{id:'bleepingcomputer',name:'BleepingComputer',url:'https://www.bleepingcomputer.com/feed/',enabled:true},{id:'the-hacker-news',name:'The Hacker News',url:'https://feeds.feedburner.com/TheHackersNews',enabled:true},{id:'cisa-advisories',name:'CISA Cybersecurity Advisories',url:'https://www.cisa.gov/cybersecurity-advisories/all.xml',enabled:true}];
+ settings.customSources=settings.customSources||[];
+ if(!settings.customSources.some(x=>x.id==='certin'))settings.customSources.push({id:'certin',name:'CERT-In',type:'Website Monitoring',url:'https://www.cert-in.org.in/',listingUrl:'https://www.cert-in.org.in/s2cMainServlet?pageid=PUBADVLIST',parser:'certin',intervalMinutes:30,enabled:true});
+ settings.priorityRules=settings.priorityRules||{critical:{cvss:9},high:{cvss:7},medium:{cvss:4},low:{cvss:0.1},epssThreshold:0.1};
+ settings.priorityRules.epssThreshold=Number.isFinite(Number(settings.priorityRules.epssThreshold))?Number(settings.priorityRules.epssThreshold):0.1;
+}
+function backupJsonStateBeforePostgres(){
+ if(!postgresStateStore.enabled)return;
+ const backupDirectory=path.join(DATA,'pre-neon-json-backup');
+ fs.mkdirSync(backupDirectory,{recursive:true});
+ for(const file of [...STATE_DOCUMENT_FILES.keys(),path.resolve(APP_SECRET_FILE)]){
+  if(!fs.existsSync(file))continue;
+  const destination=path.join(backupDirectory,path.basename(file)+'.backup');
+  if(!fs.existsSync(destination))fs.copyFileSync(file,destination);
+ }
+}
+async function initializeStorage(){
+ backupJsonStateBeforePostgres();
+ const initialDocuments={
+  workspace:db,
+  users,
+  teams,
+  settings,
+  sessions:read(SESSION_FILE,[]),
+  password_reset_challenges:passwordResetChallenges,
+  auth_settings:authSettings
+ };
+ const restored=await postgresStateStore.initialize(initialDocuments,{
+  requiredSourceKeys:['workspace'],
+  availableSourceKeys:fs.existsSync(DB)?['workspace']:[],
+  allowEmpty:String(process.env.ALLOW_EMPTY_POSTGRES_INITIALIZATION||'').toLowerCase()==='true'
+ });
+ const documents=restored.documents||initialDocuments;
+ if(!documents.workspace||typeof documents.workspace!=='object'||Array.isArray(documents.workspace))throw new Error('Stored workspace data is invalid; startup has been stopped to protect application data.');
+ if(!Array.isArray(documents.users)||!Array.isArray(documents.teams))throw new Error('Stored users or teams data is invalid; startup has been stopped to protect application data.');
+ if(!documents.settings||typeof documents.settings!=='object'||Array.isArray(documents.settings))throw new Error('Stored settings data is invalid; startup has been stopped to protect application data.');
+ replaceDocument(db,documents.workspace);
+ postgresStateStore.bind('workspace',db);
+ users=documents.users;
+ teams=documents.teams;
+ replaceDocument(settings,documents.settings);
+ postgresStateStore.bind('settings',settings);
+ passwordResetChallenges=documents.password_reset_challenges&&typeof documents.password_reset_challenges==='object'?documents.password_reset_challenges:{};
+ authSettings=documents.auth_settings&&typeof documents.auth_settings==='object'?documents.auth_settings:{};
+ sessions.clear();
+ sessionExpires.clear();
+ for(const record of Array.isArray(documents.sessions)?documents.sessions:[]){
+  if(record&&record.key&&record.userId&&Number(record.expiresAt)>Date.now()){
+   sessions.set(record.key,record.userId);
+   sessionExpires.set(record.key,Number(record.expiresAt));
+  }
+ }
+ normalizeRestoredState();
+ promoteFirstSuperAdmin();
+ getImpactNotificationSettings();
+ if(db.remediationAuditVersion!==1){
+  for(const item of db.results||[]){
+   if(item.assignedTo&&!db.auditLog.some(x=>x.resultId===item.id&&['Assigned','Reassigned','Assignment tracking started'].includes(x.event))){
+    appendRemediationAudit(item,'Assignment tracking started',{newAssignee:item.assignedTo,changedBy:'System - audit migration',reason:'Existing assignment found. Its original assignment date was not available.'});
+   }
+  }
+  db.remediationAuditVersion=1;
+  saveDb();
+ }
+ persistSessions();
+ await postgresStateStore.flush();
+ const storeStatus=postgresStateStore.getStatus();
+ console.log('Threavise storage initialized:',storeStatus.mode,'; imported documents:',storeStatus.importedKeys.join(', ')||'none');
+}
+
 function teamValid(id){return !id||teams.some(t=>t.id===id)}
 const mime={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.js':'text/javascript; charset=utf-8','.json':'application/json'};
 
@@ -345,16 +453,32 @@ r.remediationUpdatedBy=String((typeof a!=='undefined'&&a&&a.user&&(a.user.displa
  }
  const file=u.pathname==='/'?path.join(PUBLIC,'index.html'):path.join(PUBLIC,path.normalize(u.pathname).replace(/^[/\\]+/,''));if(!file.startsWith(PUBLIC))return send(res,403,{error:'Forbidden'});fs.readFile(file,(e,d)=>{if(e){res.writeHead(404);res.end('Not found')}else{res.writeHead(200,{'content-type':mime[path.extname(file)]||'application/octet-stream'});res.end(d)}})
  }catch(e){send(res,500,{error:e.message||'Unexpected error'})}});
-configureDailyReportSnapshots();
-impactScanScheduler = createImpactScanScheduler({
- getSettings:()=>settings,saveSettings,isFeedRunBusy:()=>feedRunBusy,scan
-});
-feedRefreshScheduler=createFeedRefreshScheduler({getSettings:()=>settings,saveSettings,isFeedRunBusy:()=>feedRunBusy,setFeedRunBusy:value=>{feedRunBusy=!!value},beginFeedRefreshStatus,finishFeedRefreshStatus,setFeedRefreshPhase,runAllFeeds,syncEpssScores,getImpactScanScheduler:()=>impactScanScheduler});
-feedRefreshScheduler.configureDailyEpssSync();
-feedRefreshScheduler.configureAutoRefresh();
 
-/* threavise-coordinated-scan-debounce-v1 */
-server.listen(PORT,'0.0.0.0',()=>{console.log(`Threat Advisory Impact Scanner listening on ${HOST}:${PORT}`);impactScanScheduler.resume()});
+async function startServer(){
+ await initializeStorage();
+ getImpactNotificationSettings();
+ setInterval(()=>processImpactEmailOutbox().catch(()=>{}),15000).unref?.();
+ if(postgresStateStore.enabled){
+  let lastFlushError='';
+  setInterval(()=>postgresStateStore.flush().catch(error=>{
+   const message=String(error.message||error);
+   if(message!==lastFlushError){console.error('PostgreSQL background persistence retry failed:',message);lastFlushError=message;}
+  }),1000).unref?.();
+ }
+ configureDailyReportSnapshots();
+ impactScanScheduler = createImpactScanScheduler({
+  getSettings:()=>settings,saveSettings,isFeedRunBusy:()=>feedRunBusy,scan
+ });
+ feedRefreshScheduler=createFeedRefreshScheduler({getSettings:()=>settings,saveSettings,isFeedRunBusy:()=>feedRunBusy,setFeedRunBusy:value=>{feedRunBusy=!!value},beginFeedRefreshStatus,finishFeedRefreshStatus,setFeedRefreshPhase,runAllFeeds,syncEpssScores,getImpactScanScheduler:()=>impactScanScheduler});
+ feedRefreshScheduler.configureDailyEpssSync();
+ feedRefreshScheduler.configureAutoRefresh();
+ server.listen(PORT,'0.0.0.0',()=>{console.log(`Threat Advisory Impact Scanner listening on ${HOST}:${PORT}`);impactScanScheduler.resume()});
+}
+startServer().catch(error=>{
+ console.error('Threavise startup failed:',error.message);
+ postgresStateStore.close().catch(()=>{});
+ process.exitCode=1;
+});
 
 
 

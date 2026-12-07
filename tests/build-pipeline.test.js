@@ -75,6 +75,7 @@ test('package.json remains the canonical application manifest', () => {
   assert.equal(packageJson.version, '5.0.0');
   assert.equal(packageJson.dependencies['google-auth-library'], '^9.15.1');
   assert.equal(packageJson.dependencies.nodemailer, '^7.0.7');
+  assert.equal(packageJson.dependencies.postgres, '^3.4.10');
   assert.equal(packageJson.scripts.start, 'node server.js');
 });
 
@@ -86,6 +87,7 @@ test('server imports focused domain, authentication, HTTP and feed modules', () 
     './http/csv',
     './http/http-utils',
     './http/public-directory',
+    './storage/postgres-state-store',
     './integrations/advisory-parsers',
     './routes/authentication',
     './routes/reports',
@@ -110,6 +112,7 @@ test('server imports focused domain, authentication, HTTP and feed modules', () 
     'src/http/csv.js',
     'src/http/http-utils.js',
     'src/http/public-directory.js',
+    'src/storage/postgres-state-store.js',
     'src/integrations/advisory-parsers.js',
     'src/routes/authentication.js',
     'src/routes/reports.js',
@@ -138,6 +141,15 @@ test('shared helpers have been removed from the server entry module', () => {
     'function parseNvdItem(item){',
     'function send(res,status,obj'
   ]) assert.equal(server.includes(marker), false, 'Server should import rather than define ' + marker);
+});
+
+test('Neon persistence is initialized before the HTTP server begins listening', () => {
+  assert.ok(server.includes("require('./storage/postgres-state-store')"));
+  assert.ok(server.includes('process.env.DATABASE_URL'));
+  assert.ok(server.includes('await initializeStorage()'));
+  assert.ok(server.indexOf('await initializeStorage()') < server.indexOf("server.listen(PORT"));
+  assert.ok(server.includes('pre-neon-json-backup'));
+  assert.ok(server.includes('Database persistence is temporarily unavailable'));
 });
 
 test('server serves tracked frontend assets when generated public output is absent', () => {

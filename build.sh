@@ -33,6 +33,7 @@ required_files=(
   "src/services/impact-scan-scheduler.js"
   "src/services/reporting.js"
   "src/services/team-access.js"
+  "src/storage/postgres-state-store.js"
   "src/public/index.html"
   "src/public/css/app.css"
 )

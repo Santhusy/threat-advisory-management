@@ -1,0 +1,146 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { createPostgresStateStore } = require('../src/storage/postgres-state-store');
+
+function createFakeClient(seed = {}) {
+  const rows = new Map(Object.entries(seed));
+  let failNextWrite = false;
+  let ended = false;
+
+  const client = async (strings, ...values) => {
+    const query = strings.join('?').replace(/\s+/g, ' ').trim().toLowerCase();
+    if (query.startsWith('select 1 as connected')) return [{ connected: 1 }];
+    if (query.startsWith('create table')) return [];
+    if (query.startsWith('select state_key, payload')) {
+      return [...rows.entries()].map(([state_key, payload]) => ({ state_key, payload }));
+    }
+    if (query.startsWith('insert into threavise_app_state')) {
+      if (failNextWrite) {
+        failNextWrite = false;
+        throw new Error('simulated database write failure');
+      }
+      rows.set(String(values[0]), JSON.parse(String(values[1])));
+      return [];
+    }
+    throw new Error('Unexpected SQL in test: ' + query);
+  };
+
+  client.begin = async callback => callback(client);
+  client.end = async () => { ended = true; };
+  client.setFailNextWrite = () => { failNextWrite = true; };
+  client.rows = rows;
+  client.wasEnded = () => ended;
+  return client;
+}
+
+test('PostgreSQL storage imports JSON-backed state only when the database key is absent', async () => {
+  const client = createFakeClient({ users: [{ id: 'from-db' }] });
+  const store = createPostgresStateStore({
+    connectionString: 'postgresql://test.invalid/neondb',
+    createClient: () => client
+  });
+
+  const result = await store.initialize({
+    workspace: { advisories: [{ id: 'json-advisory' }] },
+    users: [{ id: 'from-json' }],
+    teams: [{ id: 'team-1' }]
+  });
+
+  assert.deepEqual(store.get('users'), [{ id: 'from-db' }]);
+  assert.deepEqual(store.get('workspace'), { advisories: [{ id: 'json-advisory' }] });
+  assert.deepEqual(store.get('teams'), [{ id: 'team-1' }]);
+  assert.deepEqual(result.importedKeys.sort(), ['teams', 'workspace']);
+  assert.equal(client.rows.size, 3);
+});
+
+test('an empty Neon database cannot silently replace a missing workspace backup', async () => {
+  const client = createFakeClient();
+  const store = createPostgresStateStore({
+    connectionString: 'postgresql://test.invalid/neondb',
+    createClient: () => client
+  });
+
+  await assert.rejects(
+    store.initialize({ users: [], workspace: { results: [] } }, {
+      requiredSourceKeys: ['workspace'],
+      availableSourceKeys: []
+    }),
+    /local JSON source is missing/
+  );
+  assert.equal(client.rows.size, 0);
+});
+
+test('new empty installations require an explicit allow-empty setting', async () => {
+  const client = createFakeClient();
+  const store = createPostgresStateStore({
+    connectionString: 'postgresql://test.invalid/neondb',
+    createClient: () => client
+  });
+
+  const result = await store.initialize({ workspace: { results: [] }, users: [] }, {
+    requiredSourceKeys: ['workspace'],
+    availableSourceKeys: [],
+    allowEmpty: true
+  });
+  assert.deepEqual(result.importedKeys.sort(), ['users', 'workspace']);
+});
+
+test('PostgreSQL writes are queued, transaction-flushed, and readable from the cache', async () => {
+  const client = createFakeClient();
+  const store = createPostgresStateStore({
+    connectionString: 'postgresql://test.invalid/neondb',
+    createClient: () => client
+  });
+
+  await store.initialize({ workspace: { results: [] } });
+  const updated = { results: [{ id: 'finding-1' }] };
+  store.set('workspace', updated);
+
+  assert.equal(store.hasPendingWrites(), true);
+  assert.deepEqual(store.get('workspace'), updated);
+  await store.flush();
+
+  assert.deepEqual(client.rows.get('workspace'), updated);
+  assert.equal(store.hasPendingWrites(), false);
+  assert.equal(store.getStatus().lastError, '');
+});
+
+test('failed PostgreSQL writes stay queued and can be retried without losing the newest value', async () => {
+  const client = createFakeClient();
+  const store = createPostgresStateStore({
+    connectionString: 'postgresql://test.invalid/neondb',
+    createClient: () => client
+  });
+
+  await store.initialize({ settings: { refreshMinutes: 15 } });
+  client.setFailNextWrite();
+  store.set('settings', { refreshMinutes: 30 });
+
+  await assert.rejects(store.flush(), /simulated database write failure/);
+  assert.equal(store.hasPendingWrites(), true);
+  assert.match(store.getStatus().lastError, /simulated database write failure/);
+
+  await store.flush();
+  assert.deepEqual(client.rows.get('settings'), { refreshMinutes: 30 });
+  assert.equal(store.hasPendingWrites(), false);
+  assert.equal(store.getStatus().lastError, '');
+  await store.close();
+  assert.equal(client.wasEnded(), true);
+});
+
+test('the application keeps JSON-file storage when DATABASE_URL is not configured', async () => {
+  const store = createPostgresStateStore({ connectionString: '' });
+  const initial = { users: [{ id: 'local-user' }] };
+  const result = await store.initialize(initial);
+
+  assert.equal(store.enabled, false);
+  assert.deepEqual(result.documents, initial);
+  assert.deepEqual(store.getStatus(), {
+    mode: 'json',
+    initialized: false,
+    pendingDocuments: 0,
+    importedKeys: []
+  });
+});

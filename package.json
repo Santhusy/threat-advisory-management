@@ -13,6 +13,7 @@
   "description": "Threavise security intelligence, advisory impact assessment and remediation platform",
   "dependencies": {
     "google-auth-library": "^9.15.1",
-    "nodemailer": "^7.0.7"
+    "nodemailer": "^7.0.7",
+    "postgres": "^3.4.10"
   }
 }
