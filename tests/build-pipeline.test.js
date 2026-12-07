@@ -16,6 +16,8 @@ const markup = read('src/public/index.html');
 const progressUi = read('src/public/js/02-shell-navigation.js');
 const appCore = read('src/public/js/01-application-core.js');
 const remediationUi = read('src/public/js/01d-advisory-remediation.js');
+const feedStatusUi = read('src/public/js/08-global-feed-refresh-status-ui-v1.js');
+const refreshCoordinator = read('src/public/js/11-threavise-operation-refresh-coordinator.js');
 const appStyles = read('src/public/css/app.css');
 const feedStatusUi = read('src/public/js/08-global-feed-refresh-status-ui-v1.js');
 const componentUi = read('src/public/js/01b-products-inventory.js');
@@ -181,6 +183,14 @@ test('frontend startup is registered once and protected product data is not requ
   assert.ok(appCore.trimEnd().endsWith('start();'));
   assert.equal(remediationUi.trimEnd().endsWith('start();'), false);
   assert.equal(remediationUi.trimEnd().endsWith('renderProducts();'), false);
+});
+
+test('feed and scan status are polled by one shared coordinator', () => {
+  assert.ok(feedStatusUi.includes("addEventListener('threavise:feed-status'"), 'feed banner should consume shared status events');
+  assert.doesNotMatch(feedStatusUi, /setInterval\\(poll/, 'feed banner must not create a second polling loop');
+  assert.ok(refreshCoordinator.includes("dispatchEvent(new CustomEvent('threavise:feed-status'"), 'coordinator should publish feed status to the banner');
+  assert.ok(refreshCoordinator.includes('setInterval(poll,4000)'), 'coordinator should use the consolidated four-second polling interval');
+  assert.ok(refreshCoordinator.includes("addEventListener('threavise:login',poll)"), 'coordinator should refresh status immediately after login');
 });
 
 test('routine status polling stays quiet without a global sliding progress animation', () => {
