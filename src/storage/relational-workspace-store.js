@@ -7,6 +7,11 @@ const str = value => value === undefined || value === null ? '' : String(value);
 const nullable = value => str(value).trim() || null;
 const numeric = value => value === '' || value === null || value === undefined || !Number.isFinite(Number(value)) ? null : Number(value);
 const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+function jsonParameter(executor, value) {
+  const serialized = JSON.stringify(value);
+  if (serialized === undefined) throw new TypeError('Relational database values must be JSON serializable.');
+  return typeof executor.json === 'function' ? executor.json(JSON.parse(serialized)) : serialized;
+}
 
 function prepareSnapshot(snapshot = {}) {
   const workspace = snapshot.workspace && typeof snapshot.workspace === 'object' ? snapshot.workspace : {};
@@ -82,7 +87,7 @@ function createRelationalWorkspaceStore() {
   }
 
   async function upsertUsers(tx, rows) {
-    const json = JSON.stringify(rows);
+    const json = jsonParameter(tx, rows);
     await tx`
       INSERT INTO threavise_users (id, username, email, role, active, display_name, created_at, sort_order, payload)
       SELECT id, username, email, role, active, display_name, created_at, ordinal, payload
@@ -95,7 +100,7 @@ function createRelationalWorkspaceStore() {
   }
 
   async function upsertTeams(tx, rows) {
-    const json = JSON.stringify(rows);
+    const json = jsonParameter(tx, rows);
     await tx`
       INSERT INTO threavise_teams (id, name, description, created_at, sort_order, payload)
       SELECT id, name, description, created_at, ordinal, payload
@@ -108,7 +113,7 @@ function createRelationalWorkspaceStore() {
   }
 
   async function upsertMemberships(tx, rows) {
-    const json = JSON.stringify(rows);
+    const json = jsonParameter(tx, rows);
     await tx`
       INSERT INTO threavise_user_teams (user_id, team_id, is_spoc)
       SELECT user_id, team_id, is_spoc
@@ -119,7 +124,7 @@ function createRelationalWorkspaceStore() {
   }
 
   async function upsertProducts(tx, rows) {
-    const json = JSON.stringify(rows);
+    const json = jsonParameter(tx, rows);
     await tx`
       INSERT INTO threavise_products (id, name, team_id, spoc_user_id, status, updated_at, sort_order, payload)
       SELECT id, name, team_id, spoc_user_id, status, updated_at, ordinal, payload
@@ -132,7 +137,7 @@ function createRelationalWorkspaceStore() {
   }
 
   async function upsertInventory(tx, rows) {
-    const json = JSON.stringify(rows);
+    const json = jsonParameter(tx, rows);
     await tx`
       INSERT INTO threavise_inventory_components (id, scope, product_id, product_name, component, component_normalized, version, environment, team_id, spoc_user_id, analysis_status, updated_at, sort_order, payload)
       SELECT id, scope, product_id, product_name, component, component_normalized, version, environment, team_id, spoc_user_id, analysis_status, updated_at, ordinal, payload
@@ -145,7 +150,7 @@ function createRelationalWorkspaceStore() {
   }
 
   async function upsertAdvisories(tx, rows) {
-    const json = JSON.stringify(rows);
+    const json = jsonParameter(tx, rows);
     await tx`
       INSERT INTO threavise_advisories (id, advisory_id, cve, component, source, severity, cvss, epss, published_at, last_modified_at, sort_order, payload)
       SELECT id, advisory_id, cve, component, source, severity, cvss, epss, published_at, last_modified_at, ordinal, payload
@@ -158,7 +163,7 @@ function createRelationalWorkspaceStore() {
   }
 
   async function upsertResults(tx, rows) {
-    const json = JSON.stringify(rows);
+    const json = jsonParameter(tx, rows);
     await tx`
       INSERT INTO threavise_impact_results (id, advisory_id, cve, inventory_item_id, product_id, product, component, matched, team_id, assigned_to_user_id, verdict, status, severity, priority, cvss, epss, updated_at, sort_order, payload)
       SELECT id, advisory_id, cve, inventory_item_id, product_id, product, component, matched, team_id, assigned_to_user_id, verdict, status, severity, priority, cvss, epss, updated_at, ordinal, payload
@@ -171,7 +176,7 @@ function createRelationalWorkspaceStore() {
   }
 
   async function upsertAuditEvents(tx, rows) {
-    const json = JSON.stringify(rows);
+    const json = jsonParameter(tx, rows);
     await tx`
       INSERT INTO threavise_audit_events (id, result_id, event, team_id, changed_by, changed_at, sort_order, payload)
       SELECT id, result_id, event, team_id, changed_by, changed_at, ordinal, payload
@@ -184,7 +189,7 @@ function createRelationalWorkspaceStore() {
   }
 
   async function upsertReportSnapshots(tx, rows) {
-    const json = JSON.stringify(rows);
+    const json = jsonParameter(tx, rows);
     await tx`
       INSERT INTO threavise_report_snapshots (date, captured_at, sort_order, payload)
       SELECT date, captured_at, ordinal, payload
@@ -209,7 +214,7 @@ function createRelationalWorkspaceStore() {
     if (should('auditEvents')) await upsertAuditEvents(tx, rows.auditEvents);
     if (should('reportSnapshots')) await upsertReportSnapshots(tx, rows.reportSnapshots);
     if (should('meta')) {
-      const meta = JSON.stringify(rows.meta);
+      const meta = jsonParameter(tx, rows.meta);
       await tx`
         INSERT INTO threavise_workspace_meta (meta_key, payload, updated_at)
         VALUES ('workspace', ${meta}::jsonb, NOW())
@@ -361,7 +366,7 @@ function createRelationalWorkspaceStore() {
       await syncSnapshot(tx, prepared);
       await tx`
         INSERT INTO threavise_schema_migrations (migration_key, source_counts)
-        VALUES ('001-relational-workspace', ${JSON.stringify(prepared.sourceCounts)}::jsonb)
+        VALUES ('001-relational-workspace', ${jsonParameter(tx, prepared.sourceCounts)}::jsonb)
         ON CONFLICT (migration_key) DO NOTHING
       `;
       fingerprints = prepared.fingerprints;
