@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api.js";
 
 const ELEVATED = ["admin", "superadmin"];
@@ -502,95 +502,335 @@ function MetricCardModule({ title, value, detail }) {
 }
 
 function ImpactResultsPage({ user }) {
+  const PAGE_SIZES = [10, 25, 50, 100, 200];
   const [result, setResult] = useState({ items: [], total: 0, page: 1, pageSize: 50 });
-  const [filters, setFilters] = useState({ q: "", verdict: "", status: "", sort: "updated_at", direction: "desc" });
-  const [applied, setApplied] = useState(filters);
+  const [search, setSearch] = useState("");
+  const [query, setQuery] = useState("");
+  const [verdict, setVerdict] = useState("");
+  const [teamId, setTeamId] = useState("");
+  const [sortValue, setSortValue] = useState("updated_at-desc");
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(() => {
+    const saved = Number(window.localStorage.getItem("tas_page_size"));
+    return PAGE_SIZES.includes(saved) ? saved : 50;
+  });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [editing, setEditing] = useState(null);
-  const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [busyRowId, setBusyRowId] = useState("");
+  const [drafts, setDrafts] = useState({});
+  const [teams, setTeams] = useState([]);
+  const [assignees, setAssignees] = useState([]);
+  const [selectedFinding, setSelectedFinding] = useState(null);
+  const [historyItems, setHistoryItems] = useState([]);
+  const [historyBusy, setHistoryBusy] = useState(false);
+  const [historyError, setHistoryError] = useState("");
+  const [refreshKey, setRefreshKey] = useState(0);
+  const requestSequence = useRef(0);
   const writable = canEdit(user);
 
-  const load = useCallback(async () => {
-    setLoading(true); setError("");
-    try {
-      const qs = queryString({ ...applied, page, pageSize: 50 });
-      setResult(await api("/api/impact-results?" + qs));
-    } catch (requestError) { setError(shortError(requestError)); }
-    finally { setLoading(false); }
-  }, [applied, page]);
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setPage(1);
+      setQuery(search.trim());
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [search]);
 
-  function edit(row) {
-    setEditing({ id: row.id, cve: row.cve || row.advisoryId || "", status: row.status || "Open", notes: row.notes || "", patchedVersion: row.patchedVersion || "" });
+  useEffect(() => {
+    let cancelled = false;
+    Promise.allSettled([api("/api/teams"), api("/api/assignees")]).then(values => {
+      if (cancelled) return;
+      if (values[0].status === "fulfilled") setTeams(values[0].value?.teams || []);
+      if (values[1].status === "fulfilled") setAssignees(values[1].value?.users || []);
+    });
+    return () => { cancelled = true; };
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const requestId = ++requestSequence.current;
+    const parts = sortValue.split("-");
+    const qs = queryString({ q: query, verdict, teamId, page, pageSize, sort: parts[0], direction: parts[1] });
+    setLoading(true);
+    setError("");
+
+    async function load() {
+      try {
+        const response = await api("/api/impact-results?" + qs, { signal: controller.signal });
+        if (controller.signal.aborted || requestId !== requestSequence.current) return;
+        const items = Array.isArray(response?.items) ? response.items : [];
+        const total = Number.isFinite(Number(response?.total)) ? Number(response.total) : items.length;
+        setResult({ ...response, items, total, page: Number(response?.page) || page, pageSize: Number(response?.pageSize) || pageSize });
+        setDrafts(current => {
+          const next = { ...current };
+          for (const row of items) {
+            if (!next[row.id]) next[row.id] = {
+              status: row.status || "Open",
+              patchedVersion: row.patchedVersion || "",
+              notes: row.notes || ""
+            };
+          }
+          return next;
+        });
+      } catch (requestError) {
+        if (!controller.signal.aborted && requestError?.name !== "AbortError" && requestId === requestSequence.current) {
+          setError(shortError(requestError));
+        }
+      } finally {
+        if (!controller.signal.aborted && requestId === requestSequence.current) setLoading(false);
+      }
+    }
+    load();
+    return () => controller.abort();
+  }, [query, verdict, teamId, sortValue, page, pageSize, refreshKey]);
+
+  function updateDraft(row, field, value) {
+    setDrafts(current => ({
+      ...current,
+      [row.id]: {
+        status: row.status || "Open",
+        patchedVersion: row.patchedVersion || "",
+        notes: row.notes || "",
+        ...(current[row.id] || {}),
+        [field]: value
+      }
+    }));
   }
-  async function save(event) {
-    event.preventDefault(); setBusy(true); setError("");
+
+  async function saveRow(row) {
+    const draft = drafts[row.id] || { status: row.status || "Open", patchedVersion: row.patchedVersion || "", notes: row.notes || "" };
+    if (["Patch Applied", "Patched", "Validation Pending"].includes(draft.status) && !String(draft.patchedVersion || "").trim()) {
+      setError("Enter the patched version before submitting this remediation status.");
+      return;
+    }
+    setBusyRowId(row.id);
+    setError("");
+    setNotice("");
     try {
-      const payload = { id: editing.id, notes: editing.notes, patchedVersion: editing.patchedVersion };
-      if (editing.status !== "Verified Patched") payload.status = editing.status;
-      await api("/api/result", { method: "POST", body: payload });
-      setNotice("Finding updated and remediation history recorded."); setEditing(null); await load();
+      await api("/api/result", { method: "POST", body: {
+        id: row.id, status: draft.status, notes: draft.notes, patchedVersion: draft.patchedVersion
+      }});
+      setNotice("Finding updated. Remediation history and the dashboard have been refreshed.");
+      setDrafts(current => { const next = { ...current }; delete next[row.id]; return next; });
+      setRefreshKey(value => value + 1);
     } catch (requestError) { setError(shortError(requestError)); }
-    finally { setBusy(false); }
+    finally { setBusyRowId(""); }
   }
+
   async function exportResults() {
     setError("");
     try {
-      const response = await fetch("/api/export-results", { headers: { authorization: "Bearer " + window.localStorage.getItem("tas_token") } });
-      if (!response.ok) throw new Error("Could not export the Impact Results CSV.");
-      const blob = await response.blob(), url = URL.createObjectURL(blob);
-      const link = document.createElement("a"); link.href = url; link.download = "threat-advisory-impact-report.csv"; link.click(); URL.revokeObjectURL(url);
+      const response = await fetch("/api/export-results", {
+        headers: { authorization: "Bearer " + window.localStorage.getItem("tas_token") },
+        credentials: "same-origin"
+      });
+      if (!response.ok) {
+        let message = "Could not export the Impact Results CSV.";
+        try { message = (await response.json()).error || message; } catch { /* non-JSON response */ }
+        throw new Error(message);
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "threat-advisory-impact-report.csv";
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (requestError) { setError(shortError(requestError)); }
   }
+
   async function runImpactScan() {
-    setBusy(true); setError(""); setNotice("");
+    setBusy(true);
+    setError("");
+    setNotice("");
     try {
       await api("/api/scan", { method: "POST", body: {} });
+      setPage(1);
       setNotice("Impact scan completed. Latest findings have been refreshed.");
-      setPage(1); await load();
+      setRefreshKey(value => value + 1);
     } catch (requestError) { setError(shortError(requestError)); }
     finally { setBusy(false); }
   }
-  const pageCount = Math.max(1, Math.ceil((result.total || 0) / 50));
+
+  async function showDetails(row) {
+    setSelectedFinding(row);
+    setHistoryItems([]);
+    setHistoryError("");
+    setHistoryBusy(true);
+    try {
+      const response = await api("/api/remediation/history?resultId=" + encodeURIComponent(row.id));
+      setHistoryItems(Array.isArray(response?.items) ? response.items : []);
+    } catch (requestError) { setHistoryError(shortError(requestError)); }
+    finally { setHistoryBusy(false); }
+  }
+
+  function teamLabel(row) {
+    return teams.find(team => String(team.id) === String(row.teamId || ""))?.name || row.teamName || row.teamId || "Unassigned";
+  }
+  function assigneeLabel(row) {
+    const owner = assignees.find(item => String(item.id) === String(row.assignedTo || ""));
+    return owner?.displayName || owner?.username || row.assignedUser || row.assignedTo || "Unassigned";
+  }
+  function percentLabel(value) {
+    if (value === undefined || value === null || value === "") return "—";
+    const number = Number(value);
+    return Number.isFinite(number) ? (number * 100).toFixed(2) + "%" : String(value);
+  }
+  function kevLabel(value) {
+    const normalized = String(value ?? "").toLowerCase();
+    return value === true || ["yes", "true", "listed"].includes(normalized) ? "Yes" : "No";
+  }
+  function findingDraft(row) {
+    return drafts[row.id] || { status: row.status || "Open", patchedVersion: row.patchedVersion || "", notes: row.notes || "" };
+  }
+
+  const total = Number(result.total) || 0;
+  const pageCount = Math.max(1, Math.ceil(total / pageSize));
+  const from = total ? (page - 1) * pageSize + 1 : 0;
+  const to = Math.min(page * pageSize, total);
+
   return (
-    <section>
-      <PageHeading eyebrow="VULNERABILITY MATCHING" title="Impact Results" description="Review component matches, prioritise CVEs and track remediation status."
-        actions={<><button type="button" className="secondary-button" onClick={exportResults}>Export CSV</button>{writable && <button type="button" className="primary-button" onClick={runImpactScan} disabled={busy}>{busy ? "Scanning…" : "Re-run impact scan"}</button>}</>} />
-      <ModuleError error={error} retry={load} />
+    <section className="impact-results-page">
+      <PageHeading eyebrow="VULNERABILITY MATCHING" title="Impact Results"
+        description="Review component matches, prioritise CVEs and track remediation status. Updates are reflected in the dashboard and remediation history."
+        actions={<>
+          <button type="button" className="secondary-button" onClick={exportResults}>Export CSV report</button>
+          {writable && <button type="button" className="primary-button" onClick={runImpactScan} disabled={busy}>{busy ? "Scanning…" : "Re-scan inventory"}</button>}
+        </>}
+      />
+      <ModuleError error={error} retry={() => setRefreshKey(value => value + 1)} />
       {notice && <div className="success-notice">{notice}<button type="button" onClick={() => setNotice("")}>Dismiss</button></div>}
-      <Card title="Findings" description={result.total.toLocaleString() + " result(s) · server-side filtering and pagination"}>
-        <form className="filter-bar" onSubmit={e => { e.preventDefault(); setPage(1); setApplied({ ...filters }); }}>
-          <input placeholder="Search CVE, product or component" value={filters.q} onChange={e => setFilters({ ...filters, q: e.target.value })} />
-          <select value={filters.verdict} onChange={e => setFilters({ ...filters, verdict: e.target.value })}><option value="">All verdicts</option><option>IMPACTED</option><option>LIKELY IMPACTED</option><option>VERIFY MATCH</option><option>NOT IMPACTED</option></select>
-          <select value={filters.status} onChange={e => setFilters({ ...filters, status: e.target.value })}><option value="">All statuses</option>{RESULT_STATUSES.map(value => <option key={value}>{value}</option>)}{editing.status === "Verified Patched" && <option disabled>Verified Patched (automatic verification)</option>}</select>
-          <select value={filters.sort} onChange={e => setFilters({ ...filters, sort: e.target.value })}><option value="updated_at">Updated</option><option value="cvss">CVSS</option><option value="epss">EPSS</option></select>
-          <select value={filters.direction} onChange={e => setFilters({ ...filters, direction: e.target.value })}><option value="desc">High to low / Newest</option><option value="asc">Low to high / Oldest</option></select>
-          <button className="secondary-button" type="submit">Apply filters</button>
-        </form>
-        {loading ? <ModuleLoading label="Loading impact results…" /> : <DataTable columns={[
-          { key: "cve", label: "CVE", render: row => <strong className="cve-cell">{row.cve || row.advisoryId || "—"}</strong> },
-          { key: "product", label: "Product / component", render: row => <><strong>{row.product || "—"}</strong><div className="table-sub">{row.component || row.matched || "—"}</div></> },
-          { key: "severity", label: "Severity", render: row => <StatusTag value={row.severity || "Unrated"} /> },
-          { key: "cvss", label: "CVSS", render: row => row.cvss ?? "—" },
-          { key: "epss", label: "EPSS", render: row => row.epss ?? "—" },
-          { key: "verdict", label: "Verdict", render: row => <StatusTag value={row.verdict} /> },
-          { key: "status", label: "Remediation", render: row => <StatusTag value={row.status || "Open"} /> },
-          { key: "updatedAt", label: "Updated", render: row => dateLabel(row.updatedAt) },
-          { key: "actions", label: "Actions", render: row => <button type="button" className="text-button" onClick={() => edit(row)}>{writable ? "Update" : "View"}</button> }
-        ]} rows={result.items} empty="No impact results match the selected filters." />}
-        <div className="pagination-row"><span>Page {result.page || page} of {pageCount} · {result.total.toLocaleString()} findings</span><div><button className="secondary-button" disabled={page <= 1 || loading} onClick={() => setPage(p => p - 1)}>Previous</button><button className="secondary-button" disabled={page >= pageCount || loading} onClick={() => setPage(p => p + 1)}>Next</button></div></div>
+
+      <div className="impact-results-toolbar content-card">
+        <div className="impact-results-toolbar-title">
+          <div><h2>Impact findings</h2><p>{total.toLocaleString()} finding(s) · CVSS, EPSS, CISA KEV and remediation tracking</p></div>
+          <span className="impact-results-count">{total.toLocaleString()} total</span>
+        </div>
+        <div className="impact-results-filters">
+          <label className="impact-search-field"><span>Search</span>
+            <input value={search} onChange={event => setSearch(event.target.value)} placeholder="Search CVE, product or component…" />
+          </label>
+          <label><span>Verdict</span>
+            <select value={verdict} onChange={event => { setPage(1); setVerdict(event.target.value); }}>
+              <option value="">All verdicts</option><option>IMPACTED</option><option>LIKELY IMPACTED</option>
+              <option>VERIFY MATCH</option><option>NOT AFFECTED</option><option>NOT IMPACTED</option>
+              <option>NO PRODUCT USES THIS COMPONENT</option>
+            </select>
+          </label>
+          <label><span>Team</span>
+            <select value={teamId} onChange={event => { setPage(1); setTeamId(event.target.value); }}>
+              <option value="">All teams</option>{teams.map(team => <option value={team.id} key={team.id}>{team.name}</option>)}
+            </select>
+          </label>
+          <label><span>Sort by</span>
+            <select value={sortValue} onChange={event => { setPage(1); setSortValue(event.target.value); }}>
+              <option value="updated_at-desc">Default / Newest</option>
+              <option value="epss-desc">EPSS: High to low</option><option value="epss-asc">EPSS: Low to high</option>
+              <option value="cvss-desc">CVSS: High to low</option><option value="cvss-asc">CVSS: Low to high</option>
+            </select>
+          </label>
+          <label><span>Rows per page</span>
+            <select value={pageSize} onChange={event => {
+              const next = Number(event.target.value);
+              if (PAGE_SIZES.includes(next)) {
+                window.localStorage.setItem("tas_page_size", String(next));
+                setPageSize(next); setPage(1);
+              }
+            }}>{PAGE_SIZES.map(size => <option value={size} key={size}>{size}</option>)}</select>
+          </label>
+        </div>
+      </div>
+
+      <Card title="Findings register" description={loading ? "Retrieving the latest team-scoped findings…" : "Showing " + from.toLocaleString() + "–" + to.toLocaleString() + " of " + total.toLocaleString() + " findings"}>
+        {loading ? <ModuleLoading label="Loading Impact Results…" /> : result.items.length ? (
+          <div className="table-scroll impact-results-table-scroll">
+            <table className="impact-results-table">
+              <thead><tr>
+                <th>CVE</th><th>Reported date</th><th>Source</th><th>Component</th><th>Product</th>
+                <th>CVSS</th><th>EPSS</th><th>EPSS percentile</th><th>CISA KEV</th><th>Priority</th>
+                <th>Matched item</th><th>Version check</th><th>Verdict</th><th>Details</th>
+                <th>Assigned team</th><th>Assigned SPOC / assignee</th><th>Patch verification</th>
+                <th>Patched version</th><th>Action status</th><th>Comment / update</th><th>Save</th>
+              </tr></thead>
+              <tbody>{result.items.map(row => {
+                const draft = findingDraft(row);
+                const availableStatuses = [...new Set([...RESULT_STATUSES, ...(row.status ? [row.status] : [])])];
+                return (
+                  <tr key={row.id}>
+                    <td><strong className="cve-cell">{row.cve || row.advisoryId || "—"}</strong></td>
+                    <td>{row.publishedDate ? dateLabel(row.publishedDate).split(",")[0] : "—"}</td>
+                    <td>{row.source || "—"}</td><td>{row.component || "—"}</td><td><strong>{row.product || "—"}</strong></td>
+                    <td className="numeric-cell">{row.cvss ?? "—"}</td><td className="numeric-cell">{percentLabel(row.epss)}</td>
+                    <td className="numeric-cell">{percentLabel(row.epssPercentile)}</td><td><StatusTag value={kevLabel(row.kev)} /></td>
+                    <td><StatusTag value={row.priority || "Unrated"} /></td><td>{row.matched || "—"}</td>
+                    <td className="impact-version-check">{row.versionCheck || "—"}</td><td><StatusTag value={row.verdict || "Unknown"} /></td>
+                    <td><button type="button" className="text-button" onClick={() => showDetails(row)}>View details</button></td>
+                    <td>{teamLabel(row)}</td><td>{assigneeLabel(row)}</td>
+                    <td><div>{row.patchVerificationStatus || "Not submitted"}</div><small className="impact-vendor-fixed">Vendor fixed: {row.fixed || "Unknown"}</small></td>
+                    <td><input className="impact-inline-input" aria-label={"Patched version for " + (row.cve || row.id)} disabled={!writable} value={draft.patchedVersion} onChange={event => updateDraft(row, "patchedVersion", event.target.value)} placeholder="Patched version" /></td>
+                    <td><select className="impact-inline-select" aria-label={"Remediation status for " + (row.cve || row.id)} disabled={!writable} value={draft.status} onChange={event => updateDraft(row, "status", event.target.value)}>
+                      {availableStatuses.map(status => <option key={status} value={status} disabled={status === "Verified Patched"}>{status}</option>)}
+                    </select></td>
+                    <td><input className="impact-inline-input impact-notes-input" aria-label={"Remediation comment for " + (row.cve || row.id)} disabled={!writable} value={draft.notes} onChange={event => updateDraft(row, "notes", event.target.value)} placeholder="Add comment / progress" /></td>
+                    <td>{writable ? <button type="button" className="primary-button impact-save-button" disabled={busyRowId === row.id} onClick={() => saveRow(row)}>{busyRowId === row.id ? "Saving…" : "Update"}</button> : <span className="read-only-label">Read only</span>}</td>
+                  </tr>
+                );
+              })}</tbody>
+            </table>
+          </div>
+        ) : <EmptyRows>{query || verdict || teamId ? "No impact results match the selected filters." : "No impact results are available yet. Add product components to the inventory and run an impact scan."}</EmptyRows>}
+        <div className="pagination-row impact-pagination">
+          <span>Showing {from.toLocaleString()}–{to.toLocaleString()} of {total.toLocaleString()} records · {pageSize} per page</span>
+          <div><button type="button" className="secondary-button" disabled={page <= 1 || loading} onClick={() => setPage(value => Math.max(1, value - 1))}>Previous</button>
+            <span className="impact-page-number">Page {page} of {pageCount}</span>
+            <button type="button" className="secondary-button" disabled={page >= pageCount || loading} onClick={() => setPage(value => Math.min(pageCount, value + 1))}>Next</button>
+          </div>
+        </div>
       </Card>
-      {editing && <Card title="Finding remediation" description={editing.cve}>
-        <form className="module-form" onSubmit={save}>
-          <Field label="Status"><select disabled={!writable} value={editing.status} onChange={e => setEditing({ ...editing, status: e.target.value })}>{RESULT_STATUSES.map(value => <option key={value}>{value}</option>)}</select></Field>
-          <Field label="Patched version"><input disabled={!writable} value={editing.patchedVersion} onChange={e => setEditing({ ...editing, patchedVersion: e.target.value })} placeholder="Required for Patch Applied / Patched / Validation Pending" /></Field>
-          <Field label="Remediation notes" wide><textarea rows="4" disabled={!writable} value={editing.notes} onChange={e => setEditing({ ...editing, notes: e.target.value })} /></Field>
-          <div className="field-wide module-form-actions">{writable && <FormActions busy={busy} onCancel={() => setEditing(null)} saveLabel="Save remediation" />}{!writable && <button className="secondary-button" type="button" onClick={() => setEditing(null)}>Close</button>}</div>
-        </form>
-      </Card>}
+
+      {selectedFinding && (
+        <div className="impact-detail-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setSelectedFinding(null); }}>
+          <section className="impact-detail-dialog" role="dialog" aria-modal="true" aria-labelledby="impact-detail-title">
+            <div className="impact-detail-heading">
+              <div><span className="eyebrow">VULNERABILITY RECORD</span><h2 id="impact-detail-title">{selectedFinding.cve || selectedFinding.advisoryId || "Finding details"}</h2><p>{selectedFinding.product || "—"} · {selectedFinding.component || "—"}</p></div>
+              <button type="button" className="secondary-button" onClick={() => setSelectedFinding(null)}>Close</button>
+            </div>
+            <div className="impact-detail-grid">
+              <div><span>Reported date / source</span><strong>{selectedFinding.publishedDate ? dateLabel(selectedFinding.publishedDate) : "Not available"} · {selectedFinding.source || "Unknown source"}</strong></div>
+              <div><span>Severity / CVSS</span><strong>{selectedFinding.severity || "Not available"} / {selectedFinding.cvss ?? "Not available"}</strong></div>
+              <div><span>Inventory version</span><strong>{selectedFinding.version || "Not provided"}</strong></div>
+              <div><span>Team-reported patched version</span><strong>{selectedFinding.patchedVersion || "Not reported"}</strong></div>
+              <div><span>Patch verification</span><strong>{selectedFinding.patchVerificationStatus || selectedFinding.status || "Not submitted"}</strong></div>
+              <div><span>Affected versions</span><strong>{selectedFinding.affected || "Not available"}</strong></div>
+              <div><span>Fixed version</span><strong>{selectedFinding.fixed || "Not available"}</strong></div>
+              <div><span>Exploitation status</span><strong>{kevLabel(selectedFinding.kev) === "Yes" ? "Listed in CISA KEV" : "No KEV listing recorded"}</strong></div>
+              <div><span>EPSS / percentile</span><strong>{percentLabel(selectedFinding.epss)} / {percentLabel(selectedFinding.epssPercentile)}</strong></div>
+              <div><span>Assigned team / owner</span><strong>{teamLabel(selectedFinding)} · {assigneeLabel(selectedFinding)}</strong></div>
+              <div className="impact-detail-wide"><span>Vulnerability description</span><p>{selectedFinding.description || "Description not available in source record."}</p></div>
+              <div className="impact-detail-wide"><span>Source and vendor references</span>
+                <p>{/^https?:\/\//i.test(selectedFinding.url || "") ? <a href={selectedFinding.url} target="_blank" rel="noopener noreferrer">Open primary vulnerability record ↗</a> : "No primary reference URL supplied."}</p>
+                {(selectedFinding.references || []).filter(reference => /^https?:\/\//i.test(reference?.url || "")).map((reference, index) => <p key={reference.url + index}><a href={reference.url} target="_blank" rel="noopener noreferrer">{reference.name || reference.url} ↗</a>{reference.tags?.length ? " · " + reference.tags.join(", ") : ""}</p>)}
+              </div>
+              <div className="impact-detail-wide"><span>Latest scan assessment</span><p>{selectedFinding.versionCheck || "—"}</p><StatusTag value={selectedFinding.verdict || "Unknown"} /></div>
+              <div className="impact-detail-wide"><span>Remediation audit trail</span>
+                {historyBusy ? <ModuleLoading label="Loading remediation history…" /> : historyError ? <div className="error-banner" role="alert">{historyError}</div> : historyItems.length ? <div className="impact-history-list">
+                  {historyItems.map((item, index) => <article key={item.id || index}>
+                    <div className="impact-history-top"><strong>{item.event || item.action || "Remediation update"}</strong><time>{item.changedAt ? dateLabel(item.changedAt) : "Time not recorded"}</time></div>
+                    {(item.previousStatus || item.status) && <p><b>Status:</b> {item.previousStatus ? item.previousStatus + " → " : ""}{item.status || "Updated"}</p>}
+                    {(item.previousVersion !== undefined || item.newVersion !== undefined) && <p><b>Inventory version:</b> {item.previousVersion || "Not recorded"} → {item.newVersion || "Not recorded"}</p>}
+                    {(item.previousAssignee !== undefined || item.newAssignee !== undefined) && <p><b>Assignee:</b> {item.previousAssignee || "Unassigned"} → {item.newAssignee || "Unassigned"}</p>}
+                    {item.patchedVersion && <p><b>Patched version:</b> {item.patchedVersion}</p>}
+                    <p><b>Updated by:</b> {item.changedBy || "System"}{item.teamName ? " · " + item.teamName : ""}</p>
+                    {(item.comment || item.reason) && <p>{item.comment || item.reason}</p>}
+                  </article>)}
+                </div> : <p>No remediation history has been recorded for this finding yet.</p>}
+              </div>
+            </div>
+          </section>
+        </div>
+      )}
     </section>
   );
 }
