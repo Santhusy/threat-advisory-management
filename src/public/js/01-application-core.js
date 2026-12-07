@@ -198,13 +198,8 @@ async function boot(profile){
  try{render()}catch(error){console.error('Initial dashboard render failed:',error);showDashboardBootError(error)}
  try{users=(await api('/api/assignees')).users||[]}catch(err){console.warn('Could not load assignees:',err.message)}
  try{render()}catch(error){console.error('Dashboard refresh render failed:',error);showDashboardBootError(error)}
- if(['admin','superadmin'].includes(me.role)){
-  const jobs=[loadAdmin,loadFeedConfig,loadSources,loadPriority,loadQueue,loadThreatSourceStatus,loadAuthConfiguration];
-  const outcomes=await Promise.allSettled(jobs.map(fn=>fn()));
-  outcomes.forEach((result,index)=>{if(result.status==='rejected')console.error('Admin module initialization failed:',jobs[index].name,result.reason)});
- }else{
-  try{const teamData=await api('/api/teams');teams=teamData.teams||teams;render()}catch(err){console.warn('Could not load teams:',err.message)}
- }
+ // Keep sign-in lightweight. Admin-only modules load their own data when opened.
+ window.__threaviseKnownWorkspaceRevision=String(db.updatedAt||'');
  return true;
 }
 
