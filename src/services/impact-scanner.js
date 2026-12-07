@@ -133,10 +133,10 @@ function createImpactScanner(getContext) {
     } = getContext();
  const scanComponents=Array.isArray(options.components)&&options.components.length?new Set(options.components.map(norm).filter(Boolean)):null;
  const allPreviousResults=Array.isArray(db.results)?db.results:[];
- const previousScanResults=[];
+ const previousScanResults=scanComponents?[]:allPreviousResults;
  if(scanComponents){
   await forEachWithYield(allPreviousResults,row=>{if(scanComponents.has(norm(row.component))||scanComponents.has(norm(row.matched)))previousScanResults.push(row)});
- }else previousScanResults.push(...allPreviousResults);
+ }
  if(!scanComponents)dedupeAdvisoryRecords();
  const scanAdvisories=scanComponents?await advisoryRowsForComponents(db,[...scanComponents],norm):(Array.isArray(db.advisories)?db.advisories:[]);
  let __impactScanned=0,__impactMatches=0,__impactTotal=scanAdvisories.length;updateImpactScanProgress(0,__impactTotal,0);
