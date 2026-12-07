@@ -15,20 +15,10 @@ async function renderProducts(){
  }
 }
 async function loadInventoryData(){
- const el=document.getElementById('invTable');
- if(el)el.innerHTML='<div class="empty">Loading Product Inventory…</div>';
- try{
-  const d=await api('/api/inventory-items',undefined,'GET',15000);
-  db.inventory=Array.isArray(d.inventory)?d.inventory:[];
-  db.products=Array.isArray(d.products)?d.products:[];
-  if(Array.isArray(d.teams))teams=d.teams;
-  if(Array.isArray(d.users))users=d.users;
-  renderInventoryTable();
- }catch(e){
-  if(el)el.innerHTML='<div class="notice" role="alert">Unable to load Product Inventory: '+esc(e.message||e)+'. Reopen the Inventory tab to retry.</div>';
-  console.error('Product Inventory load failed:',e);
- }
+ pageState.inventory=1;
+ await renderInventoryTable();
 }
+
 
 function productSpocOptions(teamId,selected=''){return users.filter(u=>u.active!==false&&(u.teamIds||[]).includes(teamId)).map(u=>`<option value="${u.id}" ${u.id===selected?'selected':''}>${esc(u.username)}</option>`).join('')}
 function showProduct(p={}){
