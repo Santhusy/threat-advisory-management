@@ -119,6 +119,13 @@ const feedRefreshState={snapshot:feedRefreshSnapshot,begin:beginFeedRefreshStatu
 function cookieToken(req){const h=req.headers.authorization||'';if(h.startsWith('Bearer '))return h.slice(7);const c=req.headers.cookie||'';const m=c.match(/(?:^|;\s*)tas_session=([^;]+)/);return m?decodeURIComponent(m[1]):''}
 async function auth(req){const t=cookieToken(req);if(!t)return null;const key=sessionKey(t);let sid,expires;if(postgresStateStore.enabled&&postgresStateStore.isInitialized()){const stored=await postgresStateStore.getSession(key);if(!stored){sessions.delete(key);sessionExpires.delete(key);return null}sid=stored.userId;expires=stored.expiresAt;sessions.set(key,sid);sessionExpires.set(key,expires)}else{sid=sessions.get(key);expires=sessionExpires.get(key)||0;if(!sid)return null;if(expires<=Date.now()){sessions.delete(key);sessionExpires.delete(key);persistSessions();return null}}const u=users.find(x=>x.id===sid&&x.active!==false);return u?{user:u,token:t,sessionKey:key}:null}
 async function requireAuth(req,res){try{const a=await auth(req);if(!a){send(res,401,{error:'Please sign in again.'});return null}return a}catch(error){console.error('Session validation failed:',error.message);send(res,503,{error:'Session validation is temporarily unavailable. Please retry.'});return null}}
+function cachedSessionUser(req){
+ const tokenValue=cookieToken(req);
+ if(!tokenValue)return null;
+ const key=sessionKey(tokenValue),userId=sessions.get(key),expiresAt=Number(sessionExpires.get(key)||0);
+ if(!userId||expiresAt<=Date.now())return null;
+ return users.find(user=>user.id===userId&&user.active!==false)||null;
+}
 function requireRole(a,res,roles){if(a.user.role==='superadmin'||roles.includes(a.user.role))return true;send(res,403,{error:'You do not have permission to perform this action.'});return false}
 function findInventoryOwner(owner){const q=norm(owner);return users.find(u=>u.active!==false&&(norm(u.email)===q||norm(u.username)===q||norm(u.displayName)===q))||null}
 function queueDraft(result,scope){
@@ -301,6 +308,32 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
   }))return;
   if(req.method==='POST'&&u.pathname==='/api/password/forgot'){if(!smtpIsConfigured())return send(res,503,{error:'Password recovery email is not configured. Contact a Super Admin.'});const b=await body(req),email=norm(b.email);if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return send(res,400,{error:'Enter a valid registered email address.'});const user=users.find(x=>norm(x.email)===email&&x.active!==false);if(!user)return send(res,200,{ok:true,message:'If the account exists, a recovery code will be sent.'});const old=passwordResetChallenges[email];if(old&&Date.now()-Number(old.lastSentAt||0)<60000)return send(res,429,{error:'Please wait one minute before requesting another OTP.'});const otp=String(crypto.randomInt(0,1000000)).padStart(6,'0');passwordResetChallenges[email]={digest:otpDigest(email,otp),expiresAt:Date.now()+600000,attempts:0,lastSentAt:Date.now()};persistPasswordResets();try{await sendApplicationEmail(email,'Threavise password reset','Your password reset code is '+otp+'. It expires in 10 minutes. If you did not request this, ignore this email.');return send(res,200,{ok:true,message:'If the account exists, a recovery code will be sent.'})}catch(error){delete passwordResetChallenges[email];persistPasswordResets();console.error('Password reset email delivery failed:',error.message);return send(res,502,{error:'Unable to send the recovery email. Contact a Super Admin.'})}}
   if(req.method==='POST'&&u.pathname==='/api/password/reset'){const b=await body(req),email=norm(b.email),entry=passwordResetChallenges[email],otp=String(b.otp||'').trim(),password=String(b.newPassword||'');if(!entry||Number(entry.expiresAt)<Date.now())return send(res,400,{error:'Recovery code is invalid or expired. Request a new code.'});if(Number(entry.attempts)>=5){delete passwordResetChallenges[email];persistPasswordResets();return send(res,429,{error:'Too many incorrect OTP attempts. Request a new code.'})}if(!/^[0-9]{6}$/.test(otp)||!crypto.timingSafeEqual(Buffer.from(entry.digest,'hex'),Buffer.from(otpDigest(email,otp),'hex'))){entry.attempts=Number(entry.attempts||0)+1;persistPasswordResets();return send(res,400,{error:'Incorrect recovery code.'})}if(password.length<10)return send(res,400,{error:'New password must be at least 10 characters.'});const user=users.find(x=>norm(x.email)===email&&x.active!==false);if(!user)return send(res,400,{error:'Account is not available.'});Object.assign(user,hash(password));write(USERS,users);delete passwordResetChallenges[email];persistPasswordResets();await revokeSessionsForUser(user.id);return send(res,200,{ok:true,message:'Password reset successfully. Sign in with your new password.'})}
+  if(req.method==='GET'&&u.pathname==='/api/admin/storage-health'){
+   // This diagnostic must not depend on a fresh database session lookup:
+   // its purpose is to report when the database connection itself is unavailable.
+   const healthUser=cachedSessionUser(req);
+   if(!healthUser)return sendHttp(res,401,{error:'Your in-memory session is unavailable. Sign in again while the database is reachable.'},{'cache-control':'no-store'});
+   if(healthUser.role!=='superadmin')return sendHttp(res,403,{error:'Only a Super Admin can check database health.'},{'cache-control':'no-store'});
+   if(!postgresStateStore.enabled)return sendHttp(res,200,{connected:false,mode:'json',message:'DATABASE_URL is not configured; the application is using JSON-file storage.'},{'cache-control':'no-store'});
+   let timeoutHandle;
+   try{
+    const probeTimeoutMs=9000;
+    const timeout=new Promise((_,reject)=>{
+     timeoutHandle=setTimeout(()=>reject(Object.assign(new Error('The database health probe timed out after 9 seconds.'),{code:'HEALTH_CHECK_TIMEOUT'})),probeTimeoutMs);
+     if(timeoutHandle&&typeof timeoutHandle.unref==='function')timeoutHandle.unref();
+    });
+    const health=await Promise.race([postgresStateStore.checkHealth({timeoutMs:8000}),timeout]);
+    const storeStatus=postgresStateStore.getStatus();
+    return sendHttp(res,200,{...health,pendingDocuments:storeStatus.pendingDocuments,lastPersistedAt:storeStatus.lastPersistedAt,lastError:storeStatus.lastError},{'cache-control':'no-store'});
+   }catch(error){
+    const storeStatus=postgresStateStore.getStatus();
+    console.error('Database storage health check failed:',error.message||error);
+    const timedOut=error&&error.code==='HEALTH_CHECK_TIMEOUT';
+    return sendHttp(res,timedOut?504:503,{connected:false,mode:storeStatus.mode,error:timedOut?'Database connection did not respond within 9 seconds.':String(error.message||error||'Database connection failed.'),reconnectCount:storeStatus.reconnectCount||0},{'cache-control':'no-store'});
+   }finally{
+    if(timeoutHandle)clearTimeout(timeoutHandle);
+   }
+  }
   const a=await requireAuth(req,res);if(!a)return;
   if(await handleReportsRoute({req,res,u,a,requireRole,recordReportSnapshot,db,send}))return;
   if(handleAdvisoryRoute({req,res,u,db,settings,send}))return;
@@ -310,19 +343,6 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
    if(await handleRemediationNotificationRoutes({req,res,u,a,send,requireRole,body,assignedNotifications,getImpactNotificationSettings,smtpIsConfigured:()=>smtpIsConfigured(),getDb:()=>db,getUsers:()=>users,getTeams:()=>teams,saveDb,processImpactEmailOutbox,queueImpactEmailForUser,crypto}))return;
   if(req.method==='POST'&&u.pathname==='/api/logout'){await revokeSession(a.sessionKey);return send(res,200,{ok:true})}
   if(req.method==='GET'&&u.pathname==='/api/me')return send(res,200,{user:cleanUser(a.user),teams:isCrossTeamUser(a.user)?teams:teams.filter(t=>userTeamSet(a.user).has(String(t.id||'')))});
-  if(req.method==='GET'&&u.pathname==='/api/admin/storage-health'){
-   if(!requireRole(a,res,['superadmin']))return;
-   if(!postgresStateStore.enabled)return send(res,200,{connected:false,mode:'json',message:'DATABASE_URL is not configured; the application is using JSON-file storage.'});
-   try{
-    const health=await postgresStateStore.checkHealth();
-    const storeStatus=postgresStateStore.getStatus();
-    return send(res,200,{...health,pendingDocuments:storeStatus.pendingDocuments,lastPersistedAt:storeStatus.lastPersistedAt,lastError:storeStatus.lastError});
-   }catch(error){
-    const storeStatus=postgresStateStore.getStatus();
-    console.error('Database storage health check failed:',error.message||error);
-    return send(res,503,{connected:false,mode:storeStatus.mode,error:String(error.message||error||'Database connection failed.'),status:storeStatus});
-   }
-  }
   if(req.method==='GET'&&u.pathname==='/api/admin/auth-config'){if(a.user.role!=='superadmin')return send(res,403,{error:'Only a Super Admin can view authentication settings.'});return send(res,200,{googleSsoEnabled:googleSsoIsConfigured(),allowedGoogleDomains:allowedGoogleDomains(),googleRedirectUri:googleRedirectUri(),googleClientId:authSetting('GOOGLE_CLIENT_ID')||'',googleClientSecretSet:authSettingSaved('GOOGLE_CLIENT_SECRET'),smtpConfigured:smtpIsConfigured(),smtpHost:authSetting('SMTP_HOST')||'',smtpPort:Number(authSetting('SMTP_PORT'))||587,smtpSecure:String(authSetting('SMTP_SECURE')||'').toLowerCase()==='true',smtpUser:authSetting('SMTP_USER')||'',smtpPasswordSet:authSettingSaved('SMTP_PASS'),smtpFrom:authSetting('SMTP_FROM')||'',sessionTtlDays:Math.round(SESSION_TTL_MS/86400000)})}
   if(req.method==='POST'&&u.pathname==='/api/admin/email-test'){if(a.user.role!=='superadmin')return send(res,403,{error:'Only a Super Admin can send authentication test emails.'});const b=await body(req);if(!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(String(b.to||'')))return send(res,400,{error:'Enter a valid test recipient email.'});try{await sendApplicationEmail(String(b.to).trim(),'Threavise email test','The configured application email service is working.');return send(res,200,{ok:true,message:'Test email sent.'})}catch(error){return send(res,502,{error:'Email delivery failed: '+error.message})}}
   if(req.method==='POST'&&u.pathname==='/api/admin/auth-config'){
