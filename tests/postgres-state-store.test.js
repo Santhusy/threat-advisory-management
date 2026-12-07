@@ -15,7 +15,13 @@ function createFakeClient(seed = {}, options = {}) {
     inventory:new Map(),advisories:new Map(),results:new Map(),
     auditEvents:new Map(),reportSnapshots:new Map(),meta:new Map(),migrations:new Set()
   };
-  const parseJson = value => Array.isArray(value) ? value : JSON.parse(String(value || '[]'));
+  const jsonCalls = [];
+  const parseJson = value => {
+    const raw = value && typeof value === 'object' && typeof value.__jsonValue === 'string'
+      ? value.__jsonValue
+      : value;
+    return Array.isArray(raw) ? raw : JSON.parse(String(raw || '[]'));
+  };
   const upsertRecords = (target, value, key='id') => {
     for (const item of parseJson(value)) target.set(String(item[key]), item);
   };
@@ -83,7 +89,7 @@ function createFakeClient(seed = {}, options = {}) {
       for(const [key,row] of relational.memberships)if(!keep.has(String(row.user_id)+'|'+String(row.team_id)))relational.memberships.delete(key);
       return [];
     }
-    if (query.startsWith('insert into threavise_workspace_meta')) { relational.meta.set('workspace',JSON.parse(String(values[0]))); return []; }
+    if (query.startsWith('insert into threavise_workspace_meta')) { relational.meta.set('workspace',parseJson(values[0])); return []; }
     if (query.startsWith('select payload from threavise_workspace_meta')) {
       const payload=relational.meta.get('workspace'); return payload===undefined?[]:[{payload}];
     }
@@ -115,12 +121,18 @@ function createFakeClient(seed = {}, options = {}) {
         failNextWrite = false;
         throw new Error('simulated database write failure');
       }
-      rows.set(String(values[0]), JSON.parse(String(values[1])));
+      rows.set(String(values[0]), parseJson(values[1]));
       return [];
     }
     throw new Error('Unexpected SQL in test: ' + query);
   };
 
+  if (options.jsonHelper) {
+    client.json = value => {
+      jsonCalls.push(value);
+      return { __jsonValue: JSON.stringify(value) };
+    };
+  }
   client.begin = async callback => callback(client);
   client.end = async () => { ended = true; };
   client.setFailNextWrite = () => { failNextWrite = true; };
@@ -128,6 +140,7 @@ function createFakeClient(seed = {}, options = {}) {
   client.rows = rows;
   client.sessions = sessions;
   client.relational = relational;
+  client.jsonCalls = jsonCalls;
   client.wasEnded = () => ended;
   return client;
 }
@@ -152,6 +165,42 @@ test('PostgreSQL storage imports JSON-backed state only when the database key is
   assert.deepEqual(store.get('teams'), [{ id: 'team-1' }]);
   assert.deepEqual(result.importedKeys.sort(), ['teams', 'workspace']);
   assert.equal(client.rows.size, 3);
+});
+
+
+test('relational migration binds JSON collections as JSON values for pooled Postgres connections', async () => {
+  const client = createFakeClient({}, { jsonHelper: true });
+  const store = createPostgresStateStore({
+    connectionString: 'postgresql://test.invalid/neondb',
+    createClient: () => client
+  });
+
+  const result = await store.initialize({
+    users: [{ id: 'user-json', username: 'analyst', teamIds: ['team-json'] }],
+    teams: [{ id: 'team-json', name: 'Infrastructure' }],
+    workspace: {
+      products: [{ id: 'product-json', name: 'IT-INFRA' }],
+      inventory: [{ id: 'inventory-json', productId: 'product-json', product: 'IT-INFRA', component: 'OpenSSL' }],
+      advisories: [{ id: 'advisory-json', cve: 'CVE-2026-12345', component: 'OpenSSL' }],
+      results: [{ id: 'result-json', advisoryId: 'advisory-json', cve: 'CVE-2026-12345', verdict: 'IMPACTED' }],
+      auditLog: [{ id: 'audit-json', event: 'created' }],
+      reportSnapshots: [{ date: '2026-12-07', capturedAt: '2026-12-07T00:00:00Z' }]
+    }
+  });
+
+  assert.deepEqual(result.documents.workspace.advisories, [
+    { id: 'advisory-json', cve: 'CVE-2026-12345', component: 'OpenSSL' }
+  ]);
+  assert.equal(client.relational.users.size, 1);
+  assert.equal(client.relational.teams.size, 1);
+  assert.equal(client.relational.products.size, 1);
+  assert.equal(client.relational.inventory.size, 1);
+  assert.equal(client.relational.advisories.size, 1);
+  assert.equal(client.relational.results.size, 1);
+  assert.ok(client.jsonCalls.some(Array.isArray), 'arrays must be passed through the explicit JSON helper');
+  assert.ok(client.jsonCalls.some(value => value && !Array.isArray(value) && typeof value === 'object'),
+    'workspace metadata and migration counts must use the explicit JSON helper too');
+  await store.close();
 });
 
 test('an empty Neon database cannot silently replace a missing workspace backup', async () => {
