@@ -208,7 +208,7 @@ function LoginPage({ setupRequired, googleSsoEnabled, initialError, onLogin }) {
           <button className="primary-button full-width" type="submit" disabled={busy}>{busy ? "Signing in…" : setupRequired ? "Create Super Admin" : "Sign in"}</button>
         </form>
         {!setupRequired && <button className="forgot-password" type="button" onClick={forgotPassword}>Forgot password?</button>}
-        {googleSsoEnabled && !setupRequired && <><div className="separator"><span>or</span></div><a className="secondary-button full-width" href="/auth/google">Continue with Google Workspace</a></>}
+        {googleSsoEnabled && !setupRequired && <><div className="separator"><span>or</span></div><a className="secondary-button full-width" href="/auth/google?returnTo=/react/">Continue with Google Workspace</a></>}
         <div className="login-footer">Threavise · Security Intelligence</div>
       </section>
       <div className="login-ambient ambient-one" /><div className="login-ambient ambient-two" />
