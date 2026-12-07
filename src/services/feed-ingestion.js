@@ -1,11 +1,84 @@
 'use strict';
 
+const CORE_ADVISORY_SOURCES = ['nist nvd', 'cve program', 'cisa kev', 'enisa euvd'];
+
+function reconcileAdvisoryRetention({
+  db,
+  enabledSources = [],
+  successfulSources = [],
+  kevIds = [],
+  euvdIds = [],
+  retentionDays = 30,
+  now = Date.now()
+} = {}) {
+  if (!db || !Array.isArray(db.advisories)) {
+    throw new TypeError('Advisory retention requires a workspace with an advisories array.');
+  }
+  const enabled = [...new Set(enabledSources.map(String).filter(Boolean))];
+  const successful = new Set(successfulSources.map(String));
+  if (!enabled.length || !enabled.every(source => successful.has(source))) {
+    return { skipped: true, reason: 'One or more enabled core feeds did not complete successfully.', removedAdvisories: 0, removedResults: 0 };
+  }
+
+  const cutoff = Number(now) - Math.max(1, Math.min(3650, Number(retentionDays) || 30)) * 86400000;
+  const activeKev = new Set(kevIds.map(value => String(value || '').trim().toUpperCase()).filter(Boolean));
+  const activeEuvd = new Set(euvdIds.map(value => String(value || '').trim().toUpperCase()).filter(Boolean));
+  const isCoreFeedRecord = advisory => {
+    const sources = [advisory.source, ...(Array.isArray(advisory.discoverySources) ? advisory.discoverySources : [])]
+      .flatMap(value => String(value || '').split(','))
+      .map(value => value.trim().toLowerCase())
+      .filter(Boolean);
+    return sources.some(source => CORE_ADVISORY_SOURCES.some(core => source.includes(core)));
+  };
+  const activityTime = advisory => {
+    const timestamps = [
+      advisory.lastSeenAt,
+      advisory.lastUpdatedAt,
+      advisory.lastEnrichedAt,
+      advisory.lastModifiedDate,
+      advisory.publishedDate,
+      advisory.publishedAt
+    ].map(value => Date.parse(value || '')).filter(Number.isFinite);
+    return timestamps.length ? Math.max(...timestamps) : null;
+  };
+
+  const removed = db.advisories.filter(advisory => {
+    const cve = String(advisory.cve || advisory.advisoryId || '').trim().toUpperCase();
+    if (!/^CVE-\\d{4}-\\d{4,7}$/.test(cve) || !isCoreFeedRecord(advisory)) return false;
+    if (activeKev.has(cve) || activeEuvd.has(cve)) return false;
+    const lastSeen = activityTime(advisory);
+    return lastSeen !== null && lastSeen < cutoff;
+  });
+  if (!removed.length) return { skipped: false, removedAdvisories: 0, removedResults: 0 };
+
+  const removedIds = new Set(removed.map(item => String(item.id || item.advisoryId || '')).filter(Boolean));
+  const removedCves = new Set(removed.map(item => String(item.cve || item.advisoryId || '').trim().toUpperCase()).filter(Boolean));
+  db.advisories = db.advisories.filter(item => !removed.includes(item));
+  const remainingCves = new Set(db.advisories.map(item => String(item.cve || item.advisoryId || '').trim().toUpperCase()).filter(Boolean));
+  const removedResults = [];
+  db.results = (Array.isArray(db.results) ? db.results : []).filter(result => {
+    const advisoryId = String(result.advisoryId || '').trim();
+    const cve = String(result.cve || '').trim().toUpperCase();
+    const remove = (advisoryId && removedIds.has(advisoryId)) || (removedCves.has(cve) && !remainingCves.has(cve));
+    if (remove) removedResults.push(result);
+    return !remove;
+  });
+  const removedResultIds = new Set(removedResults.map(result => String(result.id || '')).filter(Boolean));
+  if (Array.isArray(db.notificationQueue)) {
+    db.notificationQueue = db.notificationQueue.filter(item =>
+      !removedResultIds.has(String(item.resultId || '')) &&
+      !(removedCves.has(String(item.cve || '').trim().toUpperCase()) && !remainingCves.has(String(item.cve || '').trim().toUpperCase()))
+    );
+  }
+  return { skipped: false, removedAdvisories: removed.length, removedResults: removedResults.length };
+}
+
 function createFeedIngestionService(dependencies = {}) {
   const {
     db, settings, DATA, read, write, path, crypto, norm,
     cleanXml, feedItems, cvesIn, parseCve5, parseNvdItem, parseEuvdIds,
     normalizeRecord, priorityFor, exploitationSignal, queueImpactScan, saveDb,
-    saveSettings, setFeedRefreshPhase,
+    saveSettings, setFeedRefreshPhase, flushPersistence = async () => {},
     fetchImpl = globalThis.fetch
   } = dependencies;
   const fetch = fetchImpl;
@@ -50,7 +123,7 @@ async function syncEpssScores(force=true){
  for(const a of db.advisories||[]){const id=String(a.cve||'').toUpperCase(),score=scoreMap.get(id);if(!score)continue;localCves.add(id);Object.assign(a,{epss:score.epss,epssPercentile:score.percentile,epssDate:scoreDate||new Date().toISOString().slice(0,10),epssSource:'FIRST EPSS',epssUpdatedAt:new Date().toISOString()});updatedAdvisories++;}
  for(const r of db.results||[]){const id=String(r.cve||'').toUpperCase(),score=scoreMap.get(id);if(!score)continue;Object.assign(r,{epss:score.epss,epssPercentile:score.percentile,epssDate:scoreDate||new Date().toISOString().slice(0,10)});r.priority=priorityFor(r);updatedResults++;}
  const completedAt=new Date().toISOString();settings.epssLastSync=completedAt;settings.epssNextSync=new Date(Date.now()+24*60*60*1000).toISOString();settings.epssScoreDate=scoreDate||completedAt.slice(0,10);settings.epssLastStatus='Successful';settings.epssLastError='';settings.epssScoresDownloaded=scoreMap.size;settings.epssAdvisoriesUpdated=updatedAdvisories;settings.epssResultsUpdated=updatedResults;
- saveSettings();saveDb();
+ saveSettings();saveDb();await flushPersistence();
  return {ok:true,scoreDate:settings.epssScoreDate,totalScores:scoreMap.size,matchedCves:localCves.size,updatedAdvisories,updatedResults};
 }
 function markSource(id,status,error='',records=0){settings.sourceMeta=settings.sourceMeta||{};settings.sourceMeta[id]={lastChecked:new Date().toISOString(),lastStatus:status,lastError:error||'',lastRecords:Number(records)||0};}
@@ -103,7 +176,7 @@ function isMajorComponent(comps){const hay=' '+String(comps||'').toLowerCase().r
 function trackRecord(r,kev,euvd){const score=Number(r.cvss),has=Number.isFinite(score),critical=has&&score>=Number(settings.minCvss??9);return {passes:true,watch:!critical,why:critical?'CVSS threshold':euvd?'ENISA EUVD critical list':kev?'CISA KEV':'Below configured CVSS threshold; retained for tracking'}}
 function upsertAdvisory(r,epss,kev,news,feedSource){
  const cve=r.cve,refs=[...(r.references||[]),{url:r.url||('https://www.cve.org/CVERecord?id='+cve),name:'Primary vulnerability record',tags:[]}].filter((x,i,a)=>x.url&&a.findIndex(y=>y.url===x.url)===i),comps=(r.components&&r.components.length)?r.components:(kev?.product?[{vendor:kev.vendorProject||'',product:kev.product,name:kev.product,affected:'',fixed:''}]:[]);
- if(!comps.length){let prior=db.advisories.find(a=>String(a.cve||'').toUpperCase()===cve&&!a.component);if(!prior){prior={id:'FEED-'+cve,component:'',aliases:'',cve,scanStatus:'Pending',needsComponent:true,feedComponents:[]};db.advisories.push(prior)}Object.assign(prior,{severity:r.severity||prior.severity,cvss:r.cvss!==''&&r.cvss!==undefined?r.cvss:prior.cvss,epss:epss??prior.epss,kev:kev?'Yes':prior.kev||'No',affected:prior.affected||'',fixed:prior.fixed||'',url:r.url||prior.url,source:feedSource||r.source||prior.source,description:r.description||prior.description,publishedDate:r.published||r.publishedDate||prior.publishedDate||'',lastModifiedDate:r.lastModified||r.lastModifiedDate||prior.lastModifiedDate||'',references:refs.length?refs:prior.references,feedComponents:r.components||prior.feedComponents||[],discoverySources:r.discoverySources||prior.discoverySources||[],lastEnrichedAt:new Date().toISOString()});return}
+ if(!comps.length){let prior=db.advisories.find(a=>String(a.cve||'').toUpperCase()===cve&&!a.component);if(!prior){prior={id:'FEED-'+cve,component:'',aliases:'',cve,scanStatus:'Pending',needsComponent:true,feedComponents:[]};db.advisories.push(prior)}Object.assign(prior,{severity:r.severity||prior.severity,cvss:r.cvss!==''&&r.cvss!==undefined?r.cvss:prior.cvss,epss:epss??prior.epss,kev:kev?'Yes':prior.kev||'No',affected:prior.affected||'',fixed:prior.fixed||'',url:r.url||prior.url,source:feedSource||r.source||prior.source,description:r.description||prior.description,publishedDate:r.published||r.publishedDate||prior.publishedDate||'',lastModifiedDate:r.lastModified||r.lastModifiedDate||prior.lastModifiedDate||'',references:refs.length?refs:prior.references,feedComponents:r.components||prior.feedComponents||[],discoverySources:r.discoverySources||prior.discoverySources||[],lastEnrichedAt:new Date().toISOString(),lastSeenAt:new Date().toISOString(),lastUpdatedAt:new Date().toISOString()});return}
  for(const cp of comps){
   const component=String(cp.name||cp.product||'').trim();if(!component)continue;
   let existing=db.advisories.find(a=>String(a.cve||'').toUpperCase()===cve&&norm(a.component)===norm(component));
@@ -194,8 +267,8 @@ async function runWebsiteParser(source,log){
  markSource(source.id||'certin','Successful','',dedup.size);
  return count;
 }
-async function runAllFeeds(forceSources=false){const log=[],since=Date.now()-Math.max(1,Number(settings.lookbackDays)||30)*86400000,candidates=new Set(),candidateSources=new Map(),kevMap=new Map(),newsMap=new Map();let nvdRecords=new Map();const addCandidate=(id,source)=>{if(!id)return;candidates.add(id);const a=candidateSources.get(id)||[];if(source&&!a.includes(source))a.push(source);candidateSources.set(id,a)};let added=0,updated=0;
- setFeedRefreshPhase('Fetching CISA KEV');if(settings.useKev!==false && settings.sourceEnabled?.cisaKev!==false){try{const j=await fetchJson(URLS.kev);for(const v of j.vulnerabilities||[]){const id=String(v.cveID||'').toUpperCase(),addedAt=Date.parse(v.dateAdded||'');if(id&&(!addedAt||addedAt>=since)){kevMap.set(id,v);addCandidate(id,'CISA KEV')}}log.push('CISA KEV: '+kevMap.size+' CVEs');markSource('cisaKev','Successful','',kevMap.size)}catch(e){log.push('CISA KEV ERROR: '+e.message);markSource('cisaKev','Failed',e.message,0)}}
+async function runAllFeeds(forceSources=false){const runStartedAt=Date.now(),log=[],since=Date.now()-Math.max(1,Number(settings.lookbackDays)||30)*86400000,candidates=new Set(),candidateSources=new Map(),kevMap=new Map(),newsMap=new Map();let nvdRecords=new Map();const addCandidate=(id,source)=>{if(!id)return;candidates.add(id);const a=candidateSources.get(id)||[];if(source&&!a.includes(source))a.push(source);candidateSources.set(id,a)};let added=0,updated=0;
+ setFeedRefreshPhase('Fetching CISA KEV');if(settings.useKev!==false && settings.sourceEnabled?.cisaKev!==false){try{const j=await fetchJson(URLS.kev);for(const v of j.vulnerabilities||[]){const id=String(v.cveID||'').toUpperCase(),addedAt=Date.parse(v.dateAdded||'');if(id){kevCatalogIds.add(id);if(!addedAt||addedAt>=since){kevMap.set(id,v);addCandidate(id,'CISA KEV')}}}log.push('CISA KEV: '+kevMap.size+' CVEs');markSource('cisaKev','Successful','',kevMap.size)}catch(e){log.push('CISA KEV ERROR: '+e.message);markSource('cisaKev','Failed',e.message,0)}}
  setFeedRefreshPhase('Fetching CVE Program updates');if(settings.sourceEnabled?.cveProgram!==false)try{let cveProgramCount=0;const d=await fetchJson(URLS.cveDelta);for(const x of d.new||[])if(x.cveId){addCandidate(x.cveId.toUpperCase(),'CVE Program');cveProgramCount++}let last=read(path.join(DATA,'feed-state.json'),{}).lastDelta||0;const dt=Date.parse(d.fetchTime||'');if(!last||!dt||dt-last>75*60000){const dl=await fetchJson(URLS.cveDeltaLog);for(const batch of dl||[]){const t=Date.parse(batch.fetchTime||'');if(t>=Math.max(since,last-60000))for(const x of batch.new||[])if(x.cveId){addCandidate(x.cveId.toUpperCase(),'CVE Program');cveProgramCount++}}}if(dt)write(path.join(DATA,'feed-state.json'),{lastDelta:dt});log.push('CVE Program delta: '+cveProgramCount+' new/updated CVE IDs');markSource('cveProgram','Successful','',cveProgramCount)}catch(e){log.push('CVE Program ERROR: '+e.message);markSource('cveProgram','Failed',e.message,0)}
  // NVD discovery uses all result pages in the configured lookback period.
  setFeedRefreshPhase('Fetching NVD published vulnerabilities');if(settings.sourceEnabled?.nvd!==false){try{nvdRecords=await fetchNvdPublishedCandidates(since,log);for(const id of nvdRecords.keys())addCandidate(id,'NIST NVD');log.push(`NVD discovery complete: ${nvdRecords.size} CVEs with full NVD records added to candidate set`);markSource('nvd','Successful','',nvdRecords.size)}catch(e){log.push('NVD discovery ERROR: '+e.message);markSource('nvd','Failed',e.message,0)}}
@@ -230,7 +303,32 @@ async function runAllFeeds(forceSources=false){const log=[],since=Date.now()-Mat
  let epssMap=new Map();if(settings.sourceEnabled?.epss!==false){for(const a of db.advisories){if(a.cve&&a.epss!==''&&a.epss!==undefined)epssMap.set(String(a.cve).toUpperCase(),Number(a.epss))}if(!ids.length)markSource('epss','Successful','No newly discovered CVEs; existing scores retained',epssMap.size);else{for(let i=0;i<ids.length;i+=100){try{const j=await fetchJson(URLS.epss+'?cve='+encodeURIComponent(ids.slice(i,i+100).join(',')));for(const x of j.data||[])epssMap.set(String(x.cve).toUpperCase(),Number(x.epss));markSource('epss','Successful','API lookup for newly discovered CVEs; use Refresh EPSS for full database synchronization',epssMap.size)}catch(e){log.push('EPSS LOOKUP ERROR: '+e.message);markSource('epss','Failed',e.message,0);break}}}}else markSource('epss','Disabled','Disabled in source configuration',0);
  for(const id of ids){const kev=kevMap.get(id),news=newsMap.get(id)||[],euvd=euvdSet.has(id);let r=cveRecords.get(id)||nvdRecords.get(id);const nr=nvdRecords.get(id);if(r&&nr){if((r.cvss===''||r.cvss===undefined)&&nr.cvss!=='')r.cvss=nr.cvss;if(!r.components.length&&nr.components.length)r.components=nr.components;if(!r.description)r.description=nr.description}if(!r){const existing=db.advisories.find(a=>String(a.cve||'').toUpperCase()===id);if(existing)r={cve:id,components:existing.feedComponents||[],cvss:existing.cvss,severity:existing.severity,url:existing.url,description:existing.description,published:existing.publishedDate};else if(kev)r={cve:id,components:kev.product?[{vendor:kev.vendorProject||'',product:kev.product,name:kev.product,affected:'',fixed:''}]:[],cvss:'',severity:'',url:kev.notes||('https://www.cisa.gov/known-exploited-vulnerabilities-catalog'),description:kev.shortDescription||kev.notes||'Known exploited vulnerability',published:kev.dateAdded||'',references:[{url:'https://www.cisa.gov/known-exploited-vulnerabilities-catalog',name:'CISA KEV',tags:[]}]};else continue}
  const dec=trackRecord(r,!!kev,euvd);const rec=normalizeRecord(r);rec.priority=priorityFor({...rec,kev:kev?'Yes':'No',epss:epssMap.get(id)??''});rec.exploitationSignal=exploitationSignal({...rec,kev:kev?'Yes':'No',epss:epssMap.get(id)??''});rec.priorityReason=dec.why;rec.priorityWatch=dec.watch;rec.kev=kev?'Yes':'No';rec.euvd=euvd?'Yes':'No';rec.discoverySources=[...new Set([...(candidateSources.get(id)||[]),rec.source,...news.map(x=>x.source),...(kev?['CISA KEV']:[]),...(euvd?['ENISA EUVD']:[])].filter(Boolean))];const old=db.advisories.find(a=>String(a.cve||'').toUpperCase()===id);if(old)updated++;else added++;upsertAdvisory(rec,epssMap.get(id),kev,news,rec.source)}
- db.feedLog.unshift({source:'Integrated feed refresh',time:new Date().toISOString(),added,updated,candidates:ids.length,log});db.feedLog=db.feedLog.slice(0,100);saveSettings();saveDb();const impactScan=queueFeedImpactScan();return {ok:true,candidates:ids.length,added,updated,scanned:impactScan.scanned,scanQueued:impactScan.scanQueued,scanJobId:impactScan.scanJobId,log,completedAt:db.updatedAt}}
+ const enabledCoreSources=[
+  ['cisaKev',settings.useKev!==false&&settings.sourceEnabled?.cisaKev!==false],
+  ['cveProgram',settings.sourceEnabled?.cveProgram!==false],
+  ['nvd',settings.sourceEnabled?.nvd!==false],
+  ['euvd',settings.useEuvd!==false&&settings.sourceEnabled?.euvd!==false]
+ ].filter(([,enabled])=>enabled).map(([id])=>id);
+ const successfulCoreSources=enabledCoreSources.filter(id=>{
+  const meta=settings.sourceMeta?.[id]||{};
+  return meta.lastStatus==='Successful'&&Date.parse(meta.lastChecked||'')>=runStartedAt;
+ });
+ const retention=reconcileAdvisoryRetention({
+  db,
+  enabledSources:enabledCoreSources,
+  successfulSources:successfulCoreSources,
+  kevIds:kevCatalogIds,
+  euvdIds:euvdSet,
+  retentionDays:settings.lookbackDays,
+  now:Date.now()
+ });
+ if(retention.removedAdvisories){
+  log.push('Retention cleanup: '+retention.removedAdvisories+' stale advisory record(s) and '+retention.removedResults+' related impact result(s) removed; inventory was preserved.');
+ }
+ if(retention.skipped&&enabledCoreSources.length){
+  log.push('Retention cleanup skipped: at least one enabled core feed did not complete successfully. Existing advisory data was retained.');
+ }
+ db.feedLog.unshift({source:'Integrated feed refresh',time:new Date().toISOString(),added,updated,removed:retention.removedAdvisories||0,candidates:ids.length,log});db.feedLog=db.feedLog.slice(0,100);saveSettings();saveDb();const impactScan=queueFeedImpactScan();await flushPersistence();return {ok:true,candidates:ids.length,added,updated,removed:retention.removedAdvisories||0,removedResults:retention.removedResults||0,scanned:impactScan.scanned,scanQueued:impactScan.scanQueued,scanJobId:impactScan.scanJobId,log,completedAt:db.updatedAt}}
 
   return {
     URLS,
@@ -254,4 +352,4 @@ async function runAllFeeds(forceSources=false){const log=[],since=Date.now()-Mat
   };
 }
 
-module.exports = { createFeedIngestionService };
+module.exports = { createFeedIngestionService, reconcileAdvisoryRetention };
