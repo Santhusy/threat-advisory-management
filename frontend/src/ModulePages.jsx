@@ -1265,7 +1265,8 @@ function ReportsPage({ user }) {
   const trendHistory = buckets.map(bucket => {
     const events = auditLog.filter(item => {
       const value = item.changedAt || item.createdAt;
-      const stamp = value ? dateInput(new Date(value)) : "";
+      const parsed = value ? new Date(value) : null;
+      const stamp = parsed && !Number.isNaN(parsed.getTime()) ? dateInput(parsed) : "";
       return stamp && stamp >= bucket.start && stamp <= bucket.end;
     });
     const identifiedEvents = events.filter(item => String(item.event || item.action || "").toLowerCase() === "finding identified").length;
@@ -1368,11 +1369,11 @@ function ReportsPage({ user }) {
       <div className="reports-status" role="status" aria-live="polite">{loading ? "Loading report data…" : "Report refreshed. " + snapshots.length + " historical snapshot date(s) available."}</div>
       {!validRange && !loading && <div className="error-banner">The report start date must be earlier than or equal to the end date.</div>}
       {loading ? <ModuleLoading label="Generating reports…" /> : data && validRange ? <>
-        <div className="reports-section-title"><h2>{reportTitle}</h2><span>{period === "custom" ? dateRange.from + " to " + dateRange.to : period === "current-year" ? "Current year" : period === "previous-year" ? "Previous year" : "Last " + period + " months"} · Grouped " + granularity}</span></div>
+        <div className="reports-section-title"><h2>{reportTitle}</h2><span>{period === "custom" ? dateRange.from + " to " + dateRange.to : period === "current-year" ? "Current year" : period === "previous-year" ? "Previous year" : "Last " + period + " months"} · Grouped {granularity}</span></div>
         {report === "inventory" ? <>
           <div className="metric-grid module-metrics">
             <MetricCardModule title="Total inventory" value={inventory.length.toLocaleString()} detail="Product and on-premises components" />
-            <MetricCardModule title="Complete records" value={complete.toLocaleString()} detail={completeness + "% of recorded inventory" />
+            <MetricCardModule title="Complete records" value={complete.toLocaleString()} detail={completeness + "% of recorded inventory"} />
             <MetricCardModule title="Incomplete records" value={incomplete.toLocaleString()} detail="At least one required field is missing" />
             <MetricCardModule title="Data completeness" value={completeness + "%"} detail="Product, component, version, environment and team" />
             <MetricCardModule title="Potential duplicates" value={duplicateGroups.reduce((sum, item) => sum + item.records - 1, 0).toLocaleString()} detail="Complete identity matches; candidates for review" />
