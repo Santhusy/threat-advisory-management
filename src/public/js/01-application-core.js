@@ -8,7 +8,30 @@ function showAuth(setup){
  const google=!!window.googleSsoEnabled&&!setup;
  document.getElementById('authFields').innerHTML=(setup?field('One-time administrator setup token','setupToken','password'):'')+field('Username','username')+field('Password','password','password')+(google?'<button type="button" class="btn" style="width:100%;margin-top:10px" onclick="window.location.href=\'/auth/google\'">Continue with Google Workspace</button>':'')+(!setup?'<div style="text-align:right;margin-top:10px"><button type="button" class="btn" onclick="forgotPassword()">Forgot password?</button></div>':'');
  document.getElementById('authError').classList.add('hidden');document.getElementById('authGo').textContent=setup?'Create Super Admin':'Sign in';
- document.getElementById('authGo').onclick=async()=>{let b=vals();try{let r=await fetch(setup?'/api/setup':'/api/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(b)}),j=await r.json();if(!r.ok)throw Error(j.error);token=j.token;localStorage.setItem('tas_token',token);sessionStorage.setItem('threaviseWelcomePending','1');window.dispatchEvent(new Event('threavise:login'));await boot()}catch(e){let el=document.getElementById('authError');el.textContent=e.message;el.classList.remove('hidden')}};
+ const submit=document.getElementById('authGo');
+ submit.onclick=async()=>{
+  const values=vals(),label=submit.textContent;
+  submit.disabled=true;submit.textContent=setup?'Creating account…':'Signing in…';
+  const error=document.getElementById('authError');error.classList.add('hidden');error.textContent='';
+  try{
+   const response=await fetch(setup?'/api/setup':'/api/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(values)});
+   const result=await response.json();
+   if(!response.ok)throw Error(result.error||'Sign-in failed.');
+   if(!result.token||!result.user?.id)throw Error('The server accepted the request but did not return a valid session and user profile.');
+   token=result.token;localStorage.setItem('tas_token',token);sessionStorage.setItem('threaviseWelcomePending','1');
+   showAuthenticatedShell(result.user);
+   window.dispatchEvent(new Event('threavise:login'));
+   await boot(result.user);
+  }catch(e){
+   if(token&&document.getElementById('app')&&!document.getElementById('app').classList.contains('hidden')){
+    showDashboardBootError(e);
+   }else{
+    error.textContent=e.message||'Sign-in failed.';error.classList.remove('hidden');
+   }
+  }finally{
+   if(document.getElementById('authGo')){submit.disabled=false;submit.textContent=label}
+  }
+ };
 }
 async function forgotPassword(){
  const email=prompt('Enter your registered company email address:');if(!email)return;
@@ -22,38 +45,83 @@ async function saveGoogleSsoConfiguration(){const el=document.getElementById('go
 async function sendAuthTestEmail(){if(!me||me.role!=='superadmin')return;const recipient=prompt('Enter the recipient email address for the SMTP test:');if(!recipient)return;try{const result=await api('/api/admin/email-test',{to:recipient.trim()});alert(result.message||'Test email sent.')}catch(e){alert(e.message||'Test email failed.')}}
 function field(label,k,type='text',value=''){return `<div class="field"><label>${label}</label><input data-k="${k}" type="${type}" value="${esc(value)}"></div>`}
 function vals(){let o={};document.querySelectorAll('#modalHost [data-k],#authFields [data-k]').forEach(e=>o[e.dataset.k]=e.value.trim());return o}
-async function start(){try{
+async function start(){
  const params=new URLSearchParams(location.search),handoff=params.get('sso_code'),ssoError=params.get('sso_error');
- if(handoff){const ex=await fetch('/api/sso/exchange',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({code:handoff})}),ej=await ex.json();if(!ex.ok)throw Error(ej.error||'Google sign-in failed');token=ej.token;localStorage.setItem('tas_token',token);sessionStorage.setItem('threaviseWelcomePending','1');history.replaceState({},'',location.pathname)}
- const r=await fetch('/api/setup-status');if(!r.ok)throw Error('Unable to contact the local application server.');const status=await r.json();
- const cfg=await fetch('/api/auth/config'),authCfg=cfg.ok?await cfg.json():{};window.googleSsoEnabled=!!authCfg.googleSsoEnabled;
- if(ssoError)history.replaceState({},'',location.pathname);
- if(status.needsSetup){showAuth(true);return}if(!token){showAuth(false);if(ssoError){const el=document.getElementById('authError');el.textContent='Google sign-in failed. Use your local account or try again.';el.classList.remove('hidden')}return}await boot();
-}catch(err){console.error('Application startup failed:',err);if(token){token='';localStorage.removeItem('tas_token')}showAuth(false);const el=document.getElementById('authError');el.textContent=err.message||'Application startup failed';el.classList.remove('hidden')}}
+ try{
+  let profile=null;
+  if(handoff){
+   const exchange=await fetch('/api/sso/exchange',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({code:handoff})});
+   const result=await exchange.json();
+   if(!exchange.ok)throw Error(result.error||'Google sign-in failed.');
+   token=result.token;profile=result.user;
+   localStorage.setItem('tas_token',token);sessionStorage.setItem('threaviseWelcomePending','1');
+   history.replaceState({},'',location.pathname);
+  }
+  const setupResponse=await fetch('/api/setup-status');
+  if(!setupResponse.ok)throw Error('Unable to contact the application server. Please retry.');
+  const setupStatus=await setupResponse.json();
+  if(setupStatus.needsSetup){showAuth(true);return}
+  if(!token){
+   const configResponse=await fetch('/api/auth/config');
+   const config=configResponse.ok?await configResponse.json():{};
+   window.googleSsoEnabled=!!config.googleSsoEnabled;
+   showAuth(false);
+   if(ssoError){const el=document.getElementById('authError');el.textContent='Google sign-in failed. Use your local account or try again.';el.classList.remove('hidden')}
+   return;
+  }
+  if(!profile){
+   const identity=await api('/api/me');
+   profile=identity.user;
+  }
+  if(!profile?.id)throw Error('The session is valid but the server did not return a user profile.');
+  showAuthenticatedShell(profile);
+  await boot(profile);
+ }catch(error){
+  console.error('Application startup failed:',error);
+  // api() clears the token only when the server explicitly rejects the session
+  // with 401. Transient network, PostgreSQL or 5xx failures must not destroy it.
+  showAuth(false);
+  const el=document.getElementById('authError');
+  el.textContent=(token?'Your session is being retained. ':'')+(error.message||'Application startup failed. Please retry.');
+  el.classList.remove('hidden');
+ }
+}
 function showDashboardBootError(error){
  const dashboard=document.getElementById('dashboard');if(!dashboard)return;
  let notice=document.getElementById('dashboardBootError');
  if(!notice){notice=document.createElement('div');notice.id='dashboardBootError';notice.className='notice';notice.setAttribute('role','alert');dashboard.prepend(notice)}
  notice.textContent='You are signed in, but part of the dashboard could not finish rendering: '+String(error&&error.message||error||'Unknown rendering error');
 }
-async function boot(){
- const d=await api('/api/data');
- db={...d,advisories:Array.isArray(d.advisories)?d.advisories:[],inventory:Array.isArray(d.inventory)?d.inventory:[],results:Array.isArray(d.results)?d.results:[],products:Array.isArray(d.products)?d.products:[],teams:Array.isArray(d.teams)?d.teams:[]};
- me=d.currentUser;
- if(!me||!me.id)throw Error('Sign-in succeeded, but the server did not return a valid user profile.');
- teams=db.teams;notifications=Array.isArray(d.notifications)?d.notifications:[];
+function showAuthenticatedShell(user){
+ if(user&&user.id)me=user;
+ if(!me||!me.id)throw Error('A valid authenticated user profile is required.');
  document.getElementById('auth').classList.add('hidden');
  document.getElementById('app').classList.remove('hidden');
- document.getElementById('who').textContent=me.displayName||me.username;
+ document.getElementById('who').textContent=me.displayName||me.username||'Signed in';
  document.getElementById('notifyCount').textContent=notifications.length;
- document.querySelectorAll('.adminOnly').forEach(el=>el.classList.toggle('hidden',!['admin','superadmin'].includes(me.role)));document.querySelectorAll('.superAdminOnly').forEach(el=>el.classList.toggle('hidden',me.role!=='superadmin'));
+ document.querySelectorAll('.adminOnly').forEach(el=>el.classList.toggle('hidden',!['admin','superadmin'].includes(me.role)));
+ document.querySelectorAll('.superAdminOnly').forEach(el=>el.classList.toggle('hidden',me.role!=='superadmin'));
  document.querySelectorAll('.canEdit').forEach(el=>el.classList.toggle('hidden',!canEdit()));
- // Let the browser paint the authenticated shell before rendering the data-heavy dashboard.
+ roles=me.role==='superadmin'?['superadmin','admin','analyst','viewer']:['analyst','viewer'];
+}
+async function boot(profile){
+ if(profile?.id)showAuthenticatedShell(profile);
+ let d;
+ try{
+  d=await api('/api/data');
+ }catch(error){
+  if(token)showDashboardBootError(error);
+  return false;
+ }
+ db={...d,advisories:Array.isArray(d.advisories)?d.advisories:[],inventory:Array.isArray(d.inventory)?d.inventory:[],results:Array.isArray(d.results)?d.results:[],products:Array.isArray(d.products)?d.products:[],teams:Array.isArray(d.teams)?d.teams:[]};
+ if(d.currentUser?.id)showAuthenticatedShell(d.currentUser);
+ else if(!me?.id)throw Error('Sign-in succeeded, but the server did not return a valid user profile.');
+ teams=db.teams;notifications=Array.isArray(d.notifications)?d.notifications:[];
+ document.getElementById('notifyCount').textContent=notifications.length;
  await new Promise(resolve=>window.requestAnimationFrame(()=>resolve()));
  try{render()}catch(error){console.error('Initial dashboard render failed:',error);showDashboardBootError(error)}
  try{users=(await api('/api/assignees')).users||[]}catch(err){console.warn('Could not load assignees:',err.message)}
  try{render()}catch(error){console.error('Dashboard refresh render failed:',error);showDashboardBootError(error)}
- roles=me.role==='superadmin'?['superadmin','admin','analyst','viewer']:['analyst','viewer'];
  if(['admin','superadmin'].includes(me.role)){
   const jobs=[loadAdmin,loadFeedConfig,loadSources,loadPriority,loadQueue,loadThreatSourceStatus,loadAuthConfiguration];
   const outcomes=await Promise.allSettled(jobs.map(fn=>fn()));
@@ -61,6 +129,7 @@ async function boot(){
  }else{
   try{const teamData=await api('/api/teams');teams=teamData.teams||teams;render()}catch(err){console.warn('Could not load teams:',err.message)}
  }
+ return true;
 }
 
 
