@@ -3,6 +3,12 @@
 const STATE_TABLE = 'threavise_app_state';
 const { createRelationalWorkspaceStore } = require('./relational-workspace-store');
 
+function jsonParameter(executor, serialized, label = 'Database value') {
+  if (serialized === undefined) throw new TypeError(label + ' cannot be serialized.');
+  const value = JSON.parse(serialized);
+  return typeof executor.json === 'function' ? executor.json(value) : serialized;
+}
+
 function decodePayload(value) {
   if (typeof value !== 'string') return value;
   try {
@@ -264,7 +270,7 @@ function createPostgresStateStore(options = {}) {
           if (payload === undefined) throw new TypeError('State document ' + key + ' cannot be serialized.');
           await transaction`
             INSERT INTO threavise_app_state (state_key, payload, updated_at)
-            VALUES (${key}, ${payload}::jsonb, NOW())
+            VALUES (${key}, ${jsonParameter(transaction, payload, 'State document ' + key)}::jsonb, NOW())
             ON CONFLICT (state_key) DO NOTHING
           `;
           documents.set(key, fallbackValue);
@@ -355,7 +361,7 @@ function createPostgresStateStore(options = {}) {
       await withConnectionRetry('persist-document-and-impact-jobs', () => sql.begin(async transaction => {
         await transaction`
           INSERT INTO threavise_app_state (state_key, payload, updated_at)
-          VALUES (${stateKey}, ${payload}::jsonb, NOW())
+          VALUES (${stateKey}, ${jsonParameter(transaction, payload, 'State document ' + stateKey)}::jsonb, NOW())
           ON CONFLICT (state_key)
           DO UPDATE SET payload = EXCLUDED.payload, updated_at = NOW()
         `;
@@ -557,7 +563,7 @@ function createPostgresStateStore(options = {}) {
           for (const [key, payload] of batch) {
             await transaction`
               INSERT INTO threavise_app_state (state_key, payload, updated_at)
-              VALUES (${key}, ${payload}::jsonb, NOW())
+              VALUES (${key}, ${jsonParameter(transaction, payload, 'State document ' + key)}::jsonb, NOW())
               ON CONFLICT (state_key)
               DO UPDATE SET payload = EXCLUDED.payload, updated_at = NOW()
             `;
