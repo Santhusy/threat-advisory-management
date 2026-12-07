@@ -130,3 +130,56 @@ test('React is the default workspace and the legacy interface remains available'
   assert.ok(frontendReadme.includes('previous interface remains available at `/legacy/`'));
   assert.ok(frontendReadme.includes('No database reset or data migration'));
 });
+
+
+test('React restores standalone legacy workspace modules and access boundaries', () => {
+  const app = read('frontend/src/App.jsx');
+  const modules = read('frontend/src/ModulePages.jsx');
+  for (const id of ['sources', 'notifications', 'priority', 'teams', 'reports', 'configurations']) {
+    assert.ok(app.includes('id: "' + id + '"'), 'Missing React navigation entry: ' + id);
+    assert.ok(modules.includes('case "' + id + '"'), 'Missing React module route: ' + id);
+  }
+  assert.ok(app.includes('item.superAdmin'));
+  assert.ok(modules.includes('initialTab="teams"'));
+  assert.ok(modules.includes('initialTab="settings"'));
+  assert.ok(modules.includes('function ThreatIntelligencePage({ user, section = "feeds" })'));
+  assert.ok(modules.includes('function RemediationPage({ user, section = "remediation" })'));
+});
+
+test('React source catalog includes persisted feed history and full feed configuration', () => {
+  const modules = read('frontend/src/ModulePages.jsx');
+  const feedRoutes = read('src/routes/feeds.js');
+  assert.ok(modules.includes('api("/api/feed-history")'));
+  assert.ok(modules.includes('api("/api/config")'));
+  assert.ok(modules.includes('api("/api/feeds/test-rss"'));
+  assert.ok(modules.includes('Source refresh history'));
+  assert.ok(modules.includes('Feed configuration'));
+  assert.ok(modules.includes('EPSS synchronization'));
+  assert.ok(feedRoutes.includes("u.pathname === '/api/feed-history'"));
+  assert.ok(feedRoutes.includes("requireRole(a, res, ['admin'])"));
+  assert.ok(feedRoutes.includes('db.feedLog'));
+});
+
+test('React notification and remediation screens retain status updates, reminders and audit history', () => {
+  const modules = read('frontend/src/ModulePages.jsx');
+  const server = read('src/server.js');
+  assert.ok(modules.includes('api("/api/admin/impact-email-settings"'));
+  assert.ok(modules.includes('api("/api/admin/impact-reminder"'));
+  assert.ok(modules.includes('api("/api/remediation/history?resultId="'));
+  assert.ok(modules.includes('Remediation history · '));
+  assert.ok(modules.includes('previousStatus'));
+  assert.ok(modules.includes('patchedVersion'));
+  assert.ok(modules.includes('function saveRow(row)'));
+  assert.ok(server.includes("u.pathname==='/api/remediation/history'"));
+  assert.ok(server.includes("u.pathname==='/api/result'"));
+});
+
+test('React workspace uses the existing brand asset and dedicated operational UI styles', () => {
+  const app = read('frontend/src/App.jsx');
+  const styles = read('frontend/src/styles.css');
+  assert.ok(app.includes('src="/threavise-logo.webp"'));
+  assert.ok(styles.includes('.brand-logo-image'));
+  assert.ok(styles.includes('.feed-log-details'));
+  assert.ok(styles.includes('.audit-timeline'));
+  assert.ok(styles.includes('.settings-toggle-grid'));
+});
