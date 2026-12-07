@@ -18,6 +18,7 @@ function createDisabledStore() {
     isInitialized: () => false,
     has: () => false,
     get: (_key, fallback) => fallback,
+    bind: (_key, value) => value,
     set: () => false,
     hasPendingWrites: () => false,
     flush: async () => {},
@@ -112,6 +113,12 @@ function createPostgresStateStore(options = {}) {
     return documents.has(key) ? documents.get(key) : fallback;
   }
 
+  function bind(key, value) {
+    if (!initialized) throw new Error('PostgreSQL state store has not been initialized.');
+    documents.set(String(key), value);
+    return value;
+  }
+
   function set(key, value) {
     if (!initialized) throw new Error('PostgreSQL state store has not been initialized.');
     const payload = JSON.stringify(value);
@@ -185,6 +192,7 @@ function createPostgresStateStore(options = {}) {
     isInitialized: () => initialized,
     has,
     get,
+    bind,
     set,
     hasPendingWrites: () => pending.size > 0 || !!flushing,
     flush,
