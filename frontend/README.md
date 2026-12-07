@@ -30,7 +30,7 @@ The build writes static assets to \`public/react/\`. The Node.js server serves t
 
 ## Migration status
 
-The React frontend includes the sign-in and SSO flow, protected shell, dashboard, Product Management, paginated Product Inventory and bulk CSV upload, Threat Intelligence source controls and refresh, paginated Impact Results, Remediation notifications and audit history, Reports, and Administration for users, teams and Super Admin authentication settings. The existing workspace remains available at `/` as the rollback path while deployed end-to-end validation is completed.
+The React frontend includes the sign-in and SSO flow, protected shell, dashboard, Product Management, paginated Product Inventory and bulk CSV upload, Threat Intelligence source controls and refresh, paginated Impact Results, Remediation notifications and audit history, Reports, and Administration for users, teams and Super Admin authentication settings. The React frontend is the default application at `/`. The previous interface remains available at `/legacy/` as a rollback path.
 
 The React dashboard calls the lightweight \`/api/dashboard-summary\` endpoint rather than downloading the full workspace. It refreshes at most once per minute while visible and prevents overlapping requests.
 
