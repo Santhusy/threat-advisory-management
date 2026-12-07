@@ -77,8 +77,26 @@ test('completed inventory scans refresh shared workspace data on every active pa
     'a completed inventory scan must refresh the shared results cache');
   assert.ok(monitor.includes("if(!refreshed&&!window.__threaviseRefreshGate?.paused&&typeof reload==='function')await reload()"),
     'the monitor must fall back to a direct workspace reload when the coordinator misses a short scan');
+  assert.ok(monitor.includes('window.refreshInventoryImpactData(state.jobId)'),
+    'the monitor must try the component delta before a full workspace reload');
   assert.ok(monitor.includes("active.id==='products'"),
     'the inventory page must redraw after the refreshed workspace is loaded');
+});
+
+test('single-component scan refresh uses a compact component delta instead of reloading the whole workspace', () => {
+  const html = readFrontendSource();
+  const start = html.indexOf('window.refreshInventoryImpactData=async function(jobId){');
+  const end = html.indexOf('window.monitorInventoryUploadScan=async function(jobId){', start);
+  assert.ok(start >= 0 && end > start, 'targeted inventory impact refresh helper must be present');
+  const targeted = html.slice(start, end);
+  assert.ok(targeted.includes('/api/inventory-impact-refresh?jobId='));
+  assert.ok(targeted.includes('db.inventory='));
+  assert.ok(targeted.includes('db.results='));
+  assert.ok(targeted.includes('renderInventoryTable()'));
+  assert.ok(targeted.includes('renderImpactResultsTable()'));
+  assert.equal(/await reload\(\)/.test(targeted), false, 'targeted refresh must not download the whole workspace');
+  assert.ok(html.includes("refreshKey.indexOf('scan:')===0"));
+  assert.ok(html.includes('window.refreshInventoryImpactData(jobId)'));
 });
 
 test('automatic page data refresh is paused during feed and scan activity and refreshed after completion', () => {
