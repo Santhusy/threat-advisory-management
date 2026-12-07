@@ -20,7 +20,7 @@
 
 ## First startup behaviour
 
-The app copies any existing state JSON files and `app-secret.key` into `DATA_DIR/pre-neon-json-backup/` if a backup copy does not already exist. It then connects to Neon, creates the state table, and imports these document keys when absent:
+The app copies any existing state JSON files and `app-secret.key` into `DATA_DIR/pre-neon-json-backup/` if a backup copy does not already exist. It then connects to Neon, creates the state table, and imports these document keys when absent. To prevent silently creating an empty workspace during a migration, first-time initialization requires either an existing `workspace` document in Neon or the local `workspace.json` file. Set `ALLOW_EMPTY_POSTGRES_INITIALIZATION=true` only when deliberately setting up a brand-new empty installation.
 
 - `workspace` — advisories, inventory, impact results, logs, queues and audit data
 - `users`
