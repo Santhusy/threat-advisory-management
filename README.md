@@ -34,15 +34,19 @@ The build copies from `src/`, validates the server and browser JavaScript, insta
 
 ## PostgreSQL / Neon storage
 
-Set `DATABASE_URL` in the hosting provider's secret/environment settings to enable Neon PostgreSQL. Do not commit the connection string or put it in a tracked `.env` file. When `DATABASE_URL` is absent, the app continues to use its existing JSON-file storage.
+Set `DATABASE_URL` in the hosting provider's secret/environment settings to enable Neon PostgreSQL. Keep the value in hosting secrets; never commit it.
 
-On the first PostgreSQL-backed start, Threavise creates the `threavise_app_state` table and imports the existing `workspace.json`, `users.json`, `teams.json`, and `settings.json` state (plus sessions and encrypted authentication settings) only where that document does not already exist in PostgreSQL. Existing PostgreSQL documents take precedence on later starts. Before connecting, the app copies available JSON state files and `app-secret.key` into `DATA_DIR/pre-neon-json-backup/`. Keep `DATA_DIR` on persistent storage, especially because `app-secret.key` is required to decrypt the stored SMTP and Google SSO settings.
+The relational workspace migration runs automatically on the first startup of a version containing `src/storage/relational-workspace-store.js`. It creates indexed tables for users, teams, user/team memberships, products, inventory components, advisories, impact results, audit events and report snapshots. The first migration copies the existing records from the legacy PostgreSQL JSONB workspace inside one transaction and records migration `001-relational-workspace`. Record IDs, order and full per-record JSONB payloads are retained; frequently filtered values are also stored in typed columns.
 
-If `DATABASE_URL` is configured but PostgreSQL cannot be reached or the stored state is invalid, startup stops rather than silently switching back to JSON and creating two divergent copies. API mutations are acknowledged only after their queued PostgreSQL write is committed; background scan/feed writes are flushed periodically.
+After migration, the relational tables are the primary persistence source for those collections. Product, inventory, advisory, result, audit and report changes are written as rows. Settings, sessions, reset challenges and encrypted authentication configuration remain in their dedicated existing PostgreSQL state/session tables. The original `threavise_app_state` workspace/users/teams documents are intentionally retained as a pre-migration reference and are not updated by the new relational writer; do not use them as the live copy after migration.
 
-This is a compatibility-first storage migration: the existing application state is stored as JSONB documents in PostgreSQL and is still loaded into the running Node.js process. It connects Threavise to Neon and removes the core JSON files as the active write target, but it does **not yet** normalize advisories, inventory, results, and audit history into separate relational tables or eliminate the app's in-memory workspace. Query-level pagination and a separate background worker remain later performance work. Until that refactor is complete, run a single application instance to avoid concurrent whole-workspace writes.
+A separate JSON file backup is still made under `DATA_DIR/pre-neon-json-backup/` when available. Keep the same persistent `DATA_DIR` and `app-secret.key` so encrypted SMTP and Google SSO settings remain decryptable. Back up the Neon database before first deployment of the migration.
 
-See [POSTGRESQL_MIGRATION.md](POSTGRESQL_MIGRATION.md) for the migration and validation checklist.
+The migration is transactional and repeatable: the migration marker prevents a second import, and later writes synchronise only collections whose content changed. The old JSONB workspace is retained for diagnosis, not automatic rollback. A rollback after new relational writes must export/restore from the relational tables; simply removing `DATABASE_URL` would expose stale JSON files.
+
+The application still keeps a compatibility copy of the workspace in process memory because advisory scanning and some legacy business services use collection arrays. Normalized row storage removes whole-workspace JSONB rewrites, but it does not yet make every page a database-paginated query. Query-level pagination and a separately hosted worker remain further performance work. Until multi-writer concurrency is specifically validated, run one application instance.
+
+See [POSTGRESQL_MIGRATION.md](POSTGRESQL_MIGRATION.md) for the migration, verification and rollback checklist.
 
 ## Change guidelines
 
