@@ -131,14 +131,21 @@ function createImpactScanner(getContext) {
       appendRemediationAudit, queueAutomaticAffectedEmail, saveDb,
       processImpactEmailOutbox
     } = getContext();
+ const scanInventoryItemIds=Array.isArray(options.inventoryItemIds)&&options.inventoryItemIds.length?new Set(options.inventoryItemIds.map(value=>String(value||'').trim()).filter(Boolean)):null;
  const scanComponents=Array.isArray(options.components)&&options.components.length?new Set(options.components.map(norm).filter(Boolean)):null;
  const allPreviousResults=Array.isArray(db.results)?db.results:[];
- const previousScanResults=scanComponents?[]:allPreviousResults;
- if(scanComponents){
+ const selectedInventoryItems=scanInventoryItemIds?[...(db.inventory||[]),...(db.onPremInventory||[])].filter(item=>scanInventoryItemIds.has(String(item.id||''))):[];
+ const scanIdentityKeys=scanInventoryItemIds?new Set(selectedInventoryItems.flatMap(item=>impactIdentityKeys(item,norm,true))):null;
+ const previousScanResults=(scanInventoryItemIds||scanComponents)?[]:allPreviousResults;
+ if(scanInventoryItemIds){
+  await forEachWithYield(allPreviousResults,row=>{if(scanInventoryItemIds.has(String(row.inventoryItemId||'')))previousScanResults.push(row)});
+ }else if(scanComponents){
   await forEachWithYield(allPreviousResults,row=>{if(scanComponents.has(norm(row.component))||scanComponents.has(norm(row.matched)))previousScanResults.push(row)});
  }
- if(!scanComponents)dedupeAdvisoryRecords();
- const scanAdvisories=scanComponents?await advisoryRowsForComponents(db,[...scanComponents],norm):(Array.isArray(db.advisories)?db.advisories:[]);
+ if(!scanComponents&&!scanInventoryItemIds)dedupeAdvisoryRecords();
+ const scanAdvisories=scanInventoryItemIds
+  ?await advisoryRowsForComponents(db,[...scanIdentityKeys],norm)
+  :scanComponents?await advisoryRowsForComponents(db,[...scanComponents],norm):(Array.isArray(db.advisories)?db.advisories:[]);
  let __impactScanned=0,__impactMatches=0,__impactTotal=scanAdvisories.length;updateImpactScanProgress(0,__impactTotal,0);
  const previousByTracking=new Map(),previousByLegacy=new Map();
  await forEachWithYield(previousScanResults,old=>{if(old.trackingKey)previousByTracking.set(old.trackingKey,old);const legacy=legacyResultTrackingKey(old);if(!previousByLegacy.has(legacy))previousByLegacy.set(legacy,old)});
@@ -149,8 +156,8 @@ function createImpactScanner(getContext) {
   await forEachWithYield(users||[],user=>{usersById.set(String(user.id||''),user);if(user.active===false)return;for(const identity of [user.email,user.username,user.displayName]){const key=norm(identity);if(key&&!ownerByIdentity.has(key))ownerByIdentity.set(key,user)}if(user.isSpoc)for(const teamId of user.teamIds||[])if(!teamSpocByTeamId.has(String(teamId)))teamSpocByTeamId.set(String(teamId),user)});
   const findActiveTeamUser=(id,teamId)=>{const user=usersById.get(String(id||''));return user&&user.active!==false&&(user.teamIds||[]).includes(teamId)?user:null};
   const rawInventory=[];
-  await forEachWithYield(db.inventory||[],item=>{if(!scanComponents||scanComponents.has(norm(item.component)))rawInventory.push({...item,scope:'product'})});
-  await forEachWithYield(db.onPremInventory||[],item=>{if(!scanComponents||scanComponents.has(norm(item.component)))rawInventory.push({...item,scope:'onprem'})});
+  await forEachWithYield(db.inventory||[],item=>{if(scanInventoryItemIds?scanInventoryItemIds.has(String(item.id||'')):(!scanComponents||scanComponents.has(norm(item.component))))rawInventory.push({...item,scope:'product'})});
+  await forEachWithYield(db.onPremInventory||[],item=>{if(scanInventoryItemIds?scanInventoryItemIds.has(String(item.id||'')):(!scanComponents||scanComponents.has(norm(item.component))))rawInventory.push({...item,scope:'onprem'})});
   const inventoryByKey=new Map();
   await forEachWithYield(rawInventory,item=>{const master=productByName.get(norm(item.product)),productId=String(item.productId||item.productMasterId||master?.id||norm(item.product)),key=[productId,norm(item.component),norm(item.environment||'unspecified'),norm(item.scope||'product')].join('|');inventoryByKey.set(key,{...item,productId})});
   const out=[],allInventory=[...inventoryByKey.values()],inventoryByComponent=new Map();
@@ -158,6 +165,7 @@ function createImpactScanner(getContext) {
  for(const a of scanAdvisories){if(__impactScanned%25===0){updateImpactScanProgress(__impactScanned,__impactTotal,__impactMatches);await yieldToEventLoop()}
   const component=norm(a.component),hitItems=new Map();for(const key of impactIdentityKeys(a,norm))for(const item of inventoryByComponent.get(key)||[]){const identity=[item.productId,norm(item.component),norm(item.environment||'unspecified'),norm(item.scope||'product')].join('|');hitItems.set(identity,item)}const hits=[...hitItems.values()];
   if(!hits.length){
+   if(scanInventoryItemIds){__impactScanned++;continue}
    const trackingKey=[String(a.cve||a.advisoryId||a.id||'').trim().toUpperCase(),'NO_INVENTORY',norm(a.component),'unspecified','product'].join('|');
    const legacy=[String(a.cve||a.advisoryId||a.id||'').trim().toUpperCase(),'—','—','unspecified','product'].join('|');
    const old=previousByTracking.get(trackingKey)||previousByLegacy.get(legacy);
@@ -190,9 +198,13 @@ out.push(result);
   }
   __impactScanned++;a.scanStatus='Scanned';if(__impactScanned%5===0||__impactScanned===__impactTotal)updateImpactScanProgress(__impactScanned,__impactTotal,__impactMatches);a.lastScanned=new Date().toISOString();
  }
- if(scanComponents){
+ if(scanComponents||scanInventoryItemIds){
   const retainedResults=[];
-  await forEachWithYield(allPreviousResults,row=>{if(!scanComponents.has(norm(row.component))&&!scanComponents.has(norm(row.matched)))retainedResults.push(row)});
+  await forEachWithYield(allPreviousResults,row=>{
+   const selectedById=scanInventoryItemIds&&scanInventoryItemIds.has(String(row.inventoryItemId||''));
+   const selectedByName=scanComponents&&(scanComponents.has(norm(row.component))||scanComponents.has(norm(row.matched)));
+   if(!selectedById&&!selectedByName)retainedResults.push(row);
+  });
   db.results=[...retainedResults,...out];
  }else db.results=out;
  saveDb();processImpactEmailOutbox().catch(()=>{});return out;
