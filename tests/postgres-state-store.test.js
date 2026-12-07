@@ -133,7 +133,9 @@ test('PostgreSQL storage imports JSON-backed state only when the database key is
   });
 
   assert.deepEqual(store.get('users'), [{ id: 'from-db' }]);
-  assert.deepEqual(store.get('workspace'), { advisories: [{ id: 'json-advisory' }] });
+  assert.deepEqual(store.get('workspace').advisories, [{ id: 'json-advisory' }]);
+  assert.deepEqual(store.get('workspace').results, []);
+  assert.deepEqual(store.get('workspace').inventory, []);
   assert.deepEqual(store.get('teams'), [{ id: 'team-1' }]);
   assert.deepEqual(result.importedKeys.sort(), ['teams', 'workspace']);
   assert.equal(client.rows.size, 3);
