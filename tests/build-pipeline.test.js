@@ -14,6 +14,8 @@ const server = read('src/server.js');
 const { resolvePublicDirectory } = require('../src/http/public-directory');
 const markup = read('src/public/index.html');
 const progressUi = read('src/public/js/02-shell-navigation.js');
+const appCore = read('src/public/js/01-application-core.js');
+const appStyles = read('src/public/css/app.css');
 const feedStatusUi = read('src/public/js/08-global-feed-refresh-status-ui-v1.js');
 const componentUi = read('src/public/js/01b-products-inventory.js');
 
@@ -157,10 +159,18 @@ test('server serves tracked frontend assets when generated public output is abse
   }
 });
 
-test('routine feed and scan status polling does not trigger the global API progress bar', () => {
+test('application startup initializes the sign-in or first-admin setup form', () => {
+  assert.match(appCore, /\nstart\(\);\s*$/);
+  assert.ok(markup.includes('id="authFields"'));
+});
+
+test('routine status polling stays quiet without a global sliding progress animation', () => {
   assert.ok(feedStatusUi.includes("headers['x-threavise-background']='1'"));
   assert.ok(progressUi.includes("headers.get('x-threavise-background')==='1'"));
   assert.ok(progressUi.includes("if(!/\\/api\\//.test(url)||background)return nativeFetch.apply(window,args)"));
+  assert.equal(markup.includes('id="apiProgress"'), false);
+  assert.doesNotMatch(progressUi, /apiProgress|progress\\.classList/);
+  assert.doesNotMatch(appStyles, /#apiProgress|api-progress/);
 });
 
 test('component changes use the queued impact-scan workflow rather than launching untracked full scans', () => {
