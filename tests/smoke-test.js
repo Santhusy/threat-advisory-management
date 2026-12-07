@@ -15,6 +15,8 @@ test('local app authentication, RBAC, exact matching and CSV template',async(t)=
  child=spawn(process.execPath,['server.js'],{cwd:path.resolve(__dirname,'..'),env:{...process.env,PORT:String(port),DATA_DIR:dataDir,INITIAL_ADMIN_SETUP_TOKEN:'smoke-test-setup-token'},stdio:'ignore'});
  t.after(()=>{child?.kill();fs.rmSync(dataDir,{recursive:true,force:true})});
  await wait();
+ let staticResponse=await fetch(base+'/');assert.equal(staticResponse.status,200);assert.equal(staticResponse.headers.get('cache-control'),'no-store');
+ staticResponse=await fetch(base+'/js/01-application-core.js');assert.equal(staticResponse.status,200);assert.match(staticResponse.headers.get('cache-control')||'',/no-cache/);
  let r=await post('/api/setup',{username:'admin',password:'StrongTestPassword123!',displayName:'Admin',setupToken:'smoke-test-setup-token'});assert.equal(r.status,200);let token=(await r.json()).token;
  let seeded=await (await fetch(base+'/api/data',{headers:{authorization:'Bearer '+token}})).json();
  assert.equal(seeded.inventory.length,0);assert.equal(seeded.onPremInventory.length,0);
