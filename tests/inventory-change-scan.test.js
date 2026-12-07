@@ -50,6 +50,94 @@ test('inventory changes merge into one component-scoped scan while feeds are bus
 
 
 
+test('a feed-triggered full scan includes inventory added while the feed lock is held', () => {
+  let feedBusy = true;
+  const scheduler = createImpactScanScheduler({
+    getSettings: () => ({}),
+    saveSettings: () => {},
+    isFeedRunBusy: () => feedBusy,
+    scan: async () => []
+  });
+
+  const feedJob = scheduler.queueImpactScanJob({source: 'feed-refresh'});
+  const inventoryJob = scheduler.queueInventoryChangeScan('IT-INFRA', ['Google Chrome'], 'inventory-single-change');
+
+  assert.equal(feedJob.status, 'Queued');
+  assert.equal(feedJob.waitingForFeeds, true);
+  assert.equal(inventoryJob.jobId, feedJob.jobId);
+  assert.equal(inventoryJob.components, null, 'the queued full scan must remain a full scan');
+  assert.equal(inventoryJob.waitingForFeeds, true);
+  assert.equal(inventoryJob.source, 'feed-refresh');
+});
+
+test('inventory changes arriving during a full scan are processed in a serialized follow-up scan', async () => {
+  const previousTestMode = process.env.TREAVISE_SCAN_TEST_MODE;
+  process.env.TREAVISE_SCAN_TEST_MODE = '1';
+  let feedBusy = true;
+  let activeScans = 0;
+  let maxActiveScans = 0;
+  const calls = [];
+  let releaseFirst;
+  let releaseSecond;
+  const firstGate = new Promise(resolve => { releaseFirst = resolve; });
+  const secondGate = new Promise(resolve => { releaseSecond = resolve; });
+
+  const scheduler = createImpactScanScheduler({
+    getSettings: () => ({}),
+    saveSettings: () => {},
+    isFeedRunBusy: () => feedBusy,
+    scan: async options => {
+      activeScans += 1;
+      maxActiveScans = Math.max(maxActiveScans, activeScans);
+      calls.push(options);
+      try {
+        if (calls.length === 1) await firstGate;
+        else if (calls.length === 2) await secondGate;
+      } finally {
+        activeScans -= 1;
+      }
+    }
+  });
+
+  const waitFor = async (condition, message) => {
+    const deadline = Date.now() + 3000;
+    while (Date.now() < deadline) {
+      if (condition()) return;
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    throw new Error(message);
+  };
+
+  try {
+    const feedJob = scheduler.queueImpactScanJob({source: 'feed-refresh'});
+    feedBusy = false;
+    scheduler.schedule();
+    await waitFor(() => calls.length === 1, 'The queued full scan did not start.');
+
+    const inventoryJob = scheduler.queueInventoryChangeScan('IT-INFRA', ['Google Chrome'], 'inventory-single-change');
+    assert.equal(inventoryJob.jobId, feedJob.jobId);
+    assert.equal(inventoryJob.status, 'Running');
+    assert.equal(inventoryJob.queued, true);
+    assert.deepEqual(inventoryJob.pendingComponents, ['google chrome']);
+
+    releaseFirst();
+    await waitFor(() => calls.length === 2, 'The targeted follow-up scan did not start.');
+    assert.deepEqual(calls[0], {});
+    assert.deepEqual(calls[1], {components: ['google chrome']});
+    assert.equal(maxActiveScans, 1, 'two impact scans must never run concurrently');
+
+    releaseSecond();
+    await waitFor(() => scheduler.snapshot().status === 'Completed', 'The follow-up scan did not complete.');
+    assert.equal(activeScans, 0);
+    assert.equal(maxActiveScans, 1);
+  } finally {
+    releaseFirst();
+    releaseSecond();
+    if (previousTestMode === undefined) delete process.env.TREAVISE_SCAN_TEST_MODE;
+    else process.env.TREAVISE_SCAN_TEST_MODE = previousTestMode;
+  }
+});
+
 test('large Google Chrome advisory indexes yield to the event loop while they are built', async () => {
   const advisories = Array.from({length: 1500}, (_, index) => ({
     cve: 'CVE-2026-' + String(index + 1).padStart(6, '0'),

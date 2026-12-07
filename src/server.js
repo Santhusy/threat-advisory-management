@@ -141,7 +141,7 @@ const impactScanner = createImpactScanner(() => ({
  queueAutomaticAffectedEmail,saveDb,processImpactEmailOutbox
 }));
 const {scan}=impactScanner;
-const feedIngestion=createFeedIngestionService({db,settings,DATA,read,write,path,crypto,norm,cleanXml,feedItems,cvesIn,parseCve5,parseNvdItem,parseEuvdIds,normalizeRecord,priorityFor,exploitationSignal,scan,saveDb,saveSettings,setFeedRefreshPhase});
+const feedIngestion=createFeedIngestionService({db,settings,DATA,read,write,path,crypto,norm,cleanXml,feedItems,cvesIn,parseCve5,parseNvdItem,parseEuvdIds,normalizeRecord,priorityFor,exploitationSignal,queueImpactScan:options=>{if(!impactScanScheduler)throw Error('Impact scan scheduler is not ready.');return impactScanScheduler.queueImpactScanJob(options)},saveDb,saveSettings,setFeedRefreshPhase});
 const {URLS,syncEpssScores,runAllFeeds,certInAdvisoryRows}=feedIngestion;
 let feedRefreshScheduler=null;
 

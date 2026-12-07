@@ -19,7 +19,7 @@ function makeFeedService(overrides = {}) {
     feedItems: () => [], cvesIn: () => [], parseCve5: () => null, parseNvdItem: () => null,
     parseEuvdIds: () => [], normalizeRecord: value => ({...value}),
     priorityFor: () => 'Unrated', exploitationSignal: () => 'Not available',
-    scan: () => [], saveDb: () => {}, saveSettings: () => {},
+    scan: () => [], queueImpactScan: () => ({jobId: 'test-feed-scan'}), saveDb: () => {}, saveSettings: () => {},
     setFeedRefreshPhase: () => {}, ...overrides.dependencies
   });
   return {service, db, settings};
@@ -50,6 +50,51 @@ test('feed ingestion source health updates retain a normalized status and record
   assert.equal(settings.sourceMeta.certin.lastError, 'Upstream unavailable');
   assert.equal(settings.sourceMeta.certin.lastRecords, 0);
   assert.ok(settings.sourceMeta.certin.lastChecked);
+});
+
+test('feed ingestion queues its full impact scan through the shared scheduler', async () => {
+  const queuedScans = [];
+  const directScanCalls = [];
+  const {service} = makeFeedService({
+    settings: {
+      useKev: false, useEuvd: false, autoPromote: true, autoScan: true,
+      sourceEnabled: {cisaKev: false, cveProgram: false, nvd: false, euvd: false, epss: true},
+      rssFeeds: [], customSources: []
+    },
+    dependencies: {
+      scan: () => { directScanCalls.push(true); return []; },
+      queueImpactScan: options => {
+        queuedScans.push(options);
+        return {jobId: 'feed-scan-123', status: 'Queued'};
+      }
+    }
+  });
+
+  const result = await service.runAllFeeds(true);
+
+  assert.deepEqual(directScanCalls, [], 'feed ingestion must not invoke the scanner directly');
+  assert.deepEqual(queuedScans, [{source: 'feed-refresh'}]);
+  assert.equal(result.scanQueued, true);
+  assert.equal(result.scanJobId, 'feed-scan-123');
+  assert.equal(result.scanned, 0, 'the feed response must not claim the asynchronous scan has already completed');
+});
+
+test('feed ingestion respects the automatic scan setting', async () => {
+  const queuedScans = [];
+  const {service} = makeFeedService({
+    settings: {
+      useKev: false, useEuvd: false, autoPromote: true, autoScan: false,
+      sourceEnabled: {cisaKev: false, cveProgram: false, nvd: false, euvd: false, epss: true},
+      rssFeeds: [], customSources: []
+    },
+    dependencies: {queueImpactScan: options => {queuedScans.push(options); return {jobId: 'unexpected'};}}
+  });
+
+  const result = await service.runAllFeeds(true);
+
+  assert.deepEqual(queuedScans, []);
+  assert.equal(result.scanQueued, false);
+  assert.equal(result.scanJobId, null);
 });
 
 test('feed refresh scheduler initializes feed and daily EPSS schedules without overlapping state', () => {

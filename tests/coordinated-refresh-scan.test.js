@@ -10,6 +10,15 @@ const fs = require('node:fs');
 const server = readServerSource();
 const scheduler = readServiceSource('impact-scan-scheduler.js');
 const feedScheduler = readServiceSource('feed-refresh-scheduler.js');
+const feedIngestion = readServiceSource('feed-ingestion.js');
+
+test('feed-triggered impact scans are queued through the shared impact scan scheduler', () => {
+  assert.ok(feedIngestion.includes("queueImpactScan({source:'feed-refresh'})"));
+  assert.ok(feedIngestion.includes('scanQueued:impactScan.scanQueued'));
+  assert.equal(feedIngestion.includes('const rows=scan()'), false,
+    'feed ingestion must not start an independent asynchronous scan');
+  assert.ok(server.includes('queueImpactScan:options=>{if(!impactScanScheduler)'));
+});
 
 test('inventory uploads debounce for 300 seconds and reset the due time on every upload', () => {
   assert.ok(scheduler.includes('function queueInventoryUploadScan(imported,productName,components)'));
