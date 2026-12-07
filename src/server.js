@@ -324,7 +324,7 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
     });
     const health=await Promise.race([postgresStateStore.checkHealth({timeoutMs:8000}),timeout]);
     const storeStatus=postgresStateStore.getStatus();
-    return sendHttp(res,200,{...health,pendingDocuments:storeStatus.pendingDocuments,lastPersistedAt:storeStatus.lastPersistedAt,lastError:storeStatus.lastError},{'cache-control':'no-store'});
+    return sendHttp(res,200,{...health,storageMode:storeStatus.mode,relational:storeStatus.relational||null,pendingDocuments:storeStatus.pendingDocuments,relationalPending:storeStatus.relationalPending||false,lastPersistedAt:storeStatus.lastPersistedAt,lastError:storeStatus.lastError},{'cache-control':'no-store'});
    }catch(error){
     const storeStatus=postgresStateStore.getStatus();
     console.error('Database storage health check failed:',error.message||error);
