@@ -305,7 +305,11 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
   if(req.method==='POST'&&u.pathname.startsWith('/api/notification-queue/')){if(!requireRole(a,res,['admin']))return;const id=u.pathname.split('/').pop(),b=await body(req),item=(db.notificationQueue||[]).find(x=>x.id===id);if(!item)return send(res,404,{error:'Notification draft not found'});if(!['approve','hold','reject'].includes(b.action))return send(res,400,{error:'Invalid review action'});item.status=b.action==='approve'?'Approved - awaiting email setup':b.action==='hold'?'On hold':'Rejected';item.reviewedBy=a.user.displayName||a.user.username;item.reviewedAt=new Date().toISOString();if(b.subject!==undefined)item.subject=String(b.subject).slice(0,250);if(b.body!==undefined)item.body=String(b.body).slice(0,12000);if(b.recipients!==undefined)item.recipients=Array.isArray(b.recipients)?b.recipients.filter(x=>/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x)):item.recipients;saveDb();return send(res,200,{ok:true,item})}
 
   if(req.method==='GET'&&u.pathname==='/api/products'){
-   return send(res,200,{products:db.products||[],teams,users:users.filter(x=>x.active!==false).map(cleanUser)});
+   if(!requireRole(a,res,['admin']))return;
+   const visibleUsers=a.user.role==='superadmin'
+    ? users.filter(x=>x.active!==false)
+    : users.filter(x=>x.active!==false&&(!['admin','superadmin'].includes(x.role)||x.id===a.user.id));
+   return send(res,200,{products:db.products||[],teams,users:visibleUsers.map(cleanUser)});
   }
   if(req.method==='POST'&&u.pathname==='/api/products'){
    if(!requireRole(a,res,['admin']))return;
