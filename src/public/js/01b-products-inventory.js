@@ -20,6 +20,7 @@ function applyInventorySaveResult(result) {
   if(index>=0)db.inventory[index]=item;else db.inventory.push(item);
  }
  if(typeof renderProducts==='function')renderProducts();
+ if(typeof renderInventoryTable==='function')renderInventoryTable();
 }
 async function saveResult(id,b){
  const statusControl=document.getElementById('status-'+id),notesControl=document.getElementById('notes-'+id),patchVersionControl=document.getElementById('patched-version-'+id);
@@ -39,6 +40,27 @@ async function saveResult(id,b){
  }catch(e){alert(e.message)}
  finally{b.disabled=false;b.textContent=old}
 }
+async function runManualInventoryImpactScan(){
+ if(!canEdit())return;
+ const button=document.getElementById('runInventoryImpactScan'),status=document.getElementById('inventoryScanActionStatus'),label=button?.textContent||'Run Impact Scan';
+ if(button){button.disabled=true;button.textContent='Running impact scan…'}
+ if(status)status.textContent='Impact analysis is running. Inventory remains available while the scan completes.';
+ try{
+  const result=await api('/api/scan',{});
+  if(Array.isArray(result.results))db.results=result.results;
+  if(result.updatedAt)db.updatedAt=result.updatedAt;
+  if(typeof renderInventoryTable==='function')renderInventoryTable();
+  if(typeof renderImpactResultsTable==='function')renderImpactResultsTable();
+  const active=document.querySelector('.page.active');
+  if(active&&active.id==='dashboard'&&typeof render==='function')render();
+  if(status)status.textContent='Impact scan completed. Related findings have been refreshed.';
+  if(window.showToast)window.showToast('Impact scan completed successfully.','success');
+ }catch(error){
+  if(status)status.textContent='Impact scan did not complete: '+(error.message||'Unknown error');
+  if(window.showToast)window.showToast('Impact scan failed: '+(error.message||'Unknown error'),'error');
+ }finally{if(button){button.disabled=false;button.textContent=label}}
+}
+
 async function scan(){
  if(!canEdit())return;
  const scanButton=Array.from(document.querySelectorAll('button')).find(x=>String(x.getAttribute('onclick')||'').includes('scan()'));
@@ -70,7 +92,7 @@ function showInventory(x={}){
   const v=vals(),p=(db.products||[]).find(q=>q.id===document.getElementById('invProduct').value);
   if(!p)return alert('Select a product from Product Management.');
   if(!v.component)return alert('Component name is required.');
-  try{const payload={...v,productId:p.id},result=x.id?await api('/api/inventory-items/'+x.id,payload,'PUT'):await api('/api/inventory-items',{productId:p.id,items:[v]});closeModal();applyInventorySaveResult(result);if(result.jobId&&window.monitorInventoryUploadScan)window.monitorInventoryUploadScan(result.jobId).catch(error=>console.warn('Impact scan monitor:',error.message))}
+  try{const payload={...v,productId:p.id},result=x.id?await api('/api/inventory-items/'+x.id,payload,'PUT'):await api('/api/inventory-items',{productId:p.id,items:[v]});closeModal();applyInventorySaveResult(result);if(window.showToast)window.showToast('Inventory component saved. Run Impact Scan when you are ready.','success')}
   catch(e){alert('Could not save component: '+e.message)}
  });
  const sync=()=>{const p=(db.products||[]).find(q=>q.id===document.getElementById('invProduct').value);document.getElementById('invTeamDisplay').value=p?teamName(p.teamId):'';document.getElementById('invSpocDisplay').value=p?(users.find(u=>u.id===p.spocId)?.username||'Unassigned'):''};
@@ -89,7 +111,7 @@ function showBulkComponents(){
   if(!rows.length||rows.some(r=>!r.component))return alert('Enter a component name in every row.');
   const seen=new Set(),existing=new Set(db.inventory.filter(i=>String(i.product).toLowerCase()===p.name.toLowerCase()).map(i=>String(i.component).toLowerCase()));
   for(const r of rows){const k=r.component.toLowerCase();if(seen.has(k)||existing.has(k))return alert(`Duplicate component "${r.component}" for ${p.name}. Remove the duplicate before saving.`);seen.add(k)}
-  try{const result=await api('/api/inventory-items',{productId:p.id,items:rows});closeModal();applyInventorySaveResult(result);if(result.jobId&&window.monitorInventoryUploadScan)window.monitorInventoryUploadScan(result.jobId).catch(error=>console.warn('Impact scan monitor:',error.message));alert(`Successfully added ${result.imported} components to ${p.name}.`)}catch(e){alert('Could not save components: '+e.message)}
+  try{const result=await api('/api/inventory-items',{productId:p.id,items:rows});closeModal();applyInventorySaveResult(result);if(window.showToast)window.showToast('Saved '+result.imported+' components to '+p.name+'. Run Impact Scan when you are ready.','success')}catch(e){alert('Could not save components: '+e.message)}
  });
  addBulkInvRow();syncBulkInvOwner();
 }
@@ -102,11 +124,11 @@ function addBulkInvRow(){
 function syncBulkInvOwner(){const p=(db.products||[]).find(q=>q.id===document.getElementById('bulkInvProduct').value);document.getElementById('bulkInvTeam').value=p?teamName(p.teamId):'';document.getElementById('bulkInvSpoc').value=p?(users.find(u=>u.id===p.spocId)?.username||'Unassigned'):''}
 
 async function editInventory(id){const x=db.inventory.find(i=>i.id===id);if(x)showInventory(x)}
-async function removeInventory(id){const x=db.inventory.find(i=>i.id===id);if(!x)return;if(!confirm(`Remove ${x.component} from ${x.product} inventory?`))return;try{const result=await api('/api/inventory-items/'+id,null,'DELETE');await reload();if(result.jobId&&window.monitorInventoryUploadScan)window.monitorInventoryUploadScan(result.jobId).catch(error=>console.warn('Impact scan monitor:',error.message))}catch(e){alert('Could not remove component: '+e.message)}}
+async function removeInventory(id){const x=db.inventory.find(i=>i.id===id);if(!x)return;if(!confirm(`Remove ${x.component} from ${x.product} inventory?`))return;try{await api('/api/inventory-items/'+id,null,'DELETE');db.inventory=db.inventory.filter(item=>item.id!==id);if(typeof renderInventoryTable==='function')renderInventoryTable();if(typeof renderProducts==='function')await renderProducts();if(window.showToast)window.showToast('Inventory component removed. Run Impact Scan to update related findings.','success')}catch(e){alert('Could not remove component: '+e.message)}}
 
 function importCsv(kind){window.importKind=kind;document.getElementById('csvFile').click()}
 function parseCsv(t){let rows=[],r=[],v='',q=false;for(let i=0;i<t.length;i++){let c=t[i];if(c==='"'&&q&&t[i+1]==='"'){v+='"';i++}else if(c==='"')q=!q;else if(c===','&&!q){r.push(v);v=''}else if((c==='\n'||c==='\r')&&!q){if(c==='\r'&&t[i+1]==='\n')i++;r.push(v);if(r.some(x=>x.trim()))rows.push(r);r=[];v=''}else v+=c}r.push(v);if(r.some(x=>x.trim()))rows.push(r);return rows}
-document.getElementById('csvFile').onchange=async e=>{let f=e.target.files[0];if(!f)return;let rows=parseCsv(await f.text()),h=rows.shift().map(x=>x.toLowerCase().trim()),get=(r,n)=>{let i=h.findIndex(x=>n.includes(x));return i<0?'':(r[i]||'').trim()};for(let r of rows){if(window.importKind==='advisories'){let c=get(r,['component name','component']);if(c)db.advisories.push({id:crypto.randomUUID(),component:c,cve:get(r,['cve']),aliases:get(r,['aliases']),severity:get(r,['severity']),cvss:get(r,['cvss']),affected:get(r,['affected versions']),fixed:get(r,['fixed in']),scanStatus:'Pending'})}else{let c=get(r,['component name','component']),product=get(r,['product tab','product']),teamName=get(r,['team','team name']),team=teams.find(x=>x.name.toLowerCase()===teamName.toLowerCase());if(c&&product){if(!team)throw Error('Inventory CSV row is missing a valid Team. Create the team first and use its exact name in the Team column.');db.inventory.push({id:crypto.randomUUID(),product,component:c,version:get(r,['version']),usedFor:get(r,['used for','usedfor']),environment:get(r,['environment']),owner:get(r,['owner']),teamId:team.id})}}}await api('/api/data',db);await scan();e.target.value='';alert('Import and impact scan completed.')}
+document.getElementById('csvFile').onchange=async e=>{let f=e.target.files[0];if(!f)return;let rows=parseCsv(await f.text()),h=rows.shift().map(x=>x.toLowerCase().trim()),get=(r,n)=>{let i=h.findIndex(x=>n.includes(x));return i<0?'':(r[i]||'').trim()};for(let r of rows){if(window.importKind==='advisories'){let c=get(r,['component name','component']);if(c)db.advisories.push({id:crypto.randomUUID(),component:c,cve:get(r,['cve']),aliases:get(r,['aliases']),severity:get(r,['severity']),cvss:get(r,['cvss']),affected:get(r,['affected versions']),fixed:get(r,['fixed in']),scanStatus:'Pending'})}else{let c=get(r,['component name','component']),product=get(r,['product tab','product']),teamName=get(r,['team','team name']),team=teams.find(x=>x.name.toLowerCase()===teamName.toLowerCase());if(c&&product){if(!team)throw Error('Inventory CSV row is missing a valid Team. Create the team first and use its exact name in the Team column.');db.inventory.push({id:crypto.randomUUID(),product,component:c,version:get(r,['version']),usedFor:get(r,['used for','usedfor']),environment:get(r,['environment']),owner:get(r,['owner']),teamId:team.id})}}}await api('/api/data',db);e.target.value='';if(window.importKind==='advisories'){await scan();alert('Advisory import and impact scan completed.')}else{if(typeof renderInventoryTable==='function')renderInventoryTable();if(typeof renderProducts==='function')await renderProducts();if(window.showToast)window.showToast('Inventory CSV saved. Run Impact Scan when you are ready.','success')}}
 function showUser(x={}){const roleOptions=(me&&me.role==='superadmin'?['superadmin','admin','analyst','viewer']:['analyst','viewer']).map(role=>'<option value="'+role+'" '+((x.role||'analyst')===role?'selected':'')+'>'+({superadmin:'Super Admin — full access',admin:'Administrator — full access',analyst:'Analyst — edit and scan',viewer:'Viewer — read only'})[role]+'</option>').join('');modal('User account',field('Username','username','text',x.username||'')+field('Email address','email','email',x.email||'')+field('Password (leave blank to keep unchanged)','password','password','')+`<div class="field"><label>Team</label><select id="userTeam"><option value="">Select team</option>${teams.map(t=>`<option value="${t.id}" ${x.teamIds?.includes(t.id)?'selected':''}>${esc(t.name)}</option>`).join('')}</select></div><div class="field"><label><input type="checkbox" id="userIsSpoc" ${x.isSpoc?'checked':''}> Designate as team SPOC</label></div><div class="field"><label>Role</label><select data-k="role">${roleOptions}</select></div><div class="field"><label>Account status</label><select data-k="active"><option value="true" ${x.active!==false?'selected':''}>Active</option><option value="false" ${x.active===false?'selected':''}>Disabled</option></select></div>`,async()=>{let v=vals();v.active=v.active==='true';v.teamIds=[document.getElementById('userTeam').value].filter(Boolean);v.isSpoc=document.getElementById('userIsSpoc').checked;if(!x.id&&!v.password)return alert('Set an initial password');try{if(x.id){if(!v.password)delete v.password;await api('/api/users/'+x.id,v,'PUT')}else await api('/api/users',v);closeModal();await loadAdmin()}catch(e){alert(e.message)}})}
 async function loadAdmin(){let d=await api('/api/users');users=d.users;teams=d.teams;await renderProducts();document.getElementById('userTable').innerHTML=table(['User','Username','Email','Team','SPOC','Status',''],users.map(u=>`<tr><td>${esc(u.username)}</td><td>${esc(u.username)}</td><td>${esc(u.email||'—')}</td><td>${(u.teamIds||[]).map(teamName).map(esc).join(', ')||'—'}</td><td>${u.isSpoc?'Yes':'No'}</td><td>${u.active?'Active':'Disabled'}</td><td><button class="btn" onclick="editUser('${u.id}')">Edit</button> <button class="btn danger" onclick="removeUser('${u.id}')">Remove</button></td></tr>`));document.getElementById('teamTable').innerHTML=table(['Team','Description','Members',''],teams.map(t=>`<tr><td><b>${esc(t.name)}</b></td><td>${esc(t.description)}</td><td>${users.filter(u=>u.teamIds.includes(t.id)).length}</td><td><button class="btn" onclick="editTeam('${t.id}')">Edit</button> <button class="btn danger" onclick="removeTeam('${t.id}')">Remove</button></td></tr>`))}
 function editUser(id){showUser(users.find(u=>u.id===id))}
