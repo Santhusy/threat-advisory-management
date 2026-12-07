@@ -76,7 +76,8 @@ test('CVE 5 affected ranges and records are parsed without URL or network depend
 const { handleAuthenticationRoute } = require('../src/routes/authentication');
 const { buildReportsPayload } = require('../src/routes/reports');
 const { buildCertInLatestResponse } = require('../src/routes/advisory');
-const { handleInventoryTemplateRoute } = require('../src/routes/inventory');
+const { handleInventoryTemplateRoute, redactImpactScanStatus } = require('../src/routes/inventory');
+const { redactFeedRefreshStatus } = require('../src/routes/feeds');
 const { createRemediationAudit, handleRemediationNotificationRoutes } = require('../src/routes/remediation');
 
 test('authentication route module handles setup status using injected dependencies', async () => {
@@ -136,6 +137,54 @@ test('inventory route module serves the CSV template through injected response h
   assert.equal(downloaded.name, 'product-inventory-template.csv');
   assert.match(downloaded.buffer, /nginx/);
   assert.match(downloaded.contentType, /text\/csv/);
+});
+
+test('non-admin impact status hides other teams component names and detailed scan errors', () => {
+  const snapshot = {
+    jobId: 'job-1',
+    status: 'Running',
+    running: true,
+    queued: false,
+    progress: 45,
+    scanned: 45,
+    total: 100,
+    matches: 3,
+    components: ['Internal Product Component'],
+    pendingComponents: ['Another Component'],
+    product: 'Confidential Product',
+    pendingProduct: 'Another Product',
+    source: 'inventory-single-change',
+    imported: 1,
+    pendingImported: 2,
+    lastError: 'Scan failed for Confidential Product',
+    lastCompletedAt: null
+  };
+  const scoped = redactImpactScanStatus(snapshot, { role: 'analyst' });
+  assert.equal(scoped.jobId, 'job-1');
+  assert.equal(scoped.progress, 45);
+  assert.equal(Object.hasOwn(scoped, 'components'), false);
+  assert.equal(Object.hasOwn(scoped, 'product'), false);
+  assert.equal(Object.hasOwn(scoped, 'source'), false);
+  assert.equal(scoped.lastError, 'Impact analysis reported an error. Contact an administrator for details.');
+  assert.equal(redactImpactScanStatus(snapshot, { role: 'admin' }), snapshot);
+});
+
+test('non-admin feed status hides internal logs and actor details while preserving progress', () => {
+  const snapshot = {
+    running: true,
+    phase: 'Fetching configured feeds',
+    startedAt: '2026-12-07T00:00:00Z',
+    startedBy: 'Security Administrator',
+    lastError: 'Private source URL failed',
+    lastResult: { log: ['Private source URL https://internal.example'] }
+  };
+  const scoped = redactFeedRefreshStatus(snapshot, { role: 'viewer' });
+  assert.equal(scoped.running, true);
+  assert.equal(scoped.phase, snapshot.phase);
+  assert.equal(Object.hasOwn(scoped, 'startedBy'), false);
+  assert.equal(Object.hasOwn(scoped, 'lastResult'), false);
+  assert.equal(scoped.lastError, 'One or more feed sources could not be refreshed. Contact an administrator for details.');
+  assert.equal(redactFeedRefreshStatus(snapshot, { role: 'superadmin' }), snapshot);
 });
 
 test('remediation audit module appends bounded, attributed events to shared state', () => {
