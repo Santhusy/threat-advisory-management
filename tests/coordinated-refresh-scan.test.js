@@ -71,7 +71,8 @@ test('automatic page data refresh is paused during feed and scan activity and re
 test('coordinated scan scheduling is part of tracked source and CI uses the short test debounce', () => {
   const build = fs.readFileSync('build.sh', 'utf8');
   assert.ok(scheduler.includes('threavise-coordinated-scan-debounce-v1'));
-  assert.ok(scheduler.includes("process.env.TREAVISE_SCAN_TEST_MODE==='1'?25:300000"));
+  assert.ok(scheduler.includes("process.env.TREAVISE_SCAN_TEST_MODE==='1')return 25"));
+  assert.ok(scheduler.includes("source==='inventory-single-change'||normalizeImpactScanComponents(components).length<=1?500:300000"));
   assert.ok(build.includes("find src -type f -name '*.js'"));
   assert.ok(build.includes('cp -a src/public/. public/'));
   assert.ok(build.includes('TREAVISE_SCAN_TEST_MODE=1 npm test'));
