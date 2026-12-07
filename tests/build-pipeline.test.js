@@ -183,6 +183,11 @@ test('component changes use the queued impact-scan workflow rather than launchin
   assert.equal((routes.match(/queueInventoryChangeScan/g) || []).length, 3);
   assert.doesNotMatch(routes, /\bscan\(\)/);
   assert.ok(componentUi.includes('window.monitorInventoryUploadScan(result.jobId)'));
+  const singleComponentUi = componentUi.slice(componentUi.indexOf('function showInventory'), componentUi.indexOf('function showBulkComponents'));
+  assert.doesNotMatch(singleComponentUi, /await reload\\(\\)/, 'saving one component should not reload the full workspace JSON');
+  assert.ok(componentUi.includes('applyInventorySaveResult(result)'));
+  const monitor = read('src/public/js/10-bulk-inventory-upload-monitor.js');
+  assert.ok(monitor.includes("active&&active.id==='results'"), 'only the active Impact Results page should trigger a results reload after matching');
 });
 
 test('frontend markup loads its stylesheet and JavaScript as external assets', () => {
