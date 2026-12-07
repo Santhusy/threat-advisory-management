@@ -19,7 +19,6 @@ const remediationUi = read('src/public/js/01d-advisory-remediation.js');
 const feedStatusUi = read('src/public/js/08-global-feed-refresh-status-ui-v1.js');
 const refreshCoordinator = read('src/public/js/11-threavise-operation-refresh-coordinator.js');
 const appStyles = read('src/public/css/app.css');
-const feedStatusUi = read('src/public/js/08-global-feed-refresh-status-ui-v1.js');
 const componentUi = read('src/public/js/01b-products-inventory.js');
 
 test('build uses tracked source files and no longer extracts the embedded ZIP', () => {
