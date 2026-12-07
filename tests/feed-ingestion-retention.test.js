@@ -117,6 +117,33 @@ test('active CISA KEV and ENISA EUVD records are protected even when old', () =>
   assert.equal(db.advisories.length, 2);
 });
 
+test('retention accepts the Set-based KEV and EUVD ID collections created by feed ingestion', () => {
+  const db = {
+    advisories: [
+      advisory('CVE-2026-50001', 'NIST NVD', stale),
+      advisory('CVE-2026-50002', 'CVE Program', stale)
+    ],
+    results: []
+  };
+
+  const outcome = reconcileAdvisoryRetention({
+    db,
+    enabledSources: ['nvd'],
+    successfulSources: ['nvd'],
+    kevIds: new Set(['CVE-2026-50001']),
+    euvdIds: new Set(['CVE-2026-50002']),
+    retentionDays: 3,
+    now: NOW
+  });
+
+  assert.equal(outcome.skipped, false);
+  assert.equal(outcome.removedAdvisories, 0);
+  assert.deepEqual(db.advisories.map(item => item.cve).sort(), [
+    'CVE-2026-50001',
+    'CVE-2026-50002'
+  ]);
+});
+
 test('custom and manually imported advisory records are outside core-feed retention', () => {
   const manual = advisory('CVE-2026-40001', 'Manual CSV Import', stale);
   const custom = advisory('CVE-2026-40002', 'Internal Vendor Feed', stale);
