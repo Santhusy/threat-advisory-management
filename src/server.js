@@ -207,7 +207,11 @@ async function initializeStorage(){
   password_reset_challenges:passwordResetChallenges,
   auth_settings:authSettings
  };
- const restored=await postgresStateStore.initialize(initialDocuments);
+ const restored=await postgresStateStore.initialize(initialDocuments,{
+  requiredSourceKeys:['workspace'],
+  availableSourceKeys:fs.existsSync(DB)?['workspace']:[],
+  allowEmpty:String(process.env.ALLOW_EMPTY_POSTGRES_INITIALIZATION||'').toLowerCase()==='true'
+ });
  const documents=restored.documents||initialDocuments;
  if(!documents.workspace||typeof documents.workspace!=='object'||Array.isArray(documents.workspace))throw new Error('Stored workspace data is invalid; startup has been stopped to protect application data.');
  if(!Array.isArray(documents.users)||!Array.isArray(documents.teams))throw new Error('Stored users or teams data is invalid; startup has been stopped to protect application data.');
