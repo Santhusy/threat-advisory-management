@@ -23,7 +23,9 @@ function normalizeImpactScanComponents(value){return Array.isArray(value)&&value
 function mergeImpactScanComponents(current,incoming){if(current===null||incoming===null)return null;return [...new Set([...(current||[]),...(incoming||[])])]}
 function settleImpactScanWaiters(error){const waiters=impactScanWaiters.splice(0);for(const waiter of waiters){if(error)waiter.reject(error);else waiter.resolve(impactScanStatusSnapshot())}}
 function waitForImpactScanJob(jobId){if(impactScanJobStatus.jobId===jobId&&impactScanJobStatus.status==='Completed')return Promise.resolve(impactScanStatusSnapshot());if(impactScanJobStatus.jobId===jobId&&impactScanJobStatus.status==='Failed')return Promise.resolve(impactScanStatusSnapshot());return new Promise((resolve,reject)=>impactScanWaiters.push({jobId,resolve,reject}))}
-function queueInventoryUploadScan(imported,productName,components){const testDelay=process.env.TREAVISE_SCAN_TEST_MODE==='1'?25:300000;return queueImpactScanJob({source:'inventory-upload',imported,product:productName,components:normalizeImpactScanComponents(components),debounceMs:testDelay})}
+function inventoryChangeDebounceMs(){return process.env.TREAVISE_SCAN_TEST_MODE==='1'?25:300000}
+function queueInventoryChangeScan(productName,components,source='inventory-change',imported=0){return queueImpactScanJob({source,imported:Number(imported)||0,product:String(productName||''),components:normalizeImpactScanComponents(components),debounceMs:inventoryChangeDebounceMs()})}
+function queueInventoryUploadScan(imported,productName,components){return queueInventoryChangeScan(productName,components,'inventory-upload',imported)}
 function queueImpactScanJob(meta={}){
  const components=Object.prototype.hasOwnProperty.call(meta,'components')?normalizeImpactScanComponents(meta.components):null,dueAt=new Date(Date.now()+Math.max(0,Number(meta.debounceMs)||0)).toISOString();
  if(impactScanActive){impactScanPending=true;const pendingComponents=mergeImpactScanComponents(impactScanJobStatus.pendingComponents,components);impactScanJobStatus={...impactScanJobStatus,queued:true,pendingComponents,pendingDueAt:dueAt,pendingImported:(Number(impactScanJobStatus.pendingImported)||0)+(Number(meta.imported)||0),pendingProduct:String(meta.product||impactScanJobStatus.pendingProduct||'')};persistImpactScanStatus();return impactScanStatusSnapshot()}
@@ -43,6 +45,7 @@ async function runImpactScanJob(){if(impactScanActive||isFeedRunBusy()||impactSc
     isActive: () => impactScanActive,
     updateProgress: updateImpactScanProgress,
     queueInventoryUploadScan,
+    queueInventoryChangeScan,
     queueImpactScanJob,
     waitForJob: waitForImpactScanJob,
     schedule: scheduleImpactScanJob,
