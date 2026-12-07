@@ -146,7 +146,7 @@ export default function App() {
         </header>
         <div className="page-container">
           {activePage === "dashboard"
-            ? <DashboardPage user={user} />
+            ? <DashboardPage user={user} onNavigate={setActivePage} />
             : <ModulePage pageId={activePage} user={user} />}
         </div>
       </main>
@@ -239,7 +239,7 @@ function Sidebar({ user, activePage, onNavigate, onLogout }) {
   );
 }
 
-function DashboardPage({ user }) {
+function DashboardPage({ user, onNavigate }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -299,7 +299,7 @@ function DashboardPage({ user }) {
           </div>
           <div className="dashboard-grid">
             <section className="content-card findings-card">
-              <div className="card-heading"><div><h2>Recent impact findings</h2><p>Latest changes across your assigned teams</p></div><button type="button" className="text-button" onClick={() => window.location.assign("/")}>View all <span>→</span></button></div>
+              <div className="card-heading"><div><h2>Recent impact findings</h2><p>Latest changes across your assigned teams</p></div><button type="button" className="text-button" onClick={() => onNavigate("results")}>View all <span>→</span></button></div>
               {findings.length ? <div className="table-scroll"><table><thead><tr><th>CVE</th><th>Component</th><th>Product</th><th>Verdict</th><th>Status</th><th>Updated</th></tr></thead><tbody>
                 {findings.map(row => <tr key={row.id}><td className="cve-cell">{row.cve || row.advisoryId || "—"}</td><td>{row.component || "—"}</td><td>{row.product || "—"}</td><td><StatusPill value={row.verdict} /></td><td><StatusPill value={row.status || "Open"} /></td><td className="date-cell">{formatDate(row.updatedAt)}</td></tr>)}
               </tbody></table></div> : <div className="empty-state"><span>◎</span><strong>No impact findings to display</strong><p>Findings will appear here after inventory impact analysis completes.</p></div>}
