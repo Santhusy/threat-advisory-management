@@ -1,7 +1,7 @@
 'use strict';
 
 /* Cached identity index for targeted component backfills. */
-function impactIdentityKeys(record, norm = value => String(value || '').trim().toLowerCase()) {
+function impactIdentityKeys(record, norm = value => String(value || '').trim().toLowerCase(), inventoryRecord = false) {
   if (!record || typeof record !== 'object') return [];
   const keys = new Set();
   const add = value => {
@@ -13,12 +13,17 @@ function impactIdentityKeys(record, norm = value => String(value || '').trim().t
   };
 
   add(record.component);
-  add(record.name);
-  add(record.product);
-  addAliases(record.aliases);
+  if (inventoryRecord) {
+    add(record.componentName);
+    addAliases(record.componentAliases);
+  } else {
+    add(record.name);
+    add(record.product);
+    addAliases(record.aliases);
+  }
 
-  const vendor = String(record.vendor || '').trim();
-  const product = String(record.product || '').trim();
+  const vendor = String(inventoryRecord ? record.componentVendor || '' : record.vendor || '').trim();
+  const product = String(inventoryRecord ? record.componentProduct || '' : record.product || '').trim();
   if (vendor && product) {
     add(vendor + ' ' + product);
     add(vendor + '/' + product);
@@ -119,7 +124,7 @@ function createImpactScanner(getContext) {
   const rawInventory=[...(db.inventory||[]).filter(x=>!scanComponents||scanComponents.has(norm(x.component))).map(x=>({...x,scope:'product'})),...(db.onPremInventory||[]).filter(x=>!scanComponents||scanComponents.has(norm(x.component))).map(x=>({...x,scope:'onprem'}))],inventoryByKey=new Map();
   for(const item of rawInventory){const master=productByName.get(norm(item.product)),productId=String(item.productId||item.productMasterId||master?.id||norm(item.product)),key=[productId,norm(item.component),norm(item.environment||'unspecified'),norm(item.scope||'product')].join('|');inventoryByKey.set(key,{...item,productId})}
   const out=[],allInventory=[...inventoryByKey.values()],inventoryByComponent=new Map();
-  for(const item of allInventory){for(const key of impactIdentityKeys(item,norm)){let list=inventoryByComponent.get(key);if(!list){list=[];inventoryByComponent.set(key,list)}if(!list.includes(item))list.push(item)}}
+  for(const item of allInventory){for(const key of impactIdentityKeys(item,norm,true)){let list=inventoryByComponent.get(key);if(!list){list=[];inventoryByComponent.set(key,list)}if(!list.includes(item))list.push(item)}}
  for(const a of scanAdvisories){if(__impactScanned%5===0){updateImpactScanProgress(__impactScanned,__impactTotal,__impactMatches);await new Promise(resolve=>setImmediate(resolve))}
   const component=norm(a.component),hitItems=new Map();for(const key of impactIdentityKeys(a,norm))for(const item of inventoryByComponent.get(key)||[]){const identity=[item.productId,norm(item.component),norm(item.environment||'unspecified'),norm(item.scope||'product')].join('|');hitItems.set(identity,item)}const hits=[...hitItems.values()];
   if(!hits.length){
@@ -162,4 +167,4 @@ out.push(result);
   return { scan };
 }
 
-module.exports = { createImpactScanner };
+module.exports = { createImpactScanner, impactIdentityKeys };
