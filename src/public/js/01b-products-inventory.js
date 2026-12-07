@@ -6,7 +6,7 @@ function productSpocOptions(teamId,selected=''){return users.filter(u=>u.active!
 function showProduct(p={}){
  const content=field('Product name','name','text',p.name||'')+field('Description','description','text',p.description||'')+
  `<div class="field"><label>Owning team</label><select id="productTeam" onchange="document.getElementById('productSpoc').innerHTML=productSpocOptions(this.value)"><option value="">Select team</option>${teams.map(t=>`<option value="${t.id}" ${p.teamId===t.id?'selected':''}>${esc(t.name)}</option>`).join('')}</select></div><div class="field"><label>Product SPOC</label><select id="productSpoc"><option value="">Select SPOC</option>${productSpocOptions(p.teamId||'',p.spocId||'')}</select></div><div class="field"><label>Status</label><select id="productStatus"><option ${p.status==='Active'?'selected':''}>Active</option><option ${p.status==='Inactive'?'selected':''}>Inactive</option></select></div>`;
- modal(p.id?'Edit product':'Create product',content,async()=>{const v=vals();delete v.code;v.teamId=document.getElementById('productTeam').value;v.spocId=document.getElementById('productSpoc').value;v.status=document.getElementById('productStatus').value;if(!v.name||!v.teamId||!v.spocId)return alert('Product, owning team and product SPOC are required.');try{if(p.id)await api('/api/products/'+p.id,v,'PUT');else await api('/api/products',v);closeModal();await reload();renderProducts()}catch(e){alert(e.message)}});
+ modal(p.id?'Edit product':'Create product',content,async()=>{const v=vals();delete v.code;v.teamId=document.getElementById('productTeam').value;v.spocId=document.getElementById('productSpoc').value;v.status=document.getElementById('productStatus').value;if(!v.name||!v.teamId||!v.spocId)return alert('Product, owning team and product SPOC are required.');try{const result=p.id?await api('/api/products/'+p.id,v,'PUT'):await api('/api/products',v);closeModal();await reload();renderProducts();if(result.jobId&&window.monitorInventoryUploadScan)window.monitorInventoryUploadScan(result.jobId).catch(error=>console.warn('Impact scan monitor:',error.message))}catch(e){alert(e.message)}});
 }
 async function editProduct(id){const d=await api('/api/products');showProduct((d.products||[]).find(p=>p.id===id)||{})}
 async function deleteProduct(id){if(!confirm('Delete this product? Products with linked inventory cannot be deleted.'))return;try{await api('/api/products/'+id,null,'DELETE');await reload();renderProducts()}catch(e){alert(e.message)}}
@@ -60,7 +60,7 @@ function showInventory(x={}){
   const v=vals(),p=(db.products||[]).find(q=>q.id===document.getElementById('invProduct').value);
   if(!p)return alert('Select a product from Product Management.');
   if(!v.component)return alert('Component name is required.');
-  try{const payload={...v,productId:p.id};if(x.id)await api('/api/inventory-items/'+x.id,payload,'PUT');else await api('/api/inventory-items',{productId:p.id,items:[v]});closeModal();await reload();}
+  try{const payload={...v,productId:p.id},result=x.id?await api('/api/inventory-items/'+x.id,payload,'PUT'):await api('/api/inventory-items',{productId:p.id,items:[v]});closeModal();await reload();if(result.jobId&&window.monitorInventoryUploadScan)window.monitorInventoryUploadScan(result.jobId).catch(error=>console.warn('Impact scan monitor:',error.message))}
   catch(e){alert('Could not save component: '+e.message)}
  });
  const sync=()=>{const p=(db.products||[]).find(q=>q.id===document.getElementById('invProduct').value);document.getElementById('invTeamDisplay').value=p?teamName(p.teamId):'';document.getElementById('invSpocDisplay').value=p?(users.find(u=>u.id===p.spocId)?.username||'Unassigned'):''};
@@ -79,7 +79,7 @@ function showBulkComponents(){
   if(!rows.length||rows.some(r=>!r.component))return alert('Enter a component name in every row.');
   const seen=new Set(),existing=new Set(db.inventory.filter(i=>String(i.product).toLowerCase()===p.name.toLowerCase()).map(i=>String(i.component).toLowerCase()));
   for(const r of rows){const k=r.component.toLowerCase();if(seen.has(k)||existing.has(k))return alert(`Duplicate component "${r.component}" for ${p.name}. Remove the duplicate before saving.`);seen.add(k)}
-  try{const result=await api('/api/inventory-items',{productId:p.id,items:rows});closeModal();await reload();alert(`Successfully added ${result.imported} components to ${p.name}.`)}catch(e){alert('Could not save components: '+e.message)}
+  try{const result=await api('/api/inventory-items',{productId:p.id,items:rows});closeModal();await reload();if(result.jobId&&window.monitorInventoryUploadScan)window.monitorInventoryUploadScan(result.jobId).catch(error=>console.warn('Impact scan monitor:',error.message));alert(`Successfully added ${result.imported} components to ${p.name}.`)}catch(e){alert('Could not save components: '+e.message)}
  });
  addBulkInvRow();syncBulkInvOwner();
 }
@@ -92,7 +92,7 @@ function addBulkInvRow(){
 function syncBulkInvOwner(){const p=(db.products||[]).find(q=>q.id===document.getElementById('bulkInvProduct').value);document.getElementById('bulkInvTeam').value=p?teamName(p.teamId):'';document.getElementById('bulkInvSpoc').value=p?(users.find(u=>u.id===p.spocId)?.username||'Unassigned'):''}
 
 async function editInventory(id){const x=db.inventory.find(i=>i.id===id);if(x)showInventory(x)}
-async function removeInventory(id){const x=db.inventory.find(i=>i.id===id);if(!x)return;if(!confirm(`Remove ${x.component} from ${x.product} inventory?`))return;try{await api('/api/inventory-items/'+id,null,'DELETE');await reload()}catch(e){alert('Could not remove component: '+e.message)}}
+async function removeInventory(id){const x=db.inventory.find(i=>i.id===id);if(!x)return;if(!confirm(`Remove ${x.component} from ${x.product} inventory?`))return;try{const result=await api('/api/inventory-items/'+id,null,'DELETE');await reload();if(result.jobId&&window.monitorInventoryUploadScan)window.monitorInventoryUploadScan(result.jobId).catch(error=>console.warn('Impact scan monitor:',error.message))}catch(e){alert('Could not remove component: '+e.message)}}
 
 function importCsv(kind){window.importKind=kind;document.getElementById('csvFile').click()}
 function parseCsv(t){let rows=[],r=[],v='',q=false;for(let i=0;i<t.length;i++){let c=t[i];if(c==='"'&&q&&t[i+1]==='"'){v+='"';i++}else if(c==='"')q=!q;else if(c===','&&!q){r.push(v);v=''}else if((c==='\n'||c==='\r')&&!q){if(c==='\r'&&t[i+1]==='\n')i++;r.push(v);if(r.some(x=>x.trim()))rows.push(r);r=[];v=''}else v+=c}r.push(v);if(r.some(x=>x.trim()))rows.push(r);return rows}
