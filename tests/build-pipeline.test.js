@@ -268,3 +268,17 @@ test('frontend feature scripts remain small enough to review independently', () 
     assert.ok(size < 25000, name + ' should remain below 25 KB');
   }
 });
+
+
+test('inventory analysis polling reads shared PostgreSQL status and avoids redundant table redraws', () => {
+  const relationalStore = read('src/storage/relational-workspace-store.js');
+  const postgresStore = read('src/storage/postgres-state-store.js');
+
+  assert.ok(relationalStore.includes('async function getInventoryAnalysisStatus'));
+  assert.ok(postgresStore.includes('relationalWorkspaceStore.getInventoryAnalysisStatus(sql, options)'));
+  assert.ok(server.includes('postgresStateStore.getInventoryAnalysisStatus'));
+  assert.ok(server.includes('Read analysis state from PostgreSQL'));
+  assert.ok(componentUi.includes('const snapshotChanged=nextSnapshotKey!==lastSnapshotKey'));
+  assert.ok(componentUi.includes('if(snapshotChanged){'));
+  assert.ok(componentUi.includes('Avoid rebuilding the tables on every two-second poll'));
+});

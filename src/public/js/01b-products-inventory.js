@@ -46,7 +46,7 @@ async function monitorInventoryImpactJobs(componentIds){
  if(!ids.length)return;
  const query='/api/inventory-analysis-status?ids='+encodeURIComponent(ids.join(','));
  const idSet=new Set(ids);
- let completed=false;
+ let completed=false,lastSnapshotKey='';
  for(let attempt=0;attempt<300;attempt++){
   if(attempt)await new Promise(resolve=>window.setTimeout(resolve,2000));
   try{
@@ -56,15 +56,34 @@ async function monitorInventoryImpactJobs(componentIds){
     for(const item of incoming)byId.set(String(item.id||''),item);
     return [...byId.values()];
    };
+   const nextSnapshotKey=JSON.stringify({
+    items:items.map(item=>[
+     item.id,item.analysisStatus,item.analysisError,item.analysisMatchCount,
+     item.analysisCompletedAt,item.analysisFailedAt,item.updatedAt
+    ]),
+    results:(payload.results||[]).map(result=>[
+     result.id,result.inventoryItemId,result.verdict,result.status,result.priority,
+     result.assignedTo,result.updatedAt,result.cvss,result.epss
+    ])
+   });
+   const snapshotChanged=nextSnapshotKey!==lastSnapshotKey;
+   lastSnapshotKey=nextSnapshotKey;
    db.inventory=merge(db.inventory,items.filter(item=>!item.scope||item.scope==='product'));
    db.onPremInventory=merge(db.onPremInventory,items.filter(item=>item.scope==='onprem'));
    db.results=(db.results||[]).filter(result=>!idSet.has(String(result.inventoryItemId||'')))
     .concat((payload.results||[]));
    if(payload.updatedAt)db.updatedAt=payload.updatedAt;
-   if(typeof renderInventoryTable==='function')renderInventoryTable();
-   if(typeof renderImpactResultsTable==='function')renderImpactResultsTable();
-   const active=document.querySelector('.page.active');
-   if(active&&active.id==='dashboard'&&typeof render==='function')render();
+   // Avoid rebuilding the tables on every two-second poll. Repaint only when
+   // the component state or its findings actually change.
+   if(snapshotChanged){
+    const active=document.querySelector('.page.active');
+    const inventoryPanel=document.querySelector('#products [data-module-panel="inventory"]');
+    if(active&&active.id==='products'&&inventoryPanel&&!inventoryPanel.hidden&&typeof renderInventoryTable==='function')
+     await renderInventoryTable();
+    if(active&&active.id==='results'&&typeof renderImpactResultsTable==='function')
+     await renderImpactResultsTable();
+    if(active&&active.id==='dashboard'&&typeof render==='function')render();
+   }
    const pending=items.some(item=>['Pending','Processing','Queued'].includes(String(item.analysisStatus||'')));
    if(items.length&& !pending){
     completed=true;
