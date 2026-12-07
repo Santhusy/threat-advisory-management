@@ -598,6 +598,13 @@ function createPostgresStateStore(options = {}) {
     return withConnectionRetry('list-relational-inventory', () => relationalWorkspaceStore.listInventory(sql, options));
   }
 
+  async function getInventoryAnalysisStatus(options = {}) {
+    if (!initialized) throw new Error('PostgreSQL state store has not been initialized.');
+    return withConnectionRetry('inventory-analysis-status', () =>
+      relationalWorkspaceStore.getInventoryAnalysisStatus(sql, options)
+    );
+  }
+
   async function listImpactResults(options = {}) {
     if (!initialized) throw new Error('PostgreSQL state store has not been initialized.');
     return withConnectionRetry('list-relational-impact-results', () => relationalWorkspaceStore.listImpactResults(sql, options));
@@ -713,6 +720,7 @@ function createPostgresStateStore(options = {}) {
     checkHealth,
     listProducts,
     listInventory,
+    getInventoryAnalysisStatus,
     listImpactResults,
     close
   };
