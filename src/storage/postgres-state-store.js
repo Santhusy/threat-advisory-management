@@ -12,6 +12,62 @@ function decodePayload(value) {
 }
 
 function createDisabledStore() {
+  const jobs = new Map();
+  const snapshot = job => job ? { ...job } : null;
+  async function enqueueImpactJobs(items = []) {
+    const queued = [];
+    for (const item of items) {
+      const key = String(item.jobKey || '');
+      if (!key) continue;
+      let job = [...jobs.values()].find(row => row.jobKey === key);
+      if (!job) {
+        job = { ...item, status: 'Pending', attempts: 0, maxAttempts: Number(item.maxAttempts) || 4,
+          availableAt: Date.now(), lockedBy: '', lockedAt: 0, lastError: '', createdAt: new Date().toISOString() };
+        jobs.set(job.jobId, job);
+      }
+      queued.push(snapshot(job));
+    }
+    return queued;
+  }
+  async function claimImpactJob(workerId, leaseMs = 600000) {
+    const now = Date.now();
+    for (const job of jobs.values()) {
+      if (job.status === 'Processing' && Number(job.lockedAt) + leaseMs < now) {
+        if (job.attempts >= job.maxAttempts) {
+          job.status = 'Failed';
+          job.lastError = job.lastError || 'Worker lease expired after maximum attempts.';
+        } else job.status = 'Pending';
+        job.lockedBy = '';
+        job.lockedAt = 0;
+      }
+    }
+    const job = [...jobs.values()].filter(row => row.status === 'Pending' && Number(row.availableAt) <= now)
+      .sort((a,b) => Number(a.availableAt)-Number(b.availableAt) || String(a.createdAt).localeCompare(String(b.createdAt)))[0];
+    if (!job) return null;
+    job.status = 'Processing'; job.attempts += 1; job.lockedBy = String(workerId); job.lockedAt = now;
+    return snapshot(job);
+  }
+  async function completeImpactJob(jobId, workerId) {
+    const job = jobs.get(String(jobId));
+    if (!job || job.status !== 'Processing' || job.lockedBy !== String(workerId)) return false;
+    Object.assign(job, { status: 'Completed', lockedBy: '', lockedAt: 0, completedAt: new Date().toISOString(), lastError: '' });
+    return true;
+  }
+  async function failImpactJob(jobId, workerId, error) {
+    const job = jobs.get(String(jobId));
+    if (!job || job.status !== 'Processing' || job.lockedBy !== String(workerId)) return null;
+    const retry = job.attempts < job.maxAttempts;
+    Object.assign(job, { status: retry ? 'Pending' : 'Failed', lockedBy: '', lockedAt: 0,
+      availableAt: Date.now() + (retry ? Math.min(900000, 1000 * (2 ** job.attempts)) : 0),
+      lastError: String(error && error.message || error || 'Impact analysis failed.').slice(0, 1000) });
+    return snapshot(job);
+  }
+  async function heartbeatImpactJob(jobId, workerId) {
+    const job = jobs.get(String(jobId));
+    if (!job || job.status !== 'Processing' || job.lockedBy !== String(workerId)) return false;
+    job.lockedAt = Date.now();
+    return true;
+  }
   return {
     enabled: false,
     initialize: async initialDocuments => ({ documents: { ...initialDocuments }, importedKeys: [] }),
@@ -24,9 +80,15 @@ function createDisabledStore() {
     getSession: async () => null,
     deleteSession: async () => {},
     deleteSessionsForUser: async () => {},
+    persistDocumentAndEnqueueImpactJobs: async (_key, _value, items) => enqueueImpactJobs(items),
+    enqueueImpactJobs,
+    claimImpactJob,
+    completeImpactJob,
+    failImpactJob,
+    heartbeatImpactJob,
     hasPendingWrites: () => false,
     flush: async () => {},
-    getStatus: () => ({ mode: 'json', initialized: false, pendingDocuments: 0, importedKeys: [] }),
+    getStatus: () => ({ mode: 'json', initialized: false, pendingDocuments: 0, importedKeys: [], impactJobs: [...jobs.values()].map(snapshot) }),
     close: async () => {}
   };
 }
@@ -81,6 +143,30 @@ function createPostgresStateStore(options = {}) {
       )
     `;
     await sql`CREATE INDEX IF NOT EXISTS threavise_app_sessions_user_id_idx ON threavise_app_sessions (user_id)`;
+    await sql`
+      CREATE TABLE IF NOT EXISTS threavise_impact_jobs (
+        job_id TEXT PRIMARY KEY,
+        job_key TEXT NOT NULL UNIQUE,
+        component_id TEXT NOT NULL,
+        inventory_revision TEXT NOT NULL,
+        product TEXT NOT NULL DEFAULT '',
+        component TEXT NOT NULL DEFAULT '',
+        scope TEXT NOT NULL DEFAULT 'product',
+        source TEXT NOT NULL DEFAULT 'inventory',
+        status TEXT NOT NULL DEFAULT 'Pending',
+        attempts INTEGER NOT NULL DEFAULT 0,
+        max_attempts INTEGER NOT NULL DEFAULT 4,
+        available_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        locked_by TEXT NOT NULL DEFAULT '',
+        locked_at TIMESTAMPTZ,
+        last_error TEXT NOT NULL DEFAULT '',
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        completed_at TIMESTAMPTZ
+      )
+    `;
+    await sql`CREATE INDEX IF NOT EXISTS threavise_impact_jobs_ready_idx ON threavise_impact_jobs (status, available_at, created_at)`;
+    await sql`CREATE INDEX IF NOT EXISTS threavise_impact_jobs_component_idx ON threavise_impact_jobs (component_id, created_at DESC)`;
 
     const initialEntries = Object.entries(initialDocuments);
     const imported = [];
@@ -123,6 +209,133 @@ function createPostgresStateStore(options = {}) {
     initialized = true;
     lastError = null;
     return { documents: Object.fromEntries(documents), importedKeys: [...importedKeys] };
+  }
+
+  function mapImpactJob(row) {
+    if (!row) return null;
+    return {
+      jobId: String(row.job_id), jobKey: String(row.job_key), componentId: String(row.component_id),
+      inventoryRevision: String(row.inventory_revision), product: String(row.product || ''),
+      component: String(row.component || ''), scope: String(row.scope || 'product'),
+      source: String(row.source || 'inventory'), status: String(row.status || 'Pending'),
+      attempts: Number(row.attempts) || 0, maxAttempts: Number(row.max_attempts) || 4,
+      lastError: String(row.last_error || ''), lockedBy: String(row.locked_by || ''),
+      createdAt: row.created_at instanceof Date ? row.created_at.toISOString() : String(row.created_at || '')
+    };
+  }
+
+  async function insertImpactJobs(transaction, items = []) {
+    for (const item of items) {
+      if (!item || !item.jobId || !item.jobKey || !item.componentId || !item.inventoryRevision) continue;
+      await transaction`
+        INSERT INTO threavise_impact_jobs
+          (job_id, job_key, component_id, inventory_revision, product, component, scope, source, max_attempts)
+        VALUES
+          (${String(item.jobId)}, ${String(item.jobKey)}, ${String(item.componentId)},
+           ${String(item.inventoryRevision)}, ${String(item.product || '')},
+           ${String(item.component || '')}, ${String(item.scope || 'product')},
+           ${String(item.source || 'inventory')}, ${Math.max(1, Number(item.maxAttempts) || 4)})
+        ON CONFLICT (job_key) DO NOTHING
+      `;
+    }
+  }
+
+  async function enqueueImpactJobs(items = []) {
+    if (!initialized) throw new Error('PostgreSQL state store has not been initialized.');
+    if (!Array.isArray(items) || !items.length) return [];
+    await sql.begin(transaction => insertImpactJobs(transaction, items));
+    return items.map(item => ({ ...item, status: 'Pending' }));
+  }
+
+  async function persistDocumentAndEnqueueImpactJobs(key, value, items = []) {
+    if (!initialized) throw new Error('PostgreSQL state store has not been initialized.');
+    const stateKey = String(key);
+    const payload = JSON.stringify(value);
+    if (payload === undefined) throw new TypeError('State document ' + stateKey + ' cannot be serialized.');
+    await sql.begin(async transaction => {
+      await transaction`
+        INSERT INTO threavise_app_state (state_key, payload, updated_at)
+        VALUES (${stateKey}, ${payload}::jsonb, NOW())
+        ON CONFLICT (state_key)
+        DO UPDATE SET payload = EXCLUDED.payload, updated_at = NOW()
+      `;
+      await insertImpactJobs(transaction, items);
+    });
+    documents.set(stateKey, value);
+    pending.delete(stateKey);
+    lastError = null;
+    lastPersistedAt = new Date().toISOString();
+    return items.map(item => ({ ...item, status: 'Pending' }));
+  }
+
+  async function claimImpactJob(workerId, leaseMs = 600000) {
+    if (!initialized) throw new Error('PostgreSQL state store has not been initialized.');
+    const worker = String(workerId || '');
+    if (!worker) throw new TypeError('Impact worker ID is required.');
+    const expiredBefore = new Date(Date.now() - Math.max(1000, Number(leaseMs) || 600000));
+    await sql`
+      UPDATE threavise_impact_jobs
+      SET status = 'Failed', locked_by = '', locked_at = NULL, updated_at = NOW(),
+          last_error = CASE WHEN last_error = '' THEN 'Worker lease expired after maximum attempts.' ELSE last_error END
+      WHERE status = 'Processing' AND locked_at < ${expiredBefore} AND attempts >= max_attempts
+    `;
+    const rows = await sql`
+      WITH candidate AS (
+        SELECT job_id
+        FROM threavise_impact_jobs
+        WHERE attempts < max_attempts
+          AND ((status = 'Pending' AND available_at <= NOW())
+            OR (status = 'Processing' AND locked_at < ${expiredBefore}))
+        ORDER BY available_at ASC, created_at ASC
+        FOR UPDATE SKIP LOCKED
+        LIMIT 1
+      )
+      UPDATE threavise_impact_jobs AS job
+      SET status = 'Processing', attempts = job.attempts + 1,
+          locked_by = ${worker}, locked_at = NOW(), updated_at = NOW()
+      FROM candidate
+      WHERE job.job_id = candidate.job_id
+      RETURNING job.*
+    `;
+    return mapImpactJob(rows[0]);
+  }
+
+  async function completeImpactJob(jobId, workerId) {
+    if (!initialized) throw new Error('PostgreSQL state store has not been initialized.');
+    const rows = await sql`
+      UPDATE threavise_impact_jobs
+      SET status = 'Completed', locked_by = '', locked_at = NULL,
+          last_error = '', completed_at = NOW(), updated_at = NOW()
+      WHERE job_id = ${String(jobId)} AND status = 'Processing' AND locked_by = ${String(workerId)}
+      RETURNING job_id
+    `;
+    return rows.length > 0;
+  }
+
+  async function failImpactJob(jobId, workerId, error) {
+    if (!initialized) throw new Error('PostgreSQL state store has not been initialized.');
+    const retryAt = new Date(Date.now() + 60000);
+    const rows = await sql`
+      UPDATE threavise_impact_jobs
+      SET status = CASE WHEN attempts < max_attempts THEN 'Pending' ELSE 'Failed' END,
+          available_at = CASE WHEN attempts < max_attempts THEN ${retryAt} ELSE available_at END,
+          locked_by = '', locked_at = NULL, updated_at = NOW(),
+          last_error = ${String(error && error.message || error || 'Impact analysis failed.').slice(0, 1000)}
+      WHERE job_id = ${String(jobId)} AND status = 'Processing' AND locked_by = ${String(workerId)}
+      RETURNING *
+    `;
+    return mapImpactJob(rows[0]);
+  }
+
+  async function heartbeatImpactJob(jobId, workerId) {
+    if (!initialized) throw new Error('PostgreSQL state store has not been initialized.');
+    const rows = await sql`
+      UPDATE threavise_impact_jobs
+      SET locked_at = NOW(), updated_at = NOW()
+      WHERE job_id = ${String(jobId)} AND status = 'Processing' AND locked_by = ${String(workerId)}
+      RETURNING job_id
+    `;
+    return rows.length > 0;
   }
 
   async function upsertSession(key, userId, expiresAt) {
@@ -255,6 +468,12 @@ function createPostgresStateStore(options = {}) {
     getSession,
     deleteSession,
     deleteSessionsForUser,
+    persistDocumentAndEnqueueImpactJobs,
+    enqueueImpactJobs,
+    claimImpactJob,
+    completeImpactJob,
+    failImpactJob,
+    heartbeatImpactJob,
     hasPendingWrites: () => pending.size > 0 || !!flushing,
     flush,
     getStatus,
