@@ -11,12 +11,13 @@
  async function poll(){
   if(gate.pollBusy||typeof token==='undefined'||!token)return;gate.pollBusy=true;
   try{var states=await Promise.all([request('/api/feeds/status'),request('/api/scan/status')]),feed=states[0],scan=states[1],wasFeed=gate.feedRunning,wasScan=gate.scanRunning;
+   window.dispatchEvent(new CustomEvent('threavise:feed-status',{detail:feed}));
    gate.feedRunning=!!feed.running;gate.scanRunning=!!scan.running;gate.paused=gate.feedRunning||gate.scanRunning;
    if(wasFeed&&!feed.running&&feed.lastCompletedAt)gate.pendingFeedKey='feed:'+feed.lastCompletedAt;
    if(wasScan&&!scan.running&&scan.status==='Completed'&&scan.lastCompletedAt)gate.pendingScanKey='scan:'+scan.jobId+':'+scan.lastCompletedAt;
    if(!gate.paused){if(gate.pendingFeedKey){var fk=gate.pendingFeedKey;gate.pendingFeedKey=null;await window.refreshThreaviseDataOnce(fk)}if(gate.pendingScanKey){var sk=gate.pendingScanKey;gate.pendingScanKey=null;await window.refreshThreaviseDataOnce(sk)}}
   }catch(error){console.warn('Operation status polling failed:',error.message)}finally{gate.pollBusy=false}
  }
- window.setInterval(poll,2000);poll();window.addEventListener('focus',poll);document.addEventListener('visibilitychange',function(){if(!document.hidden)poll()});
+ window.setInterval(poll,4000);poll();window.addEventListener('focus',poll);window.addEventListener('threavise:login',poll);document.addEventListener('visibilitychange',function(){if(!document.hidden)poll()});
 })();
 /* threavise-operation-refresh-coordinator-v1 */
