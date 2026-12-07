@@ -35,6 +35,13 @@ required_files=(
   "src/services/team-access.js"
   "src/storage/postgres-state-store.js"
   "src/public/index.html"
+  "frontend/package.json"
+  "frontend/index.html"
+  "frontend/vite.config.js"
+  "frontend/src/main.jsx"
+  "frontend/src/App.jsx"
+  "frontend/src/api.js"
+  "frontend/src/styles.css"
   "src/public/css/app.css"
 )
 
