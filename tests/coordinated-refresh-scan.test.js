@@ -21,7 +21,7 @@ test('feed-triggered impact scans are queued through the shared impact scan sche
 });
 
 test('inventory changes are saved with durable per-component jobs', () => {
-  const store = readServiceSource('../storage/postgres-state-store.js');
+  const store = fs.readFileSync('src/storage/postgres-state-store.js', 'utf8');
   const worker = readServiceSource('inventory-impact-worker.js');
   assert.ok(server.includes('persistInventoryAndQueueImpact'));
   assert.ok(server.includes("persistInventoryAndQueueImpact(added,'inventory-add')"));
