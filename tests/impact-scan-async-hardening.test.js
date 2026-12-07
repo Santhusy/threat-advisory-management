@@ -18,20 +18,22 @@ test('impact scan yields to the Node.js event loop in bounded batches', () => {
   assert.ok(start >= 0 && end > start, 'the extracted impact scan implementation must be present');
 
   const scan = scanner.slice(start, end);
-  assert.ok(scan.includes('await new Promise(resolve=>setImmediate(resolve))'), 'scan must yield to the event loop');
-  assert.ok(scan.includes('__impactScanned%5===0'), 'scan must yield after bounded advisory batches');
+  assert.ok(scan.includes('await yieldToEventLoop()'), 'scan preparation and matching must yield to the event loop');
+  assert.ok(scan.includes('__impactScanned%25===0'), 'scan must yield after bounded advisory batches');
   assert.ok(scan.includes('__impactMatches%200===0'), 'scan must yield during large inventory-match batches');
   assert.ok(scan.includes('updateImpactScanProgress('), 'scan must publish progress');
   assert.ok(scan.includes('scanComponents'), 'scan should accept a targeted component set');
   assert.ok(scan.includes('scanAdvisories'), 'scan should evaluate only matching advisories during an inventory upload');
-  assert.ok(scan.includes('allPreviousResults.filter'), 'targeted scans must retain unrelated historical findings without copying the full result set');
-  assert.ok(scan.includes('for(const old of previousScanResults)'), 'targeted scans should build previous-result maps only from the selected component');
+  assert.ok(scan.includes('const previousScanResults=scanComponents?[]:allPreviousResults'), 'targeted scans should retain unrelated historical findings without copying the full result set');
+  assert.ok(scan.includes('await forEachWithYield(previousScanResults'), 'targeted scans should build previous-result maps in bounded batches');
   assert.ok(scan.includes('advisoryRowsForComponents'), 'component backfills should use the cached advisory identity index');
   assert.ok(scan.includes('if(!scanComponents)dedupeAdvisoryRecords()'), 'component backfills must not deduplicate the complete historical advisory dataset');
+  assert.ok(scanner.includes('async function buildAdvisoryIdentityIndex'), 'large advisory identity indexes must be built asynchronously');
+  assert.ok(scanner.includes('await buildAdvisoryIdentityIndex(rows, norm)'), 'component backfills must wait for the yielding index builder');
   assert.ok(scan.includes('impactIdentityKeys'), 'component matching should include normalized identity aliases');
   assert.ok(
-    scan.includes('filter(x=>!scanComponents||scanComponents.has(norm(x.component)))'),
-    'targeted scans should limit inventory indexing to uploaded components'
+    scan.includes('await forEachWithYield(db.inventory||[]') && scan.includes('await forEachWithYield(db.onPremInventory||[]'),
+    'targeted scans should index only uploaded inventory components in bounded batches'
   );
 });
 
