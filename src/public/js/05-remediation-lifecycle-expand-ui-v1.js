@@ -116,7 +116,7 @@
       } else if(name==='Assignment tracking started' && event.assignedTo) {
         details.push('<div class="impact-lifecycle-detail"><b>Owner:</b> '+escapeHtml(event.assignedTo)+'</div>');
       }
-      if(event.previousStatus || event.status)details.push('<div class="impact-lifecycle-detail"><b>Status:</b> '+escapeHtml((event.previousStatus ? event.previousStatus+' → ' : '')+(event.status || 'Updated'))+'</div>');
+      details.push('<div class="impact-lifecycle-detail"><b>Status:</b> '+escapeHtml((event.previousStatus ? event.previousStatus+' → ' : '')+(event.status || (event.previousStatus ? 'Updated' : 'Not recorded for this event')))+'</div>');
       if(event.patchedVersion)details.push('<div class="impact-lifecycle-detail"><b>Patched version reported:</b> '+escapeHtml(event.patchedVersion)+'</div>');
       if(event.previousVersion!==undefined || event.newVersion!==undefined)details.push('<div class="impact-lifecycle-detail"><b>Inventory version:</b> '+escapeHtml(event.previousVersion || 'Not recorded')+' → '+escapeHtml(event.newVersion || 'Not recorded')+'</div>');
       if(event.comment)details.push('<div class="impact-lifecycle-detail"><b>Comment:</b> '+escapeHtml(event.comment)+'</div>');
