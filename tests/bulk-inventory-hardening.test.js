@@ -48,8 +48,8 @@ test('Inventory CSV upload saves plain UTF-8 rows and leaves impact scanning to 
   assert.ok(html.includes("api('/api/inventory-upload',{csv,teamId,productId,spocId})"));
   assert.ok(html.includes('Run Impact Scan'));
 
-  const start = html.indexOf('const csv=await file.text()');
-  const end = html.indexOf('/* bulk-inventory-text-upload-v1 */', start);
+  const start = html.indexOf('function uploadInventoryCsv()');
+  const end = html.indexOf("document.getElementById('inventoryXlsx').onchange", start);
   const handler = html.slice(start, end);
   assert.equal(handler.includes('arrayBuffer()'), false);
   assert.equal(handler.includes('btoa('), false);
