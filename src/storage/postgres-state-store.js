@@ -47,6 +47,27 @@ function createDisabledStore() {
     job.status = 'Processing'; job.attempts += 1; job.lockedBy = String(workerId); job.lockedAt = now;
     return snapshot(job);
   }
+  async function getNextImpactJobDelay(leaseMs = 600000) {
+    if (!initialized) throw new Error('PostgreSQL state store has not been initialized.');
+    const lease = Math.max(1000, Number(leaseMs) || 600000);
+    const rows = await withConnectionRetry('next-impact-job-delay', () => sql`
+      SELECT MIN(due_at) AS next_at
+      FROM (
+        SELECT available_at AS due_at
+        FROM threavise_impact_jobs
+        WHERE status = 'Pending' AND attempts < max_attempts
+        UNION ALL
+        SELECT locked_at + (${lease} * INTERVAL '1 millisecond') AS due_at
+        FROM threavise_impact_jobs
+        WHERE status = 'Processing' AND attempts < max_attempts AND locked_at IS NOT NULL
+      ) AS scheduled_jobs
+    `);
+    const nextAt = rows[0]?.next_at;
+    if (!nextAt) return null;
+    const timestamp = nextAt instanceof Date ? nextAt.getTime() : Date.parse(nextAt);
+    return Number.isFinite(timestamp) ? Math.max(0, timestamp - Date.now()) : null;
+  }
+
   async function completeImpactJob(jobId, workerId) {
     const job = jobs.get(String(jobId));
     if (!job || job.status !== 'Processing' || job.lockedBy !== String(workerId)) return false;
@@ -68,6 +89,16 @@ function createDisabledStore() {
     job.lockedAt = Date.now();
     return true;
   }
+  async function getNextImpactJobDelay(leaseMs = 600000) {
+    const now = Date.now();
+    const due = [...jobs.values()].flatMap(job => {
+      if (job.attempts >= job.maxAttempts) return [];
+      if (job.status === 'Pending') return [Number(job.availableAt) || now];
+      if (job.status === 'Processing') return [Number(job.lockedAt) + Math.max(1000, Number(leaseMs) || 600000)];
+      return [];
+    });
+    return due.length ? Math.max(0, Math.min(...due) - now) : null;
+  }
   return {
     enabled: false,
     initialize: async initialDocuments => ({ documents: { ...initialDocuments }, importedKeys: [] }),
@@ -86,6 +117,7 @@ function createDisabledStore() {
     completeImpactJob,
     failImpactJob,
     heartbeatImpactJob,
+    getNextImpactJobDelay,
     hasPendingWrites: () => false,
     flush: async () => {},
     getStatus: () => ({ mode: 'json', initialized: false, pendingDocuments: 0, importedKeys: [], impactJobs: [...jobs.values()].map(snapshot) }),
@@ -559,6 +591,7 @@ function createPostgresStateStore(options = {}) {
     completeImpactJob,
     failImpactJob,
     heartbeatImpactJob,
+    getNextImpactJobDelay,
     hasPendingWrites: () => pending.size > 0 || !!flushing,
     flush,
     getStatus,
