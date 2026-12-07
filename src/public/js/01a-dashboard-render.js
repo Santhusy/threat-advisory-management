@@ -84,13 +84,53 @@ if(document.getElementById('inventory')?.classList.contains('active'))renderInve
 if(document.getElementById('results')?.classList.contains('active'))void renderImpactResultsTable();
 }
 
-function renderInventoryTable(){
-const invTeamSelect=document.getElementById('invTeamFilter'),invProductSelect=document.getElementById('invProductFilter');
-if(invTeamSelect){const selected=invTeamSelect.value;invTeamSelect.innerHTML='<option value="">All teams</option>'+teams.map(t=>`<option value="${t.id}">${esc(t.name)}</option>`).join('');invTeamSelect.value=selected}
-if(invProductSelect){const selected=invProductSelect.value;const visibleProducts=(db.products||[]).filter(p=>!invTeamSelect?.value||p.teamId===invTeamSelect.value);invProductSelect.innerHTML='<option value="">All products</option>'+visibleProducts.map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('');invProductSelect.value=selected}
-let iq=(document.getElementById('iq')?.value||'').toLowerCase(),selectedTeam=invTeamSelect?.value||'',selectedProduct=invProductSelect?.value||'',selectedProductName=(db.products||[]).find(p=>p.id===selectedProduct)?.name;
-const filteredInventoryRows=db.inventory.filter(x=>(!selectedTeam||x.teamId===selectedTeam)&&(!selectedProduct||String(x.product).toLowerCase()===String(selectedProductName||'').toLowerCase())&&[x.product,x.component,x.version].join(' ').toLowerCase().includes(iq));
-paginatedTable('invTable','inventory',['Product','Component','Version','Environment','Team','Product SPOC','Analysis status','Actions'],filteredInventoryRows,x=>`<tr><td>${esc(x.product)}</td><td>${esc(x.component)}</td><td>${esc(x.version)}</td><td>${esc(x.environment)}</td><td>${esc(teamName(x.teamId))}</td><td>${esc(users.find(u=>u.id===x.spocId)?.username||'Unassigned')}</td><td>${pill(x.analysisStatus||'Not analyzed')}${x.analysisError?`<div class="sub">${esc(x.analysisError)}</div>`:''}</td><td><button class="btn" onclick="editInventory('${x.id}')">Edit</button> <button class="btn danger" onclick="removeInventory('${x.id}')">Remove</button></td></tr>`)
+let inventoryResultsRequestSequence=0;
+let inventorySearchTimer=null;
+function scheduleInventoryRender(){
+ pageState.inventory=1;
+ if(inventorySearchTimer)window.clearTimeout(inventorySearchTimer);
+ inventorySearchTimer=window.setTimeout(()=>{inventorySearchTimer=null;void renderInventoryTable()},250);
+}
+async function renderInventoryTable(){
+ const host=document.getElementById('invTable');
+ if(!host)return;
+ const requestId=++inventoryResultsRequestSequence;
+ const teamSelect=document.getElementById('invTeamFilter'),productSelect=document.getElementById('invProductFilter');
+ const selectedTeam=teamSelect?.value||'',selectedProduct=productSelect?.value||'';
+ const search=(document.getElementById('iq')?.value||'').trim();
+ const page=Math.max(1,Number(pageState.inventory)||1),pageSize=PAGE_SIZE;
+ const params=new URLSearchParams({teamId:selectedTeam,productId:selectedProduct,q:search,page:String(page),pageSize:String(pageSize)});
+ host.innerHTML='<div class="empty">Loading Product Inventory…</div>';
+ try{
+  const response=await api('/api/inventory-items?'+params.toString(),undefined,'GET',15000);
+  if(requestId!==inventoryResultsRequestSequence)return;
+  const inventory=Array.isArray(response.inventory)?response.inventory:[];
+  const products=Array.isArray(response.products)?response.products:[];
+  db.inventory=inventory;db.products=products;
+  if(Array.isArray(response.teams))teams=response.teams;
+  if(Array.isArray(response.users))users=response.users;
+  if(teamSelect){
+   const selected=teamSelect.value;
+   teamSelect.innerHTML='<option value="">All teams</option>'+teams.map(team=>`<option value="${esc(team.id)}">${esc(team.name)}</option>`).join('');
+   teamSelect.value=selected;
+  }
+  if(productSelect){
+   const selected=productSelect.value;
+   const visibleProducts=products.filter(product=>!selectedTeam||String(product.teamId||'')===selectedTeam);
+   productSelect.innerHTML='<option value="">All products</option>'+visibleProducts.map(product=>`<option value="${esc(product.id)}">${esc(product.name)}</option>`).join('');
+   productSelect.value=selected;
+  }
+  const total=Number(response.total)||0,totalPages=Math.max(1,Math.ceil(total/pageSize));
+  if(page>totalPages){pageState.inventory=totalPages;return renderInventoryTable()}
+  const rows=inventory.map(item=>`<tr><td>${esc(item.product)}</td><td>${esc(item.component)}</td><td>${esc(item.version)}</td><td>${esc(item.environment)}</td><td>${esc(teamName(item.teamId))}</td><td>${esc(users.find(user=>user.id===item.spocId)?.username||'Unassigned')}</td><td>${pill(item.analysisStatus||'Not analyzed')}${item.analysisError?`<div class="sub">${esc(item.analysisError)}</div>`:''}</td><td><button class="btn" onclick="editInventory('${item.id}')">Edit</button> <button class="btn danger" onclick="removeInventory('${item.id}')">Remove</button></td></tr>`);
+  const from=total?(page-1)*pageSize+1:0,to=Math.min(page*pageSize,total);
+  host.innerHTML=table(['Product','Component','Version','Environment','Team','Product SPOC','Analysis status','Actions'],rows)+
+   `<div class="pager" style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 4px;flex-wrap:wrap"><span class="sub">Showing ${from}–${to} of ${total} components · ${pageSize} per page</span><div style="display:flex;align-items:center;gap:6px"><button class="btn" ${page<=1?'disabled':''} onclick="changePage('inventory',${page-1})">Previous</button><span class="sub">Page ${page} of ${totalPages}</span><button class="btn" ${page>=totalPages?'disabled':''} onclick="changePage('inventory',${page+1})">Next</button></div></div>`;
+ }catch(error){
+  if(requestId!==inventoryResultsRequestSequence)return;
+  host.innerHTML='<div class="notice" role="alert">Unable to load Product Inventory: '+esc(error.message||error)+'. Retry by reopening this module.</div>';
+  console.error('Product Inventory query failed:',error);
+ }
 }
 
 let impactResultsRequestSequence=0;
