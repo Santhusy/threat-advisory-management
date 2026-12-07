@@ -785,7 +785,7 @@ if(['Patch Applied','Patched','Validation Pending'].includes(r.status)&&inventor
   inventoryTarget.versionUpdatedByTeamId=r.teamId||'';
   inventoryTarget.versionUpdateSource='Impact Results patch report';
   db.auditLog=Array.isArray(db.auditLog)?db.auditLog:[];
-  db.auditLog.unshift({id:crypto.randomUUID(),event:'Product Inventory version updated',action:'Version Updated',resultId:r.id,cve:r.cve||r.advisoryId||'',product:inventoryTarget.product||r.product||'',component:inventoryTarget.component||r.matched||r.component||'',environment:inventoryTarget.environment||r.environment||'unspecified',teamId:r.teamId||'',teamName:(teams.find(t=>t.id===r.teamId)||{}).name||'Unassigned',previousVersion:previousInventoryVersion,newVersion:inventoryReportVersion,changedBy:r.patchReportedBy||'Assigned owning team',changedAt:inventoryVersionUpdateAt,source:'Impact Results patch report'});
+  db.auditLog.unshift({id:crypto.randomUUID(),event:'Product Inventory version updated',action:'Version Updated',resultId:r.id,cve:r.cve||r.advisoryId||'',product:inventoryTarget.product||r.product||'',component:inventoryTarget.component||r.matched||r.component||'',environment:inventoryTarget.environment||r.environment||'unspecified',teamId:r.teamId||'',teamName:(teams.find(t=>t.id===r.teamId)||{}).name||'Unassigned',previousStatus:before.status,status:r.status||'Open',previousVersion:previousInventoryVersion,newVersion:inventoryReportVersion,changedBy:r.patchReportedBy||'Assigned owning team',changedAt:inventoryVersionUpdateAt,source:'Impact Results patch report'});
   db.auditLog=db.auditLog.slice(0,5000);
  }
  r.inventoryPreviousVersion=previousInventoryVersion;
