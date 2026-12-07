@@ -545,11 +545,20 @@ function ImpactResultsPage({ user }) {
       const link = document.createElement("a"); link.href = url; link.download = "threat-advisory-impact-report.csv"; link.click(); URL.revokeObjectURL(url);
     } catch (requestError) { setError(shortError(requestError)); }
   }
+  async function runImpactScan() {
+    setBusy(true); setError(""); setNotice("");
+    try {
+      await api("/api/scan", { method: "POST", body: {} });
+      setNotice("Impact scan completed. Latest findings have been refreshed.");
+      setPage(1); await load();
+    } catch (requestError) { setError(shortError(requestError)); }
+    finally { setBusy(false); }
+  }
   const pageCount = Math.max(1, Math.ceil((result.total || 0) / 50));
   return (
     <section>
       <PageHeading eyebrow="VULNERABILITY MATCHING" title="Impact Results" description="Review component matches, prioritise CVEs and track remediation status."
-        actions={<button type="button" className="secondary-button" onClick={exportResults}>Export CSV</button>} />
+        actions={<><button type="button" className="secondary-button" onClick={exportResults}>Export CSV</button>{writable && <button type="button" className="primary-button" onClick={runImpactScan} disabled={busy}>{busy ? "Scanning…" : "Re-run impact scan"}</button>}</>} />
       <ModuleError error={error} retry={load} />
       {notice && <div className="success-notice">{notice}<button type="button" onClick={() => setNotice("")}>Dismiss</button></div>}
       <Card title="Findings" description={result.total.toLocaleString() + " result(s) · server-side filtering and pagination"}>
