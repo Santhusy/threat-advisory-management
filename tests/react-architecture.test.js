@@ -130,3 +130,77 @@ test('React is the default workspace and the legacy interface remains available'
   assert.ok(frontendReadme.includes('previous interface remains available at `/legacy/`'));
   assert.ok(frontendReadme.includes('No database reset or data migration'));
 });
+
+
+test('React restores standalone legacy workspace modules and access boundaries', () => {
+  const app = read('frontend/src/App.jsx');
+  const modules = read('frontend/src/ModulePages.jsx');
+  for (const id of ['sources', 'notifications', 'priority', 'teams', 'reports', 'configurations']) {
+    assert.ok(app.includes('id: "' + id + '"'), 'Missing React navigation entry: ' + id);
+    assert.ok(modules.includes('case "' + id + '"'), 'Missing React module route: ' + id);
+  }
+  assert.ok(app.includes('item.superAdmin'));
+  assert.ok(modules.includes('initialTab="teams"'));
+  assert.ok(modules.includes('initialTab="settings"'));
+  assert.ok(modules.includes('function ThreatIntelligencePage({ user, section = "feeds" })'));
+  assert.ok(modules.includes('function RemediationPage({ user, section = "remediation" })'));
+});
+
+test('React source catalog includes persisted feed history and full feed configuration', () => {
+  const modules = read('frontend/src/ModulePages.jsx');
+  const feedRoutes = read('src/routes/feeds.js');
+  assert.ok(modules.includes('api("/api/feed-history")'));
+  assert.ok(modules.includes('api("/api/config")'));
+  assert.ok(modules.includes('api("/api/feeds/test-rss"'));
+  assert.ok(modules.includes('api("/api/source-test"'));
+  assert.ok(modules.includes('Source refresh history'));
+  assert.ok(modules.includes('Feed configuration'));
+  assert.ok(modules.includes('EPSS synchronization'));
+  assert.ok(feedRoutes.includes("u.pathname === '/api/feed-history'"));
+  assert.ok(feedRoutes.includes("requireRole(a, res, ['admin'])"));
+  assert.ok(feedRoutes.includes('db.feedLog'));
+});
+
+test('React notification and remediation screens retain status updates, reminders and audit history', () => {
+  const modules = read('frontend/src/ModulePages.jsx');
+  const server = read('src/server.js');
+  assert.ok(modules.includes('api("/api/admin/impact-email-settings"'));
+  assert.ok(modules.includes('api("/api/admin/impact-reminder"'));
+  assert.ok(modules.includes('api("/api/remediation/history?resultId="'));
+  assert.ok(modules.includes('Remediation history · '));
+  assert.ok(modules.includes('previousStatus'));
+  assert.ok(modules.includes('patchedVersion'));
+  assert.ok(modules.includes('function saveRow(row)'));
+  assert.ok(server.includes("u.pathname==='/api/remediation/history'"));
+  assert.ok(server.includes("u.pathname==='/api/result'"));
+});
+
+test('React workspace uses the existing brand asset and dedicated operational UI styles', () => {
+  const app = read('frontend/src/App.jsx');
+  const styles = read('frontend/src/styles.css');
+  assert.ok(app.includes('src="/threavise-logo.webp"'));
+  assert.ok(styles.includes('.brand-logo-image'));
+  assert.ok(styles.includes('.feed-log-details'));
+  assert.ok(styles.includes('.audit-timeline'));
+  assert.ok(styles.includes('.settings-toggle-grid'));
+});
+
+
+test('React Reports restores legacy custom ranges, monthly/quarterly/yearly grouping and report detail', () => {
+  const modules = read('frontend/src/ModulePages.jsx');
+  const styles = read('frontend/src/styles.css');
+  const start = modules.indexOf('function ReportsPage({ user }) {');
+  const end = modules.indexOf('\nfunction AdministrationPage', start);
+  assert.ok(start >= 0 && end > start);
+  const reports = modules.slice(start, end);
+  for (const option of ['current-year', 'previous-year', 'custom', 'monthly', 'quarterly', 'yearly']) {
+    assert.ok(reports.includes('"' + option + '"'), 'Missing report filter option: ' + option);
+  }
+  for (const feature of ['data?.auditLog', 'Severity distribution', 'Findings by team', 'Findings by product', 'Potential duplicate groups', 'Missing inventory information', 'Identified vs. verified patched', 'Period-end vulnerability position']) {
+    assert.ok(reports.includes(feature), 'Missing report view: ' + feature);
+  }
+  assert.ok(reports.includes('findingScope === "affected-and-verified-patched"'));
+  assert.ok(reports.includes('downloadTable("Threavise_Report_" + report, exportRows, true)'));
+  assert.ok(styles.includes('.reports-trend-chart'));
+  assert.ok(styles.includes('.reports-data-note'));
+});

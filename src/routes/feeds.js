@@ -276,6 +276,21 @@ async function handleFeedRoutes(context = {}) {
     return true;
   }
 
+  if (req.method === 'GET' && u.pathname === '/api/feed-history') {
+    if (!requireRole(a, res, ['admin'])) return true;
+    const items = (Array.isArray(db.feedLog) ? db.feedLog : []).slice(0, 25).map(entry => ({
+      source: String(entry.source || 'Threat feed refresh'),
+      time: entry.time || null,
+      candidates: Number(entry.candidates) || 0,
+      added: Number(entry.added) || 0,
+      updated: Number(entry.updated) || 0,
+      removed: Number(entry.removed) || 0,
+      log: Array.isArray(entry.log) ? entry.log.slice(-30).map(line => String(line)) : []
+    }));
+    send(res, 200, {items});
+    return true;
+  }
+
   if (req.method === 'GET' && u.pathname === '/api/source-catalog') {
     if (!requireRole(a, res, ['admin'])) return true;
     send(res, 200, {sources: [
