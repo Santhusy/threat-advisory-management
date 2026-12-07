@@ -20,6 +20,12 @@ const feedStatusUi = read('src/public/js/08-global-feed-refresh-status-ui-v1.js'
 const refreshCoordinator = read('src/public/js/11-threavise-operation-refresh-coordinator.js');
 const appStyles = read('src/public/css/app.css');
 const componentUi = read('src/public/js/01b-products-inventory.js');
+const feedIngestion = read('src/services/feed-ingestion.js');
+const impactScanner = read('src/services/impact-scanner.js');
+const relationalStore = read('src/storage/relational-workspace-store.js');
+const postgresStore = read('src/storage/postgres-state-store.js');
+const liveRefreshUi = read('src/public/js/04-dashboard-live-refresh-script.js');
+const operationCoordinator = read('src/public/js/11-threavise-operation-refresh-coordinator.js');
 
 test('build uses tracked source files and no longer extracts the embedded ZIP', () => {
   assert.ok(buildScript.includes('cp -a src/public/. public/'));
@@ -281,4 +287,51 @@ test('inventory analysis polling reads shared PostgreSQL status and avoids redun
   assert.ok(componentUi.includes('const snapshotChanged=nextSnapshotKey!==lastSnapshotKey'));
   assert.ok(componentUi.includes('if(snapshotChanged){'));
   assert.ok(componentUi.includes('Avoid rebuilding the tables on every two-second poll'));
+});
+
+
+test('feed refresh reconciles stale advisory data only after successful source fetches and preserves inventory', () => {
+  assert.ok(feedIngestion.includes('function reconcileAdvisoryRetention'));
+  assert.ok(feedIngestion.includes('enabledSources:enabledCoreSources'));
+  assert.ok(feedIngestion.includes('successfulSources:successfulCoreSources'));
+  assert.ok(feedIngestion.includes('kevIds:kevCatalogIds'));
+  assert.ok(feedIngestion.includes('euvdIds:euvdSet'));
+  assert.ok(feedIngestion.includes('Retention cleanup skipped'));
+  assert.ok(feedIngestion.includes('await flushPersistence()'));
+  assert.ok(feedIngestion.includes('removed:retention.removedAdvisories||0'));
+  assert.ok(!feedIngestion.includes('db.inventory=db.inventory.filter'));
+});
+
+test('inventory rows are not deleted by collection snapshot reconciliation', () => {
+  const inventoryWriter = relationalStore.slice(
+    relationalStore.indexOf('async function upsertInventory'),
+    relationalStore.indexOf('async function upsertAdvisories')
+  );
+  assert.ok(inventoryWriter.includes('must never infer deletion from a missing item'));
+  assert.equal(inventoryWriter.includes('DELETE FROM threavise_inventory_components'), false);
+  assert.ok(postgresStore.includes('async function deleteInventoryItems'));
+  assert.ok(server.includes('await postgresStateStore.deleteInventoryItems([id])'));
+});
+
+test('impact scan completion waits for durable result persistence', () => {
+  assert.ok(impactScanner.includes('flushPersistence, processImpactEmailOutbox'));
+  assert.ok(impactScanner.includes("if(typeof flushPersistence==='function')await flushPersistence()"));
+});
+
+test('routine page refresh uses lightweight revision checks and module-specific data APIs', () => {
+  assert.ok(server.includes("u.pathname==='/api/workspace/revision'"));
+  assert.ok(postgresStore.includes('relationalWorkspaceStore.getWorkspaceUpdatedAt(sql)'));
+  assert.ok(liveRefreshUi.includes("feedSafeApiRequest('/api/workspace/revision')"));
+  assert.ok(liveRefreshUi.includes('window.refreshVisibleModuleData=refreshVisibleModuleData'));
+  assert.ok(liveRefreshUi.includes("if(pageId==='dashboard')"));
+  assert.ok(operationCoordinator.includes("scan.status==='Queued'"));
+  assert.ok(operationCoordinator.includes('window.refreshVisibleModuleData()'));
+});
+
+test('administrator module data is loaded when opened instead of blocking sign-in boot', () => {
+  const bootStart = appCore.indexOf('async function boot(profile)');
+  const bootEnd = appCore.indexOf('function canEdit()', bootStart);
+  const boot = appCore.slice(bootStart, bootEnd);
+  assert.equal(boot.includes('Promise.allSettled(jobs.map(fn=>fn()))'), false);
+  assert.ok(boot.includes('window.__threaviseKnownWorkspaceRevision'));
 });
