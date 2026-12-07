@@ -152,6 +152,7 @@ test('React source catalog includes persisted feed history and full feed configu
   assert.ok(modules.includes('api("/api/feed-history")'));
   assert.ok(modules.includes('api("/api/config")'));
   assert.ok(modules.includes('api("/api/feeds/test-rss"'));
+  assert.ok(modules.includes('api("/api/source-test"'));
   assert.ok(modules.includes('Source refresh history'));
   assert.ok(modules.includes('Feed configuration'));
   assert.ok(modules.includes('EPSS synchronization'));
