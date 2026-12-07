@@ -22,6 +22,12 @@ This repository contains deployment preparation files. Do not deploy this applic
 
 Do not commit `data/`, `.env`, passwords, API keys or user records. This note is not a production security certification.
 
+## Node.js app-hosting build
+
+- The root `package.json` exposes `npm run build` and runs `bash build.sh` so app-hosting platforms can build the React assets before starting the Node.js server.
+- The build creates `public/react/index.html` and its assets; `npm start` then serves the React application at `/`.
+- If the React build output is missing, `/` falls back to the legacy interface instead of returning `Not found`.
+
 ## Frontend routes
 
 - `/` serves the React application by default.
