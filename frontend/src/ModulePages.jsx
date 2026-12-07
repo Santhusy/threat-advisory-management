@@ -71,14 +71,21 @@ function FormActions({ busy, onCancel, saveLabel = "Save" }) {
 }
 
 export default function ModulePage({ pageId, user }) {
+  const admin = elevated(user);
+  const superAdmin = String(user?.role || "").toLowerCase() === "superadmin";
   switch (pageId) {
     case "products": return <ProductsPage user={user} />;
     case "inventory": return <InventoryPage user={user} />;
-    case "feeds": return <ThreatIntelligencePage user={user} />;
+    case "feeds": return admin ? <ThreatIntelligencePage user={user} section="feeds" /> : <EmptyRows>Administrator access is required for Threat Intelligence.</EmptyRows>;
+    case "sources": return admin ? <ThreatIntelligencePage user={user} section="sources" /> : <EmptyRows>Administrator access is required for Source Catalog.</EmptyRows>;
+    case "priority": return admin ? <ThreatIntelligencePage user={user} section="priority" /> : <EmptyRows>Administrator access is required for Risk Prioritization.</EmptyRows>;
     case "results": return <ImpactResultsPage user={user} />;
-    case "remediation": return <RemediationPage user={user} />;
-    case "reports": return <ReportsPage user={user} />;
-    case "administration": return <AdministrationPage user={user} />;
+    case "remediation": return <RemediationPage user={user} section="remediation" />;
+    case "notifications": return admin ? <RemediationPage user={user} section="notifications" /> : <EmptyRows>Administrator access is required for Notifications &amp; Reminders.</EmptyRows>;
+    case "teams": return admin ? <AdministrationPage user={user} initialTab="teams" /> : <EmptyRows>Administrator access is required for Team Management.</EmptyRows>;
+    case "users": return admin ? <AdministrationPage user={user} initialTab="users" /> : <EmptyRows>Administrator access is required for User Management.</EmptyRows>;
+    case "configurations": return superAdmin ? <AdministrationPage user={user} initialTab="settings" /> : <EmptyRows>Super Admin access is required for Configurations.</EmptyRows>;
+    case "reports": return admin ? <ReportsPage user={user} /> : <EmptyRows>Administrator access is required for Reports.</EmptyRows>;
     default: return <EmptyRows>This module is not available.</EmptyRows>;
   }
 }
@@ -313,14 +320,21 @@ function InventoryPage({ user }) {
   );
 }
 
-function ThreatIntelligencePage({ user }) {
+function ThreatIntelligencePage({ user, section = "feeds" }) {
   const admin = elevated(user);
+  const isFeeds = section === "feeds";
+  const isSources = section === "sources";
+  const isPriority = section === "priority";
   const [sources, setSources] = useState([]);
+  const [feedHistory, setFeedHistory] = useState([]);
   const [schedule, setSchedule] = useState({ autoRefresh: false, refreshMinutes: 60 });
   const [status, setStatus] = useState({});
   const [epss, setEpss] = useState(null);
   const [priorityRules, setPriorityRules] = useState({ critical: { cvss: 9 }, high: { cvss: 7 }, medium: { cvss: 4 }, low: { cvss: 0.1 }, epssThreshold: 0.1 });
   const [notifyPriorities, setNotifyPriorities] = useState(["Critical", "High"]);
+  const [feedConfig, setFeedConfig] = useState({ minCvss: 0, lookbackDays: 30, watchMin: 7, majorMin: 7, newsNeeded: 2, useKev: true, useEuvd: true, includeAllKev: false, autoPromote: false, autoScan: false, majorList: "", nvdApiKeyConfigured: false });
+  const [nvdApiKey, setNvdApiKey] = useState("");
+  const [rssText, setRssText] = useState("");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -329,30 +343,55 @@ function ThreatIntelligencePage({ user }) {
 
   const load = useCallback(async () => {
     setError("");
-    const requests = [api("/api/feeds/status")];
-    if (admin) requests.push(api("/api/source-catalog"), api("/api/schedule"), api("/api/epss/status"), api("/api/priority-rules"));
+    setLoading(true);
     try {
-      const values = await Promise.all(requests);
-      setStatus(values[0] || {});
-      if (admin) {
-        setSources(values[1]?.sources || []);
-        setSchedule({ autoRefresh: !!values[2]?.autoRefresh, refreshMinutes: Number(values[2]?.refreshMinutes) || 60, lastRun: values[2]?.lastRun, nextRun: values[2]?.nextRun });
-        setEpss(values[3] || null);
-        setPriorityRules(values[4]?.priorityRules || { critical: { cvss: 9 }, high: { cvss: 7 }, medium: { cvss: 4 }, low: { cvss: 0.1 }, epssThreshold: 0.1 });
-        setNotifyPriorities(values[4]?.notifyPriorities || ["Critical", "High"]);
+      if (isFeeds) {
+        const feedStatus = await api("/api/feeds/status");
+        setStatus(feedStatus || {});
+        if (admin) {
+          const [scheduleValue, epssValue, configValue] = await Promise.all([
+            api("/api/schedule"), api("/api/epss/status"), api("/api/config")
+          ]);
+          setSchedule({ autoRefresh: !!scheduleValue.autoRefresh, refreshMinutes: Number(scheduleValue.refreshMinutes) || 60, lastRun: scheduleValue.lastRun, nextRun: scheduleValue.nextRun });
+          setEpss(epssValue || null);
+          const settings = configValue?.settings || {};
+          setFeedConfig({
+            minCvss: Number(settings.minCvss ?? 0),
+            lookbackDays: Number(settings.lookbackDays ?? 30),
+            watchMin: Number(settings.watchMin ?? 7),
+            majorMin: Number(settings.majorMin ?? 7),
+            newsNeeded: Number(settings.newsNeeded ?? 2),
+            useKev: settings.useKev !== false,
+            useEuvd: settings.useEuvd !== false,
+            includeAllKev: !!settings.includeAllKev,
+            autoPromote: !!settings.autoPromote,
+            autoScan: !!settings.autoScan,
+            majorList: Array.isArray(settings.majorList) ? settings.majorList.join(", ") : String(settings.majorList || ""),
+            nvdApiKeyConfigured: settings.nvdApiKey === "********"
+          });
+          setRssText((settings.rssFeeds || []).map(item => (item.name || "") + " | " + (item.url || "")).join("\n"));
+        }
+      } else if (isSources && admin) {
+        const [catalog, history] = await Promise.all([api("/api/source-catalog"), api("/api/feed-history")]);
+        setSources(catalog?.sources || []);
+        setFeedHistory(history?.items || []);
+      } else if (isPriority && admin) {
+        const rules = await api("/api/priority-rules");
+        setPriorityRules(rules?.priorityRules || { critical: { cvss: 9 }, high: { cvss: 7 }, medium: { cvss: 4 }, low: { cvss: 0.1 }, epssThreshold: 0.1 });
+        setNotifyPriorities(rules?.notifyPriorities || ["Critical", "High"]);
       }
     } catch (requestError) { setError(shortError(requestError)); }
     finally { setLoading(false); }
-  }, [admin]);
+  }, [admin, isFeeds, isSources, isPriority]);
   useEffect(() => { load(); }, [load]);
   useEffect(() => {
-    if (!status?.running) return undefined;
+    if (!isFeeds || !status?.running) return undefined;
     const timer = window.setInterval(async () => {
       if (document.visibilityState !== "visible") return;
       try { setStatus(await api("/api/feeds/status")); } catch { /* keep the last known refresh state */ }
     }, 5000);
     return () => window.clearInterval(timer);
-  }, [status?.running]);
+  }, [isFeeds, status?.running]);
 
   async function refreshFeeds() {
     setBusy(true); setError(""); setNotice("");
@@ -372,6 +411,37 @@ function ThreatIntelligencePage({ user }) {
     } catch (requestError) { setError(shortError(requestError)); }
     finally { setBusy(false); }
   }
+  async function saveFeedConfig(event) {
+    event.preventDefault(); setBusy(true); setError(""); setNotice("");
+    const rssFeeds = [];
+    for (const line of rssText.split(/\r?\n/).map(value => value.trim()).filter(Boolean)) {
+      const parts = line.split("|");
+      const url = (parts.length > 1 ? parts.slice(1).join("|") : parts[0]).trim();
+      const name = (parts.length > 1 ? parts[0] : parts[0]).trim();
+      if (!/^https?:\/\//i.test(url)) {
+        setBusy(false); setError("Every RSS / Atom entry must contain a valid HTTP or HTTPS URL."); return;
+      }
+      rssFeeds.push({ name: name || url, url, enabled: true });
+    }
+    const body = {
+      minCvss: Number(feedConfig.minCvss), lookbackDays: Number(feedConfig.lookbackDays),
+      watchMin: Number(feedConfig.watchMin), majorMin: Number(feedConfig.majorMin),
+      newsNeeded: Number(feedConfig.newsNeeded), useKev: !!feedConfig.useKev,
+      useEuvd: !!feedConfig.useEuvd, includeAllKev: !!feedConfig.includeAllKev,
+      autoPromote: !!feedConfig.autoPromote, autoScan: !!feedConfig.autoScan,
+      majorList: String(feedConfig.majorList || "").split(",").map(value => value.trim()).filter(Boolean),
+      rssFeeds
+    };
+    if (nvdApiKey.trim()) body.nvdApiKey = nvdApiKey.trim();
+    try {
+      await api("/api/config", { method: "POST", body });
+      setNvdApiKey("");
+      setNotice("Threat feed configuration saved.");
+      await load();
+    } catch (requestError) { setError(shortError(requestError)); }
+    finally { setBusy(false); }
+  }
+
   async function savePriorityRules(event) {
     event.preventDefault(); setBusy(true); setError(""); setNotice("");
     try {
@@ -437,66 +507,113 @@ function ThreatIntelligencePage({ user }) {
     } catch (requestError) { setError(shortError(requestError)); }
   }
 
+  const pageHeading = isSources
+    ? { eyebrow: "INTELLIGENCE OPERATIONS", title: "Source Catalog", description: "Manage integrated and custom advisory sources, and review source refresh history." }
+    : isPriority
+      ? { eyebrow: "RISK GOVERNANCE", title: "Risk Prioritization", description: "Configure CVSS and EPSS thresholds and the priorities that trigger notification workflows." }
+      : { eyebrow: "THREAT FEED OPERATIONS", title: "Threat Intelligence", description: "Monitor threat source health, feed refresh activity, and daily FIRST EPSS synchronization." };
+
   return (
-    <section>
-      <PageHeading eyebrow="THREAT FEED OPERATIONS" title="Threat Intelligence" description="Monitor threat source health, refresh status and EPSS synchronization."
-        actions={<button className="primary-button" type="button" onClick={refreshFeeds} disabled={busy || !canEdit(user)}>{busy ? "Starting…" : "↻ Refresh all feeds"}</button>} />
+    <section className={"feed-module feed-module-" + section}>
+      <PageHeading eyebrow={pageHeading.eyebrow} title={pageHeading.title} description={pageHeading.description}
+        actions={isFeeds ? <button className="primary-button" type="button" onClick={refreshFeeds} disabled={busy || !canEdit(user)}>{busy ? "Starting…" : "↻ Refresh all feeds"}</button> : isSources ? <div className="heading-actions"><button className="secondary-button" type="button" onClick={load}>↻ Refresh catalog</button><button className="primary-button" type="button" onClick={() => setSourceForm({ name: "", type: "RSS / Atom", url: "", listingUrl: "", parser: "generic-rss", intervalMinutes: 30, enabled: true })}>+ Add custom source</button></div> : null} />
       <ModuleError error={error} retry={load} />
       {notice && <div className="success-notice">{notice}<button type="button" onClick={() => setNotice("")}>Dismiss</button></div>}
-      <div className="metric-grid module-metrics">
-        <MetricCardModule title="Refresh status" value={status.running ? "Running" : status.lastError ? "Needs attention" : "Idle"} detail={status.phase || status.lastStatus || "No refresh currently running"} />
-        <MetricCardModule title="New advisories" value={status.lastResult?.added ?? 0} detail="Added in the latest completed refresh" />
-        <MetricCardModule title="Updated advisories" value={status.lastResult?.updated ?? 0} detail="Updated in the latest completed refresh" />
-        <MetricCardModule title="Last completed" value={dateLabel(status.finishedAt || status.lastFinishedAt || schedule.lastRun)} detail={status.lastError || "Feed status reported by the backend"} />
-      </div>
-      {status.running && <div className="refresh-progress"><span className="loader" /><div><strong>Feed refresh in progress</strong><p>{status.phase || "Fetching advisory sources and updating EPSS scores."}</p></div></div>}
-      {admin && <Card title="Automatic refresh schedule" description="The backend minimum interval is 15 minutes; EPSS synchronization runs independently every 24 hours.">
-        <form className="inline-settings-form" onSubmit={saveSchedule}>
-          <label className="inline-check"><input type="checkbox" checked={schedule.autoRefresh} onChange={e => setSchedule({ ...schedule, autoRefresh: e.target.checked })} /> Enable automatic refresh</label>
-          <Field label="Refresh interval (minutes)"><input type="number" min="15" max="1440" step="1" value={schedule.refreshMinutes} onChange={e => setSchedule({ ...schedule, refreshMinutes: Number(e.target.value) })} /></Field>
-          <button className="primary-button" type="submit" disabled={busy}>Save schedule</button>
-          <span className="table-sub">Next run: {dateLabel(schedule.nextRun)}</span>
-        </form>
-      </Card>}
-      {admin && <Card title="EPSS synchronization" description="Daily FIRST EPSS dataset synchronization and score update status."
-        actions={<button type="button" className="secondary-button" onClick={refreshEpss} disabled={busy}>Refresh EPSS scores</button>}>
-        {epss ? <div className="details-grid"><div><span>State</span><strong>{epss.lastStatus || "Not run"}</strong></div><div><span>Scores downloaded</span><strong>{Number(epss.scoresDownloaded || 0).toLocaleString()}</strong></div><div><span>Advisories updated</span><strong>{Number(epss.advisoriesUpdated || 0).toLocaleString()}</strong></div><div><span>Last sync</span><strong>{dateLabel(epss.lastSync)}</strong></div><div><span>Next sync</span><strong>{dateLabel(epss.nextSync)}</strong></div><div><span>Score date</span><strong>{epss.scoreDate || "—"}</strong></div></div> : <EmptyRows>EPSS status is unavailable.</EmptyRows>}
-      </Card>}
-      {admin && <Card title="Threat source catalog" description="Enable or disable configured sources. Changes are saved through the existing source catalog API."
-        actions={<button className="secondary-button" type="button" onClick={() => setSourceForm({ name: "", type: "RSS / Atom", url: "", listingUrl: "", parser: "generic-rss", intervalMinutes: 30, enabled: true })}>+ Add custom source</button>}>
-        {loading ? <ModuleLoading /> : <DataTable columns={[
-          { key: "name", label: "Source", render: row => <><strong>{row.name}</strong><div className="table-sub">{row.type} · {row.builtIn ? "Built-in" : "Custom"}</div></> },
-          { key: "enabled", label: "State", render: row => <StatusTag value={row.enabled ? "Enabled" : "Disabled"} /> },
-          { key: "lastStatus", label: "Last result", render: row => row.lastStatus || "Not run" },
-          { key: "lastChecked", label: "Last checked", render: row => dateLabel(row.lastChecked) },
-          { key: "actions", label: "Actions", render: row => <div className="table-actions"><label className="toggle-label"><input type="checkbox" checked={row.enabled !== false} onChange={e => toggleSource(row, e.target.checked)} /> Enabled</label>{!row.builtIn && <><button type="button" className="text-button" onClick={() => setSourceForm({ ...row })}>Edit</button><button type="button" className="text-button danger-text" onClick={() => removeSource(row)}>Remove</button></>}</div> }
-        ]} rows={sources} empty="No feed sources are configured." />}
-      </Card>}
-      {admin && <Card title="Risk prioritisation rules" description="Configure CVSS severity thresholds, EPSS risk threshold and notification priority levels.">
+
+      {isFeeds && <>
+        <div className="metric-grid module-metrics">
+          <MetricCardModule title="Refresh status" value={status.running ? "Running" : status.lastError ? "Needs attention" : "Idle"} detail={status.phase || status.lastStatus || "No refresh currently running"} />
+          <MetricCardModule title="New advisories" value={status.lastResult?.added ?? 0} detail="Added in the latest completed refresh" />
+          <MetricCardModule title="Updated advisories" value={status.lastResult?.updated ?? 0} detail="Updated in the latest completed refresh" />
+          <MetricCardModule title="Last completed" value={dateLabel(status.finishedAt || status.lastFinishedAt || schedule.lastRun)} detail={status.lastError || "Feed status reported by the backend"} />
+        </div>
+        {status.running && <div className="refresh-progress"><span className="loader" /><div><strong>Feed refresh in progress</strong><p>{status.phase || "Fetching advisory sources and updating EPSS scores."}</p></div></div>}
+        {admin && <Card title="Automatic refresh schedule" description="Configure background collection. The supported interval is 15–1,440 minutes; EPSS synchronization runs independently every 24 hours.">
+          <form className="inline-settings-form" onSubmit={saveSchedule}>
+            <label className="inline-check"><input type="checkbox" checked={schedule.autoRefresh} onChange={e => setSchedule({ ...schedule, autoRefresh: e.target.checked })} /> Enable automatic refresh</label>
+            <Field label="Refresh interval (minutes)"><input type="number" min="15" max="1440" step="1" value={schedule.refreshMinutes} onChange={e => setSchedule({ ...schedule, refreshMinutes: Number(e.target.value) })} /></Field>
+            <button className="primary-button" type="submit" disabled={busy}>Save schedule</button>
+            <span className="table-sub">Last run: {dateLabel(schedule.lastRun)} · Next run: {dateLabel(schedule.nextRun)}</span>
+          </form>
+        </Card>}
+        {admin && <Card title="FIRST EPSS synchronization" description="Daily synchronization of the FIRST Exploit Prediction Scoring System dataset."
+          actions={<button type="button" className="secondary-button" onClick={refreshEpss} disabled={busy}>Refresh EPSS scores</button>}>
+          {epss ? <div className="details-grid"><div><span>State</span><strong>{epss.lastStatus || "Not run"}</strong></div><div><span>Scores downloaded</span><strong>{Number(epss.scoresDownloaded || 0).toLocaleString()}</strong></div><div><span>Advisories updated</span><strong>{Number(epss.advisoriesUpdated || 0).toLocaleString()}</strong></div><div><span>Results updated</span><strong>{Number(epss.resultsUpdated || 0).toLocaleString()}</strong></div><div><span>Last sync</span><strong>{dateLabel(epss.lastSync)}</strong></div><div><span>Next sync</span><strong>{dateLabel(epss.nextSync)}</strong></div><div><span>Score date</span><strong>{epss.scoreDate || "—"}</strong></div></div> : <EmptyRows>EPSS status is unavailable.</EmptyRows>}
+          {epss?.lastError && <div className="subtle-note">{epss.lastError}</div>}
+        </Card>}
+        {admin && <Card title="Feed configuration" description="Configure feed collection, CVSS filtering, KEV / EUVD enrichment, promotion behaviour, and optional NVD / RSS sources.">
+          <form className="module-form" onSubmit={saveFeedConfig}>
+            <Field label="Minimum CVSS to track"><input type="number" min="0" max="10" step="0.1" value={feedConfig.minCvss} onChange={e => setFeedConfig({ ...feedConfig, minCvss: e.target.value })} /></Field>
+            <Field label="Lookback days"><input type="number" min="1" max="365" value={feedConfig.lookbackDays} onChange={e => setFeedConfig({ ...feedConfig, lookbackDays: e.target.value })} /></Field>
+            <Field label="Corroborated CVSS threshold"><input type="number" min="0" max="10" step="0.1" value={feedConfig.watchMin} onChange={e => setFeedConfig({ ...feedConfig, watchMin: e.target.value })} /></Field>
+            <Field label="Major component CVSS threshold"><input type="number" min="0" max="10" step="0.1" value={feedConfig.majorMin} onChange={e => setFeedConfig({ ...feedConfig, majorMin: e.target.value })} /></Field>
+            <Field label="RSS sources needed to corroborate"><input type="number" min="1" max="20" value={feedConfig.newsNeeded} onChange={e => setFeedConfig({ ...feedConfig, newsNeeded: e.target.value })} /></Field>
+            <Field label="NVD API key (optional)"><input type="password" autoComplete="new-password" value={nvdApiKey} onChange={e => setNvdApiKey(e.target.value)} placeholder={feedConfig.nvdApiKeyConfigured ? "Configured — leave blank to keep current key" : "Paste NVD API key"} /></Field>
+            <Field label="Major component watchlist (comma-separated)" wide><textarea rows="3" value={feedConfig.majorList} onChange={e => setFeedConfig({ ...feedConfig, majorList: e.target.value })} /></Field>
+            <div className="field-wide settings-toggle-grid">
+              <label className="inline-check"><input type="checkbox" checked={feedConfig.useKev} onChange={e => setFeedConfig({ ...feedConfig, useKev: e.target.checked })} /> Enable CISA KEV</label>
+              <label className="inline-check"><input type="checkbox" checked={feedConfig.useEuvd} onChange={e => setFeedConfig({ ...feedConfig, useEuvd: e.target.checked })} /> Enable ENISA EUVD</label>
+              <label className="inline-check"><input type="checkbox" checked={feedConfig.includeAllKev} onChange={e => setFeedConfig({ ...feedConfig, includeAllKev: e.target.checked })} /> Include all KEV entries</label>
+              <label className="inline-check"><input type="checkbox" checked={feedConfig.autoPromote} onChange={e => setFeedConfig({ ...feedConfig, autoPromote: e.target.checked })} /> Auto-promote advisories</label>
+              <label className="inline-check"><input type="checkbox" checked={feedConfig.autoScan} onChange={e => setFeedConfig({ ...feedConfig, autoScan: e.target.checked })} /> Auto-scan after promotion</label>
+            </div>
+            <Field label="RSS / Atom feeds — one per line: Feed name | URL" wide><textarea rows="5" value={rssText} onChange={e => setRssText(e.target.value)} placeholder={"The Hacker News | https://example.com/security/rss.xml"} /></Field>
+            <div className="field-wide module-form-actions"><span className="table-sub">Saved API keys are masked by the server. Leave the NVD key blank to retain the configured value.</span><button className="primary-button" type="submit" disabled={busy}>{busy ? "Saving…" : "Save feed configuration"}</button></div>
+          </form>
+        </Card>}
+      </>}
+
+      {isSources && admin && <>
+        <Card title="Configured threat sources" description="Enable or disable integrated sources and maintain custom RSS / Atom, website, and API sources.">
+          {loading ? <ModuleLoading /> : <DataTable columns={[
+            { key: "name", label: "Source", render: row => <><strong>{row.name}</strong><div className="table-sub">{row.type} · {row.builtIn ? "Built-in" : "Custom"}</div></> },
+            { key: "url", label: "Source URL", render: row => <a href={row.url} target="_blank" rel="noreferrer">{row.url}</a> },
+            { key: "enabled", label: "State", render: row => <StatusTag value={row.enabled ? "Enabled" : "Disabled"} /> },
+            { key: "lastStatus", label: "Last result", render: row => row.lastStatus || "Not run" },
+            { key: "lastChecked", label: "Last checked", render: row => dateLabel(row.lastChecked) },
+            { key: "actions", label: "Actions", render: row => <div className="table-actions"><label className="toggle-label"><input type="checkbox" checked={row.enabled !== false} onChange={e => toggleSource(row, e.target.checked)} /> Enabled</label>{!row.builtIn && <><button type="button" className="text-button" onClick={() => setSourceForm({ ...row })}>Edit</button><button type="button" className="text-button danger-text" onClick={() => removeSource(row)}>Remove</button></>}</div> }
+          ]} rows={sources} empty="No feed sources are configured." />}
+        </Card>
+        <Card title="Source refresh history" description="Recent persisted refresh runs, including record counts and processing logs."
+          actions={<button className="secondary-button" type="button" onClick={load}>↻ Refresh history</button>}>
+          {loading ? <ModuleLoading /> : <DataTable columns={[
+            { key: "source", label: "Source / operation" },
+            { key: "time", label: "Completed", render: row => dateLabel(row.time) },
+            { key: "candidates", label: "Candidates", render: row => Number(row.candidates || 0).toLocaleString() },
+            { key: "added", label: "Added", render: row => Number(row.added || 0).toLocaleString() },
+            { key: "updated", label: "Updated", render: row => Number(row.updated || 0).toLocaleString() },
+            { key: "removed", label: "Retired", render: row => Number(row.removed || 0).toLocaleString() },
+            { key: "log", label: "Processing log", render: row => Array.isArray(row.log) && row.log.length ? <details className="feed-log-details"><summary>View {row.log.length} log line(s)</summary><div>{row.log.map((entry, index) => <p key={index}>{entry}</p>)}</div></details> : "—" }
+          ]} rows={feedHistory} empty="No source refresh history has been recorded yet." />}
+        </Card>
+        {sourceForm && <Card title={sourceForm.id ? "Edit source" : "Add custom source"}>
+          <form className="module-form" onSubmit={saveSource}>
+            <Field label="Source name"><input required value={sourceForm.name} onChange={e => setSourceForm({ ...sourceForm, name: e.target.value })} /></Field>
+            <Field label="Source type"><select value={sourceForm.type} onChange={e => setSourceForm({ ...sourceForm, type: e.target.value })}><option>RSS / Atom</option><option>Website Monitoring</option><option>API / JSON</option></select></Field>
+            <Field label="Source URL"><input required type="url" value={sourceForm.url} onChange={e => setSourceForm({ ...sourceForm, url: e.target.value })} /></Field>
+            <Field label="Advisory listing URL"><input type="url" value={sourceForm.listingUrl || ""} onChange={e => setSourceForm({ ...sourceForm, listingUrl: e.target.value })} /></Field>
+            <Field label="Parser"><select value={sourceForm.parser || "generic-rss"} onChange={e => setSourceForm({ ...sourceForm, parser: e.target.value })}><option value="generic-rss">RSS / Atom</option><option value="certin">CERT-In</option><option value="generic-html">Generic HTML</option><option value="generic-json">Generic JSON</option></select></Field>
+            <Field label="Interval (minutes)"><input type="number" min="15" value={sourceForm.intervalMinutes || 30} onChange={e => setSourceForm({ ...sourceForm, intervalMinutes: Number(e.target.value) })} /></Field>
+            <label className="inline-check"><input type="checkbox" checked={sourceForm.enabled !== false} onChange={e => setSourceForm({ ...sourceForm, enabled: e.target.checked })} /> Source enabled</label>
+            <div className="field-wide module-form-actions"><button className="secondary-button" type="button" onClick={testSource}>Test source</button><FormActions busy={busy} onCancel={() => setSourceForm(null)} /></div>
+          </form>
+        </Card>}
+      </>}
+
+      {isPriority && admin && <Card title="Priority thresholds" description="CISA KEV always takes precedence and is classified Critical. EPSS at or above the configured threshold raises the priority of a vulnerability with exploitation likelihood evidence.">
         <form className="module-form" onSubmit={savePriorityRules}>
           {["critical", "high", "medium", "low"].map(level => <Field key={level} label={level[0].toUpperCase() + level.slice(1) + " CVSS threshold (0–10)"}>
             <input type="number" min="0" max="10" step="0.1" value={priorityRules[level]?.cvss ?? 0} onChange={e => setPriorityRules(value => ({ ...value, [level]: { cvss: Number(e.target.value) } }))} />
           </Field>)}
-          <Field label="EPSS threshold (0–1)"><input type="number" min="0" max="1" step="0.01" value={priorityRules.epssThreshold ?? 0.1} onChange={e => setPriorityRules(value => ({ ...value, epssThreshold: Number(e.target.value) }))} /></Field>
-          <Field label="Email notification priorities"><div className="priority-checks">{["Critical", "High", "Medium", "Low"].map(level => <label className="inline-check" key={level}><input type="checkbox" checked={notifyPriorities.includes(level)} onChange={e => setNotifyPriorities(items => e.target.checked ? [...items, level] : items.filter(item => item !== level))} /> {level}</label>)}</div></Field>
-          <div className="field-wide module-form-actions"><span className="table-sub">CVSS is scored from 0 to 10. EPSS threshold is a probability from 0 to 1.</span><button className="primary-button" type="submit" disabled={busy}>Save prioritisation</button></div>
-        </form>
-      </Card>}
-      {sourceForm && <Card title={sourceForm.id ? "Edit source" : "Add custom source"}>
-        <form className="module-form" onSubmit={saveSource}>
-          <Field label="Source name"><input required value={sourceForm.name} onChange={e => setSourceForm({ ...sourceForm, name: e.target.value })} /></Field>
-          <Field label="Source type"><select value={sourceForm.type} onChange={e => setSourceForm({ ...sourceForm, type: e.target.value })}><option>RSS / Atom</option><option>Website Monitoring</option><option>API / JSON</option></select></Field>
-          <Field label="Source URL"><input required type="url" value={sourceForm.url} onChange={e => setSourceForm({ ...sourceForm, url: e.target.value })} /></Field>
-          <Field label="Advisory listing URL"><input type="url" value={sourceForm.listingUrl || ""} onChange={e => setSourceForm({ ...sourceForm, listingUrl: e.target.value })} /></Field>
-          <Field label="Parser"><select value={sourceForm.parser || "generic-rss"} onChange={e => setSourceForm({ ...sourceForm, parser: e.target.value })}><option value="generic-rss">RSS / Atom</option><option value="certin">CERT-In</option><option value="generic-html">Generic HTML</option><option value="generic-json">Generic JSON</option></select></Field>
-          <Field label="Interval (minutes)"><input type="number" min="15" value={sourceForm.intervalMinutes || 30} onChange={e => setSourceForm({ ...sourceForm, intervalMinutes: Number(e.target.value) })} /></Field>
-          <label className="inline-check"><input type="checkbox" checked={sourceForm.enabled !== false} onChange={e => setSourceForm({ ...sourceForm, enabled: e.target.checked })} /> Source enabled</label>
-          <div className="field-wide module-form-actions"><button className="secondary-button" type="button" onClick={testSource}>Test source</button><FormActions busy={busy} onCancel={() => setSourceForm(null)} /></div>
+          <Field label="High EPSS threshold (0–1)"><input type="number" min="0" max="1" step="0.01" value={priorityRules.epssThreshold ?? 0.1} onChange={e => setPriorityRules(value => ({ ...value, epssThreshold: Number(e.target.value) }))} /></Field>
+          <Field label="Priorities requiring notification"><div className="priority-checks">{["Critical", "High", "Medium", "Low"].map(level => <label className="inline-check" key={level}><input type="checkbox" checked={notifyPriorities.includes(level)} onChange={e => setNotifyPriorities(items => e.target.checked ? [...items, level] : items.filter(item => item !== level))} /> {level}</label>)}</div></Field>
+          <div className="field-wide module-form-actions"><span className="table-sub">CVSS uses a 0–10 scale. EPSS is a probability from 0 to 1. Missing EPSS is not treated as zero risk.</span><button className="primary-button" type="submit" disabled={busy}>{busy ? "Saving…" : "Save prioritization rules"}</button></div>
         </form>
       </Card>}
     </section>
   );
 }
+
 function MetricCardModule({ title, value, detail }) {
   return <article className="metric-card"><div className="metric-top"><span>{title}</span></div><strong className="module-metric-value">{value}</strong><small>{detail}</small></article>;
 }
@@ -835,7 +952,7 @@ function ImpactResultsPage({ user }) {
   );
 }
 
-function RemediationPage({ user }) {
+function RemediationPage({ user, section = "remediation" }) {
   const admin = elevated(user);
   const writable = canEdit(user);
   const [findings, setFindings] = useState([]);
@@ -901,10 +1018,10 @@ function RemediationPage({ user }) {
 
   return (
     <section>
-      <PageHeading eyebrow="OWNERSHIP AND FIX VALIDATION" title="Remediation" description="Track acknowledgements, patch submissions and assigned advisory notifications." />
+      <PageHeading eyebrow={section === "notifications" ? "COMMUNICATIONS" : "OWNERSHIP AND FIX VALIDATION"} title={section === "notifications" ? "Notifications & Reminders" : "Remediation"} description={section === "notifications" ? "Control affected-component email notifications, send manual reminders, and review your assigned findings." : "Track acknowledgements, patch submissions, verification, and the complete remediation audit history."} />
       <ModuleError error={error} retry={load} />
       {notice && <div className="success-notice">{notice}<button type="button" onClick={() => setNotice("")}>Dismiss</button></div>}
-      {admin && <Card title="Notifications and reminders" description="A single control for impact emails. Disabling notifications blocks pending affected-component emails.">
+      {admin && section !== "remediation" && <Card title="Notifications and reminders" description="A single control for automatic affected-component emails and Admin-sent reminders. Disabling notifications blocks pending affected-component emails.">
         <div className="settings-line"><div><strong>Impact email notifications</strong><p>{smtpConfigured ? "SMTP is configured." : "SMTP is not configured; emails cannot be delivered until it is configured."}</p></div><label className="toggle-label"><input type="checkbox" checked={!!emailSettings?.enabled} disabled={busy || !emailSettings} onChange={e => toggleEmail(e.target.checked)} /> {emailSettings?.enabled ? "Enabled" : "Disabled"}</label></div>
         <div className="subtle-note">Automatic affected-component emails are controlled by this setting. Manual reminders are queued through the existing backend and require notifications to be enabled.</div>
         <form className="module-form reminder-form" onSubmit={sendReminder}>
@@ -915,7 +1032,7 @@ function RemediationPage({ user }) {
           <div className="field-wide"><button className="primary-button" type="submit" disabled={busy || !emailSettings?.enabled}>Queue reminder</button></div>
         </form>
       </Card>}
-      <Card title="My assigned notifications" description="Active impacted findings assigned to your user or team.">
+      {section !== "remediation" && <Card title="My assigned notifications" description="Active impacted findings assigned to your user or team.">
         {loading ? <ModuleLoading /> : <DataTable columns={[
           { key: "cve", label: "CVE" },
           { key: "component", label: "Component" },
@@ -925,8 +1042,8 @@ function RemediationPage({ user }) {
           { key: "status", label: "Status", render: row => <StatusTag value={row.status} /> },
           { key: "assignedAt", label: "Assigned", render: row => dateLabel(row.assignedAt) }
         ]} rows={notifications} empty="No active advisories are currently assigned to you." />}
-      </Card>
-      <Card title="Latest remediation findings" description="Latest page of affected and review-required components. Update status and record the patched version from Impact Results.">
+      </Card>}
+      {section !== "notifications" && <Card title="Latest remediation findings" description="Latest page of affected and review-required components. Update status and record the patched version from Impact Results.">
         {loading ? <ModuleLoading /> : <DataTable columns={[
           { key: "cve", label: "CVE" },
           { key: "product", label: "Product / component", render: row => <>{row.product || "—"}<div className="table-sub">{row.component || row.matched || "—"}</div></> },
@@ -935,7 +1052,7 @@ function RemediationPage({ user }) {
           { key: "patchVerificationStatus", label: "Patch verification", render: row => row.patchVerificationStatus || "Not submitted" },
           { key: "history", label: "Audit history", render: row => <button type="button" className="text-button" onClick={() => showHistory(row)}>View history</button> }
         ]} rows={findings} empty="No findings currently require remediation." />}
-      </Card>
+      </Card>}
       {historyFor && <Card title={"Remediation history · " + (historyFor.cve || historyFor.advisoryId || historyFor.id)} description="Recorded ownership, acknowledgement, patch and status changes."
         actions={<button className="secondary-button" type="button" onClick={() => setHistoryFor(null)}>Close</button>}>
         {historyBusy ? <ModuleLoading label="Loading audit history…" /> : historyItems.length ? <div className="audit-timeline">{historyItems.map((item, index) => <article className="audit-timeline-item" key={item.id || index}><div className="audit-timeline-marker" /><div className="audit-timeline-content"><div className="audit-timeline-head"><strong>{item.event || item.action || "Remediation update"}</strong><span>{dateLabel(item.changedAt || item.createdAt)}</span></div><p>{item.previousStatus || item.status ? "Status: " + (item.previousStatus ? item.previousStatus + " → " : "") + (item.status || "Updated") : "Recorded audit event"}</p>{(item.previousVersion !== undefined || item.newVersion !== undefined) && <p>Inventory version: {item.previousVersion || "—"} → {item.newVersion || "—"}</p>}{item.patchedVersion && <p>Patched version: {item.patchedVersion}</p>}<p>Updated by: {item.changedBy || "System"}{item.teamName ? " · " + item.teamName : ""}</p>{(item.comment || item.reason) && <p className="audit-comment">{item.comment || item.reason}</p>}</div></article>)}</div> : <EmptyRows>No audit events have been recorded for this finding.</EmptyRows>}
@@ -1064,8 +1181,9 @@ function ReportsPage({ user }) {
   );
 }
 
-function AdministrationPage({ user }) {
-  const [tab, setTab] = useState("users");
+function AdministrationPage({ user, initialTab = "users" }) {
+  const [tab, setTab] = useState(initialTab);
+  useEffect(() => { setTab(initialTab); }, [initialTab]);
   const [users, setUsers] = useState([]);
   const [teams, setTeams] = useState([]);
   const [auth, setAuth] = useState(null);
@@ -1166,7 +1284,7 @@ function AdministrationPage({ user }) {
 
   return (
     <section>
-      <PageHeading eyebrow="ACCESS CONTROL" title="Administration" description="Manage users, teams and platform authentication settings." />
+      <PageHeading eyebrow={initialTab === "settings" ? "PLATFORM CONFIGURATION" : "ACCESS CONTROL"} title={initialTab === "settings" ? "Configurations" : initialTab === "teams" ? "Team Management" : "User Management"} description={initialTab === "settings" ? "Manage database health, Google Workspace sign-on, and SMTP email delivery." : initialTab === "teams" ? "Create teams and maintain the team membership structure." : "Manage user accounts, roles, SPOCs, and team access."} />
       <ModuleError error={error} retry={load} />
       {notice && <div className="success-notice">{notice}<button type="button" onClick={() => setNotice("")}>Dismiss</button></div>}
       <div className="module-tabs" role="tablist">
