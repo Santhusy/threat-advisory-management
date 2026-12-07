@@ -528,18 +528,39 @@ function createPostgresStateStore(options = {}) {
     await flushing;
   }
 
-  async function checkHealth() {
+  async function checkHealth(options = {}) {
     if (!initialized) throw new Error('PostgreSQL state store has not been initialized.');
-    const rows = await withConnectionRetry('storage-health-check', () => sql`
-      SELECT
-        NOW()::text AS database_time,
-        current_database() AS database_name,
-        current_user AS database_role,
-        pg_postmaster_start_time()::text AS compute_started_at,
-        current_setting('max_connections')::integer AS max_connections,
-        pg_is_in_recovery() AS is_replica,
-        (SELECT count(*)::integer FROM pg_stat_activity WHERE datname = current_database()) AS connection_count
-    `);
+    const timeoutMs = Math.max(1000, Math.min(15000, Number(options.timeoutMs) || 8000));
+    const rows = await withConnectionRetry('storage-health-check', async () => {
+      const query = sql`
+        SELECT
+          NOW()::text AS database_time,
+          current_database() AS database_name,
+          current_user AS database_role,
+          pg_postmaster_start_time()::text AS compute_started_at,
+          current_setting('max_connections')::integer AS max_connections,
+          pg_is_in_recovery() AS is_replica,
+          (SELECT count(*)::integer FROM pg_stat_activity WHERE datname = current_database()) AS connection_count
+      `;
+      let timeoutHandle;
+      try {
+        return await Promise.race([
+          query,
+          new Promise((_, reject) => {
+            timeoutHandle = setTimeout(() => {
+              try { query.cancel?.(); } catch {}
+              reject(Object.assign(
+                new Error('The PostgreSQL health query timed out after ' + Math.ceil(timeoutMs / 1000) + ' seconds.'),
+                { code: 'HEALTH_CHECK_TIMEOUT' }
+              ));
+            }, timeoutMs);
+            if (timeoutHandle && typeof timeoutHandle.unref === 'function') timeoutHandle.unref();
+          })
+        ]);
+      } finally {
+        if (timeoutHandle) clearTimeout(timeoutHandle);
+      }
+    });
     return {
       connected: true,
       mode: 'postgres',
@@ -550,6 +571,7 @@ function createPostgresStateStore(options = {}) {
       reconnectCount
     };
   }
+
 
   function getStatus() {
     return {
