@@ -51,7 +51,8 @@ test('Super Admin can check the running application database target without expo
   const route = server.slice(routeStart, routeEnd);
   assert.ok(route.includes("requireRole(a,res,['superadmin'])"));
   assert.ok(route.includes('postgresStateStore.checkHealth()'));
-  assert.ok(!route.includes('DATABASE_URL'));
+  assert.ok(!route.includes('connectionString'));
+  assert.ok(!/password\\s*:/i.test(route));
   assert.ok(markup.includes('id="storageHealthStatus"'));
   assert.ok(markup.includes('onclick="checkStorageHealth()"'));
   assert.ok(frontend.includes("api('/api/admin/storage-health'"));
