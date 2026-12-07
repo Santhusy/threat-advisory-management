@@ -80,3 +80,5 @@
  window.addEventListener('threavise:login',poll);
  document.addEventListener('visibilitychange',function(){if(!document.hidden)poll()});
 })();
+
+/* threavise-operation-refresh-coordinator-v1 */
