@@ -114,7 +114,7 @@ let feedRefreshStatus={running:false,startedAt:null,startedBy:'',phase:'Idle',la
 function feedRefreshSnapshot(){return {...feedRefreshStatus,running:!!feedRunBusy,phase:feedRunBusy?(feedRefreshStatus.phase||"Refreshing threat feeds"):feedRefreshStatus.phase}}
 function beginFeedRefreshStatus(actor,phase){feedRefreshStatus={...feedRefreshStatus,running:true,startedAt:new Date().toISOString(),startedBy:actor?.displayName||actor?.username||String(actor||"System"),phase:phase||"Refreshing threat feeds",lastError:""}}
 function setFeedRefreshPhase(phase){feedRefreshStatus={...feedRefreshStatus,phase:String(phase||"Refreshing threat feeds")}}
-function finishFeedRefreshStatus(error){feedRefreshStatus={...feedRefreshStatus,running:false,phase:error?"Failed":"Completed",lastCompletedAt:new Date().toISOString(),lastError:error?String(error.message||error):""};db.advisoryIndexVersion=(Number(db.advisoryIndexVersion)||0)+1;if(impactScanScheduler)impactScanScheduler.schedule()}
+function finishFeedRefreshStatus(error){feedRefreshStatus={...feedRefreshStatus,running:false,phase:error?"Failed":"Completed",lastCompletedAt:new Date().toISOString(),lastError:error?String(error.message||error):""};db.advisoryIndexVersion=(Number(db.advisoryIndexVersion)||0)+1;if(impactScanScheduler)impactScanScheduler.schedule();if(inventoryImpactWorker)inventoryImpactWorker.wake()}
 const feedRefreshState={snapshot:feedRefreshSnapshot,begin:beginFeedRefreshStatus,setPhase:setFeedRefreshPhase,finish:finishFeedRefreshStatus,isBusy:()=>feedRunBusy||!!inventoryImpactWorker?.isActive(),setBusy:value=>{feedRunBusy=!!value},setLastResult:result=>{feedRefreshStatus={...feedRefreshStatus,lastResult:result}}};
 function cookieToken(req){const h=req.headers.authorization||'';if(h.startsWith('Bearer '))return h.slice(7);const c=req.headers.cookie||'';const m=c.match(/(?:^|;\s*)tas_session=([^;]+)/);return m?decodeURIComponent(m[1]):''}
 async function auth(req){const t=cookieToken(req);if(!t)return null;const key=sessionKey(t);let sid,expires;if(postgresStateStore.enabled&&postgresStateStore.isInitialized()){const stored=await postgresStateStore.getSession(key);if(!stored){sessions.delete(key);sessionExpires.delete(key);return null}sid=stored.userId;expires=stored.expiresAt;sessions.set(key,sid);sessionExpires.set(key,expires)}else{sid=sessions.get(key);expires=sessionExpires.get(key)||0;if(!sid)return null;if(expires<=Date.now()){sessions.delete(key);sessionExpires.delete(key);persistSessions();return null}}const u=users.find(x=>x.id===sid&&x.active!==false);return u?{user:u,token:t,sessionKey:key}:null}
@@ -573,7 +573,8 @@ async function startServer(){
  }
  configureDailyReportSnapshots();
  impactScanScheduler = createImpactScanScheduler({
-  getSettings:()=>settings,saveSettings,isFeedRunBusy:()=>feedRunBusy||!!inventoryImpactWorker?.isActive(),scan
+  getSettings:()=>settings,saveSettings,isFeedRunBusy:()=>feedRunBusy||!!inventoryImpactWorker?.isActive(),scan,
+  onIdle:()=>inventoryImpactWorker?.wake()
  });
  inventoryImpactWorker=createInventoryImpactWorker({
   queue:postgresStateStore,getDb:()=>db,scan,saveDb,
