@@ -1,8 +1,16 @@
 'use strict';
 
+const {createAdvisoryIndex, identityKeys} = require('./advisory-index');
+
 /* remediation-lifecycle-close-events-v1 */
 function createImpactScanner(getContext) {
   if (typeof getContext !== 'function') throw new TypeError('Impact scanner requires a context provider.');
+
+  const advisoryIndex = createAdvisoryIndex({
+    getAdvisories: () => getContext().db.advisories,
+    getVersion: () => getContext().db.advisoryIndexVersion,
+    norm: value => getContext().norm(value)
+  });
 
   async function scan(options = {}) {
     const {
@@ -13,7 +21,7 @@ function createImpactScanner(getContext) {
       appendRemediationAudit, queueAutomaticAffectedEmail, saveDb,
       processImpactEmailOutbox
     } = getContext();
- const scanComponents=Array.isArray(options.components)&&options.components.length?new Set(options.components.map(norm).filter(Boolean)):null,previousScanResults=[...(db.results||[])];dedupeAdvisoryRecords();const scanAdvisories=scanComponents?db.advisories.filter(a=>scanComponents.has(norm(a.component))):db.advisories;let __impactScanned=0,__impactMatches=0,__impactTotal=scanAdvisories.length;updateImpactScanProgress(0,__impactTotal,0);
+ const scanComponents=Array.isArray(options.components)&&options.components.length?new Set(options.components.map(norm).filter(Boolean)):null,scanAdvisoryIds=Array.isArray(options.advisoryIds)&&options.advisoryIds.length?new Set(options.advisoryIds.map(x=>String(x||'').trim().toUpperCase()).filter(Boolean)):null,previousScanResults=[...(db.results||[])];dedupeAdvisoryRecords();const scanAdvisories=advisoryIndex.select({components:scanComponents?[...scanComponents]:[],advisoryIds:scanAdvisoryIds?[...scanAdvisoryIds]:[],fullScan:options.fullScan===true||(!scanComponents&&!scanAdvisoryIds)});let __impactScanned=0,__impactMatches=0,__impactTotal=scanAdvisories.length;updateImpactScanProgress(0,__impactTotal,0);
  const previousByTracking=new Map(),previousByLegacy=new Map();
  for(const old of db.results){if(old.trackingKey)previousByTracking.set(old.trackingKey,old);const legacy=legacyResultTrackingKey(old);if(!previousByLegacy.has(legacy))previousByLegacy.set(legacy,old)}
   /* bulk-inventory-indexed-scan-v1 */
@@ -24,9 +32,9 @@ function createImpactScanner(getContext) {
   const rawInventory=[...(db.inventory||[]).filter(x=>!scanComponents||scanComponents.has(norm(x.component))).map(x=>({...x,scope:'product'})),...(db.onPremInventory||[]).filter(x=>!scanComponents||scanComponents.has(norm(x.component))).map(x=>({...x,scope:'onprem'}))],inventoryByKey=new Map();
   for(const item of rawInventory){const master=productByName.get(norm(item.product)),productId=String(item.productId||item.productMasterId||master?.id||norm(item.product)),key=[productId,norm(item.component),norm(item.environment||'unspecified'),norm(item.scope||'product')].join('|');inventoryByKey.set(key,{...item,productId})}
   const out=[],allInventory=[...inventoryByKey.values()],inventoryByComponent=new Map();
-  for(const item of allInventory){const key=norm(item.component);if(!key)continue;let list=inventoryByComponent.get(key);if(!list){list=[];inventoryByComponent.set(key,list)}list.push(item)}
+  for(const item of allInventory){for(const key of identityKeys(item,norm)){let list=inventoryByComponent.get(key);if(!list){list=[];inventoryByComponent.set(key,list)}list.push(item)}}
  for(const a of scanAdvisories){if(__impactScanned%5===0){updateImpactScanProgress(__impactScanned,__impactTotal,__impactMatches);await new Promise(resolve=>setImmediate(resolve))}
-  const component=norm(a.component),hits=component?(inventoryByComponent.get(component)||[]):[];
+  const component=norm(a.component),hitItems=new Map();for(const key of identityKeys(a,norm))for(const item of inventoryByComponent.get(key)||[])hitItems.set([item.productId,norm(item.component),norm(item.environment||'unspecified'),norm(item.scope||'product')].join('|'),item);const hits=[...hitItems.values()];
   if(!hits.length){
    const trackingKey=[String(a.cve||a.advisoryId||a.id||'').trim().toUpperCase(),'NO_INVENTORY',norm(a.component),'unspecified','product'].join('|');
    const legacy=[String(a.cve||a.advisoryId||a.id||'').trim().toUpperCase(),'—','—','unspecified','product'].join('|');
@@ -60,7 +68,7 @@ out.push(result);
   }
   __impactScanned++;a.scanStatus='Scanned';if(__impactScanned%5===0||__impactScanned===__impactTotal)updateImpactScanProgress(__impactScanned,__impactTotal,__impactMatches);a.lastScanned=new Date().toISOString();
  }
- db.results=scanComponents?[...previousScanResults.filter(row=>!scanComponents.has(norm(row.component))&&!scanComponents.has(norm(row.matched))),...out]:out;saveDb();processImpactEmailOutbox().catch(()=>{});return out;
+ const isSelectedPrevious=row=>(!!scanComponents&&(scanComponents.has(norm(row.component))||scanComponents.has(norm(row.matched))))||(!!scanAdvisoryIds&&scanAdvisoryIds.has(String(row.cve||row.advisoryId||'').trim().toUpperCase()));db.results=scanComponents||scanAdvisoryIds?[...previousScanResults.filter(row=>!isSelectedPrevious(row)),...out]:out;saveDb();processImpactEmailOutbox().catch(()=>{});return out;
 
   }
 
