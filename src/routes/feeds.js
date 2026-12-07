@@ -1,5 +1,14 @@
 'use strict';
 
+function redactFeedRefreshStatus(status, user) {
+  if (['admin', 'superadmin'].includes(String(user?.role || '').toLowerCase())) return status;
+  const { startedBy, lastResult, lastError, ...visible } = status || {};
+  return {
+    ...visible,
+    lastError: lastError ? 'One or more feed sources could not be refreshed. Contact an administrator for details.' : ''
+  };
+}
+
 async function handleFeedRoutes(context = {}) {
   const {
     req, res, u, a, requireRole, body, send, settings, db,
@@ -147,7 +156,7 @@ async function handleFeedRoutes(context = {}) {
   }
 
   if (req.method === 'GET' && u.pathname === '/api/feeds/status') {
-    send(res, 200, feedRefreshState.snapshot());
+    send(res, 200, redactFeedRefreshStatus(feedRefreshState.snapshot(), a?.user));
     return true;
   }
 
@@ -403,4 +412,4 @@ async function handleFeedRoutes(context = {}) {
   return false;
 }
 
-module.exports = { handleFeedRoutes };
+module.exports = { handleFeedRoutes, redactFeedRefreshStatus };
