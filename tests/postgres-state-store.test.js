@@ -266,3 +266,31 @@ test('a transient Neon connection drop during a queued state flush retries the i
   assert.equal(store.hasPendingWrites(), false);
   assert.equal(store.getStatus().reconnectCount, 1);
 });
+
+
+test('the inventory worker schedules its next wake from durable queue timing, not empty-queue polling', async () => {
+  const store = createPostgresStateStore({ connectionString: '' });
+  const job = {
+    jobId: 'job-next-wake',
+    jobKey: 'component-1:revision-1',
+    componentId: 'component-1',
+    inventoryRevision: 'revision-1',
+    product: 'IT-INFRA',
+    component: 'OpenSSL',
+    scope: 'product',
+    source: 'test',
+    maxAttempts: 4
+  };
+
+  assert.equal(await store.getNextImpactJobDelay(), null);
+  await store.enqueueImpactJobs([job]);
+  assert.equal(await store.getNextImpactJobDelay(), 0);
+
+  const claimed = await store.claimImpactJob('worker-test', 60000);
+  assert.equal(claimed.jobId, job.jobId);
+  const waitForLease = await store.getNextImpactJobDelay(60000);
+  assert.ok(waitForLease > 59000 && waitForLease <= 60000);
+
+  await store.completeImpactJob(job.jobId, 'worker-test');
+  assert.equal(await store.getNextImpactJobDelay(), null);
+});
