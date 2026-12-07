@@ -35,6 +35,14 @@ required_files=(
   "src/services/team-access.js"
   "src/storage/postgres-state-store.js"
   "src/public/index.html"
+  "frontend/package.json"
+  "frontend/index.html"
+  "frontend/vite.config.js"
+  "frontend/src/main.jsx"
+  "frontend/src/App.jsx"
+  "frontend/src/ModulePages.jsx"
+  "frontend/src/api.js"
+  "frontend/src/styles.css"
   "src/public/css/app.css"
 )
 
@@ -54,6 +62,10 @@ mkdir -p public
 cp -a src/public/. public/
 
 npm ci --omit=dev --no-audit --no-fund
+
+# Build the new React frontend into the generated public directory.
+npm install --prefix frontend --include=dev --no-audit --no-fund
+npm run build --prefix frontend
 
 node --check server.js
 node --check src/server.js

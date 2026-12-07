@@ -1,0 +1,1007 @@
+import { useCallback, useEffect, useState } from "react";
+import { api } from "./api.js";
+
+const ELEVATED = ["admin", "superadmin"];
+const EDIT_ROLES = ["admin", "superadmin", "analyst"];
+const RESULT_STATUSES = ["Open", "Acknowledged", "In Progress", "Patch Applied", "Patched", "Validation Pending", "Not Affected", "Accepted risk", "False positive", "N/A"];
+
+function elevated(user) {
+  return ELEVATED.includes(String(user?.role || "").toLowerCase());
+}
+function canEdit(user) {
+  return EDIT_ROLES.includes(String(user?.role || "").toLowerCase());
+}
+function dateLabel(value) {
+  if (!value) return "—";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "—" : date.toLocaleString();
+}
+function shortError(error) {
+  return error?.message || "The request could not be completed.";
+}
+function queryString(values) {
+  const params = new URLSearchParams();
+  Object.entries(values).forEach(([key, value]) => {
+    if (value !== undefined && value !== null && value !== "") params.set(key, String(value));
+  });
+  return params.toString();
+}
+
+function PageHeading({ eyebrow, title, description, actions }) {
+  return (
+    <div className="page-heading module-heading">
+      <div><span className="eyebrow">{eyebrow || "WORKSPACE"}</span><h1>{title}</h1>{description && <p>{description}</p>}</div>
+      {actions && <div className="heading-actions">{actions}</div>}
+    </div>
+  );
+}
+function ModuleError({ error, retry }) {
+  if (!error) return null;
+  return <div className="error-banner" role="alert"><span>{error}</span>{retry && <button type="button" onClick={retry}>Retry</button>}</div>;
+}
+function ModuleLoading({ label = "Loading records…" }) {
+  return <div className="module-loading"><span className="loader" /><span>{label}</span></div>;
+}
+function EmptyRows({ children = "No records found." }) {
+  return <div className="module-empty">{children}</div>;
+}
+function Card({ title, description, actions, children }) {
+  return <section className="content-card module-card"><div className="card-heading"><div><h2>{title}</h2>{description && <p>{description}</p>}</div>{actions}</div>{children}</section>;
+}
+function DataTable({ columns, rows, empty = "No records found.", rowKey = "id" }) {
+  if (!rows?.length) return <EmptyRows>{empty}</EmptyRows>;
+  return (
+    <div className="table-scroll">
+      <table><thead><tr>{columns.map(column => <th key={column.key}>{column.label}</th>)}</tr></thead>
+        <tbody>{rows.map((row, index) => <tr key={row[rowKey] || index}>{columns.map(column => <td key={column.key}>{column.render ? column.render(row) : row[column.key] ?? "—"}</td>)}</tr>)}</tbody>
+      </table>
+    </div>
+  );
+}
+function StatusTag({ value }) {
+  const text = String(value || "Unknown");
+  const safe = text.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+  return <span className={"status-pill " + safe}>{text}</span>;
+}
+function Field({ label, children, wide = false }) {
+  return <label className={"module-field" + (wide ? " field-wide" : "")}><span>{label}</span>{children}</label>;
+}
+function FormActions({ busy, onCancel, saveLabel = "Save" }) {
+  return <div className="module-form-actions"><button type="button" className="secondary-button" onClick={onCancel} disabled={busy}>Cancel</button><button type="submit" className="primary-button" disabled={busy}>{busy ? "Saving…" : saveLabel}</button></div>;
+}
+
+export default function ModulePage({ pageId, user }) {
+  switch (pageId) {
+    case "products": return <ProductsPage user={user} />;
+    case "inventory": return <InventoryPage user={user} />;
+    case "feeds": return <ThreatIntelligencePage user={user} />;
+    case "results": return <ImpactResultsPage user={user} />;
+    case "remediation": return <RemediationPage user={user} />;
+    case "reports": return <ReportsPage user={user} />;
+    case "administration": return <AdministrationPage user={user} />;
+    default: return <EmptyRows>This module is not available.</EmptyRows>;
+  }
+}
+
+function ProductsPage({ user }) {
+  const [data, setData] = useState({ products: [], teams: [], users: [], inventoryCounts: {} });
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [editing, setEditing] = useState(null);
+  const [form, setForm] = useState({ name: "", teamId: "", spocId: "", status: "Active" });
+  const isAdmin = elevated(user);
+
+  const load = useCallback(async () => {
+    setLoading(true); setError("");
+    try { setData(await api("/api/products")); }
+    catch (requestError) { setError(shortError(requestError)); }
+    finally { setLoading(false); }
+  }, []);
+  useEffect(() => { load(); }, [load]);
+
+  function startEdit(product = null) {
+    setEditing(product?.id || "new");
+    setForm(product ? {
+      name: product.name || "", teamId: product.teamId || "", spocId: product.spocId || "",
+      status: product.status || "Active"
+    } : { name: "", teamId: "", spocId: "", status: "Active" });
+    setNotice("");
+  }
+  async function save(event) {
+    event.preventDefault();
+    if (!form.name.trim() || !form.teamId || !form.spocId) {
+      setError("Product name, owning team and product SPOC are required."); return;
+    }
+    setBusy(true); setError("");
+    try {
+      const body = { ...form, name: form.name.trim() };
+      await api(editing === "new" ? "/api/products" : "/api/products/" + editing, {
+        method: editing === "new" ? "POST" : "PUT", body
+      });
+      setEditing(null); setNotice("Product saved. Its inventory and impact ownership remain linked."); await load();
+    } catch (requestError) { setError(shortError(requestError)); }
+    finally { setBusy(false); }
+  }
+  async function remove(product) {
+    if (!window.confirm("Delete " + product.name + "? Products with linked inventory cannot be deleted.")) return;
+    setError("");
+    try { await api("/api/products/" + product.id, { method: "DELETE" }); setNotice("Product removed."); await load(); }
+    catch (requestError) { setError(shortError(requestError)); }
+  }
+
+  const eligibleUsers = data.users.filter(item => item.active !== false && (item.teamIds || []).includes(form.teamId));
+  return (
+    <section>
+      <PageHeading eyebrow="INVENTORY OWNERSHIP" title="Product Management" description="Maintain product ownership, teams, SPOCs and lifecycle status."
+        actions={<button className="primary-button" type="button" onClick={() => startEdit()} disabled={!isAdmin}>+ Add product</button>} />
+      <ModuleError error={error} retry={load} />
+      {notice && <div className="success-notice">{notice}<button type="button" onClick={() => setNotice("")}>Dismiss</button></div>}
+      {editing && (
+        <Card title={editing === "new" ? "Create product" : "Edit product"} description="The selected SPOC must be an active member of the owning team.">
+          <form className="module-form" onSubmit={save}>
+            <Field label="Product name"><input value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} required /></Field>
+            <Field label="Owning team"><select value={form.teamId} onChange={e => setForm({ ...form, teamId: e.target.value, spocId: "" })} required><option value="">Select team</option>{data.teams.map(team => <option value={team.id} key={team.id}>{team.name}</option>)}</select></Field>
+            <Field label="Product SPOC"><select value={form.spocId} onChange={e => setForm({ ...form, spocId: e.target.value })} required><option value="">Select SPOC</option>{eligibleUsers.map(item => <option key={item.id} value={item.id}>{item.displayName || item.username}</option>)}</select></Field>
+            <Field label="Status"><select value={form.status} onChange={e => setForm({ ...form, status: e.target.value })}><option>Active</option><option>Inactive</option></select></Field>
+            <div className="field-wide"><FormActions busy={busy} onCancel={() => setEditing(null)} /></div>
+          </form>
+        </Card>
+      )}
+      <Card title="Products" description={loading ? "Loading product records…" : data.products.length + " product(s) configured"}>
+        {loading ? <ModuleLoading label="Loading products…" /> : <DataTable columns={[
+          { key: "name", label: "Product", render: row => <><strong>{row.name}</strong><div className="table-sub">{row.description || "—"}</div></> },
+          { key: "team", label: "Owning team", render: row => data.teams.find(x => x.id === row.teamId)?.name || "—" },
+          { key: "spoc", label: "Product SPOC", render: row => data.users.find(x => x.id === row.spocId)?.displayName || data.users.find(x => x.id === row.spocId)?.username || "—" },
+          { key: "status", label: "Status", render: row => <StatusTag value={row.status || "Active"} /> },
+          { key: "inventory", label: "Components", render: row => Number(data.inventoryCounts?.[row.id] || 0).toLocaleString() },
+          { key: "actions", label: "Actions", render: row => <div className="table-actions"><button className="text-button" type="button" onClick={() => startEdit(row)}>Edit</button><button className="text-button danger-text" type="button" onClick={() => remove(row)}>Delete</button></div> }
+        ]} rows={data.products} empty="No products have been configured." />}
+      </Card>
+    </section>
+  );
+}
+
+function InventoryPage({ user }) {
+  const [data, setData] = useState({ inventory: [], products: [], teams: [], users: [], total: 0, page: 1, pageSize: 50 });
+  const [page, setPage] = useState(1);
+  const [searchInput, setSearchInput] = useState("");
+  const [search, setSearch] = useState("");
+  const [teamFilter, setTeamFilter] = useState("");
+  const [productFilter, setProductFilter] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [editing, setEditing] = useState(null);
+  const [form, setForm] = useState({ productId: "", component: "", version: "", usedFor: "", environment: "" });
+  const [upload, setUpload] = useState({ productId: "", file: null });
+  const [uploadBusy, setUploadBusy] = useState(false);
+  const [uploadKey, setUploadKey] = useState(0);
+  const writable = canEdit(user);
+
+  const load = useCallback(async () => {
+    setLoading(true); setError("");
+    try {
+      const qs = queryString({ page, pageSize: 50, q: search, teamId: teamFilter, productId: productFilter });
+      setData(await api("/api/inventory-items?" + qs));
+    } catch (requestError) { setError(shortError(requestError)); }
+    finally { setLoading(false); }
+  }, [page, search, teamFilter, productFilter]);
+  useEffect(() => { load(); }, [load]);
+
+  const pendingIds = data.inventory.filter(item => ["Pending", "Processing", "Queued"].includes(String(item.analysisStatus || ""))).map(item => String(item.id));
+  const pendingKey = pendingIds.join(",");
+  useEffect(() => {
+    if (!pendingKey) return undefined;
+    let active = true;
+    let polling = false;
+    const poll = async () => {
+      if (polling || document.visibilityState !== "visible") return;
+      polling = true;
+      try {
+        const result = await api("/api/inventory-analysis-status?ids=" + encodeURIComponent(pendingKey));
+        if (!active || !Array.isArray(result.items)) return;
+        const byId = new Map(result.items.map(item => [String(item.id), item]));
+        setData(previous => ({
+          ...previous,
+          inventory: previous.inventory.map(item => byId.has(String(item.id)) ? { ...item, ...byId.get(String(item.id)) } : item)
+        }));
+        if (result.items.length && result.items.every(item => !["Pending", "Processing", "Queued"].includes(String(item.analysisStatus || "")))) {
+          setNotice("Inventory impact analysis completed. Updated findings are available in Impact Results.");
+        }
+      } catch (requestError) {
+        if (active) setError(shortError(requestError));
+      } finally { polling = false; }
+    };
+    poll();
+    const timer = window.setInterval(poll, 5000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [pendingKey]);
+
+  function startEdit(item = null) {
+    setEditing(item?.id || "new");
+    const product = item?.productId || data.products.find(p => p.name === item?.product)?.id || "";
+    setForm({ productId: product, component: item?.component || "", version: item?.version || "", usedFor: item?.usedFor || "", environment: item?.environment || "" });
+    setError(""); setNotice("");
+  }
+  async function save(event) {
+    event.preventDefault();
+    if (!form.productId || !form.component.trim()) { setError("Select a product and enter a component name."); return; }
+    setBusy(true); setError("");
+    try {
+      if (editing === "new") {
+        const { productId, ...item } = form;
+        await api("/api/inventory-items", { method: "POST", body: { productId, items: [{ ...item, component: item.component.trim() }] } });
+        setNotice("Component saved. Impact analysis has been queued automatically.");
+      } else {
+        await api("/api/inventory-items/" + editing, { method: "PUT", body: form });
+        setNotice("Component updated. Impact analysis has been queued automatically.");
+      }
+      setEditing(null); await load();
+    } catch (requestError) { setError(shortError(requestError)); }
+    finally { setBusy(false); }
+  }
+  async function remove(item) {
+    if (!window.confirm("Remove " + item.component + " from " + item.product + " inventory?")) return;
+    setError("");
+    try { await api("/api/inventory-items/" + item.id, { method: "DELETE" }); setNotice("Inventory component removed."); await load(); }
+    catch (requestError) { setError(shortError(requestError)); }
+  }
+  async function uploadCsv(event) {
+    event.preventDefault(); setError(""); setNotice("");
+    const product = data.products.find(item => item.id === upload.productId);
+    if (!product) { setError("Select a product before uploading the CSV."); return; }
+    if (!upload.file) { setError("Choose a CSV file to upload."); return; }
+    if (upload.file.size > 10 * 1024 * 1024) { setError("The CSV is larger than the 10 MB upload limit. Split it into smaller files."); return; }
+    setUploadBusy(true);
+    try {
+      const csv = await upload.file.text();
+      const result = await api("/api/inventory-upload", { method: "POST", body: { csv, teamId: product.teamId, productId: product.id, spocId: product.spocId } });
+      setNotice("Imported " + Number(result.imported || 0) + " component(s) for " + product.name + ". Impact analysis has been queued automatically.");
+      setUpload({ productId: "", file: null }); setUploadKey(value => value + 1); await load();
+    } catch (requestError) { setError(shortError(requestError)); }
+    finally { setUploadBusy(false); }
+  }
+  async function downloadTemplate() {
+    try {
+      const response = await fetch("/api/inventory-template", { headers: { authorization: "Bearer " + window.localStorage.getItem("tas_token") } });
+      if (!response.ok) throw new Error("Could not download the inventory template.");
+      const blob = await response.blob(), url = URL.createObjectURL(blob);
+      const link = document.createElement("a"); link.href = url; link.download = "product-inventory-template.csv"; link.click(); URL.revokeObjectURL(url);
+    } catch (requestError) { setError(shortError(requestError)); }
+  }
+  const pageCount = Math.max(1, Math.ceil((data.total || 0) / 50));
+  return (
+    <section>
+      <PageHeading eyebrow="COMPONENT CATALOG" title="Product Inventory" description="Maintain component versions and ownership. Saved changes queue impact analysis automatically."
+        actions={<button type="button" className="primary-button" onClick={() => startEdit()} disabled={!writable}>+ Add component</button>} />
+      <ModuleError error={error} retry={load} />
+      {notice && <div className="success-notice">{notice}<button type="button" onClick={() => setNotice("")}>Dismiss</button></div>}
+      {writable && <Card title="Bulk inventory upload" description="Upload CSV components into an existing product. Team and SPOC ownership are taken from the selected product.">
+        <form className="module-form" onSubmit={uploadCsv}>
+          <Field label="Product"><select required value={upload.productId} onChange={e => setUpload({ ...upload, productId: e.target.value })}><option value="">Select product</option>{data.products.filter(item => item.status !== "Inactive").map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field>
+          <Field label="CSV file"><input key={uploadKey} type="file" accept=".csv,text/csv" onChange={e => setUpload({ ...upload, file: e.target.files?.[0] || null })} /></Field>
+          <div className="field-wide inline-upload-actions"><span className="table-sub">Expected columns: Component, Version, UsedFor, Environment · Maximum 10 MB per upload</span><div><button className="secondary-button" type="button" onClick={downloadTemplate}>Download CSV template</button><button className="primary-button" type="submit" disabled={uploadBusy}>{uploadBusy ? "Uploading…" : "Upload and analyze"}</button></div></div>
+        </form>
+      </Card>}
+      <Card title="Inventory records" description={data.total.toLocaleString() + " component(s) · database pagination · 50 per page"}
+        actions={<form className="inline-search" onSubmit={e => { e.preventDefault(); setPage(1); setSearch(searchInput.trim()); }}><select aria-label="Filter team" value={teamFilter} onChange={e => { setPage(1); setTeamFilter(e.target.value); }}><option value="">All teams</option>{data.teams.map(team => <option key={team.id} value={team.id}>{team.name}</option>)}</select><select aria-label="Filter product" value={productFilter} onChange={e => { setPage(1); setProductFilter(e.target.value); }}><option value="">All products</option>{data.products.map(product => <option key={product.id} value={product.id}>{product.name}</option>)}</select><input aria-label="Search inventory" placeholder="Search product or component" value={searchInput} onChange={e => setSearchInput(e.target.value)} /><button type="submit" className="secondary-button">Search</button></form>}>
+        {loading ? <ModuleLoading label="Loading inventory…" /> : <DataTable columns={[
+          { key: "product", label: "Product" },
+          { key: "component", label: "Component", render: row => <><strong>{row.component}</strong><div className="table-sub">{row.usedFor || "—"}</div></> },
+          { key: "version", label: "Version" },
+          { key: "environment", label: "Environment" },
+          { key: "analysisStatus", label: "Impact analysis", render: row => <StatusTag value={row.analysisStatus || "Not run"} /> },
+          { key: "updatedAt", label: "Updated", render: row => dateLabel(row.updatedAt) },
+          { key: "actions", label: "Actions", render: row => writable ? <div className="table-actions"><button className="text-button" type="button" onClick={() => startEdit(row)}>Edit</button><button className="text-button danger-text" type="button" onClick={() => remove(row)}>Remove</button></div> : "Read only" }
+        ]} rows={data.inventory} empty="No inventory components match this search." />}
+        <div className="pagination-row"><span>Page {data.page || page} of {pageCount} · {data.total.toLocaleString()} records</span><div><button className="secondary-button" type="button" disabled={page <= 1 || loading} onClick={() => setPage(value => Math.max(1, value - 1))}>Previous</button><button className="secondary-button" type="button" disabled={page >= pageCount || loading} onClick={() => setPage(value => Math.min(pageCount, value + 1))}>Next</button></div></div>
+      </Card>
+      {editing && <Card title={editing === "new" ? "Add inventory component" : "Edit inventory component"} description="Product team and SPOC ownership are applied by the backend.">
+        <form className="module-form" onSubmit={save}>
+          <Field label="Product"><select required value={form.productId} onChange={e => setForm({ ...form, productId: e.target.value })}><option value="">Select product</option>{data.products.filter(p => p.status !== "Inactive").map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></Field>
+          <Field label="Component name"><input required value={form.component} onChange={e => setForm({ ...form, component: e.target.value })} /></Field>
+          <Field label="Version"><input value={form.version} onChange={e => setForm({ ...form, version: e.target.value })} /></Field>
+          <Field label="Used for"><input value={form.usedFor} onChange={e => setForm({ ...form, usedFor: e.target.value })} /></Field>
+          <Field label="Environment"><input placeholder="Production, UAT, Development…" value={form.environment} onChange={e => setForm({ ...form, environment: e.target.value })} /></Field>
+          <div className="field-wide"><FormActions busy={busy} onCancel={() => setEditing(null)} /></div>
+        </form>
+      </Card>}
+    </section>
+  );
+}
+
+function ThreatIntelligencePage({ user }) {
+  const admin = elevated(user);
+  const [sources, setSources] = useState([]);
+  const [schedule, setSchedule] = useState({ autoRefresh: false, refreshMinutes: 60 });
+  const [status, setStatus] = useState({});
+  const [epss, setEpss] = useState(null);
+  const [priorityRules, setPriorityRules] = useState({ critical: { cvss: 9 }, high: { cvss: 7 }, medium: { cvss: 4 }, low: { cvss: 0.1 }, epssThreshold: 0.1 });
+  const [notifyPriorities, setNotifyPriorities] = useState(["Critical", "High"]);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [sourceForm, setSourceForm] = useState(null);
+
+  const load = useCallback(async () => {
+    setError("");
+    const requests = [api("/api/feeds/status")];
+    if (admin) requests.push(api("/api/source-catalog"), api("/api/schedule"), api("/api/epss/status"), api("/api/priority-rules"));
+    try {
+      const values = await Promise.all(requests);
+      setStatus(values[0] || {});
+      if (admin) {
+        setSources(values[1]?.sources || []);
+        setSchedule({ autoRefresh: !!values[2]?.autoRefresh, refreshMinutes: Number(values[2]?.refreshMinutes) || 60, lastRun: values[2]?.lastRun, nextRun: values[2]?.nextRun });
+        setEpss(values[3] || null);
+        setPriorityRules(values[4]?.priorityRules || { critical: { cvss: 9 }, high: { cvss: 7 }, medium: { cvss: 4 }, low: { cvss: 0.1 }, epssThreshold: 0.1 });
+        setNotifyPriorities(values[4]?.notifyPriorities || ["Critical", "High"]);
+      }
+    } catch (requestError) { setError(shortError(requestError)); }
+    finally { setLoading(false); }
+  }, [admin]);
+  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    if (!status?.running) return undefined;
+    const timer = window.setInterval(async () => {
+      if (document.visibilityState !== "visible") return;
+      try { setStatus(await api("/api/feeds/status")); } catch { /* keep the last known refresh state */ }
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [status?.running]);
+
+  async function refreshFeeds() {
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const result = await api("/api/feeds/refresh", { method: "POST", body: {} });
+      setStatus(result.feedStatus || { running: !!result.running, phase: result.message });
+      setNotice(result.message || "Threat feed refresh started.");
+      setLoading(false);
+    } catch (requestError) { setError(shortError(requestError)); }
+    finally { setBusy(false); }
+  }
+  async function saveSchedule(event) {
+    event.preventDefault(); setBusy(true); setError("");
+    try {
+      const result = await api("/api/schedule", { method: "POST", body: schedule });
+      setSchedule(value => ({ ...value, ...result })); setNotice("Feed refresh schedule saved.");
+    } catch (requestError) { setError(shortError(requestError)); }
+    finally { setBusy(false); }
+  }
+  async function savePriorityRules(event) {
+    event.preventDefault(); setBusy(true); setError(""); setNotice("");
+    try {
+      await api("/api/priority-rules", { method: "POST", body: { priorityRules, notifyPriorities } });
+      setNotice("Risk prioritisation rules saved. Existing advisory and Impact Results priorities have been recalculated.");
+    } catch (requestError) { setError(shortError(requestError)); }
+    finally { setBusy(false); }
+  }
+  async function toggleSource(source, enabled) {
+    setError("");
+    try {
+      if (source.id === "certin") {
+        const customSources = sources.filter(item => !item.builtIn);
+        const existing = customSources.findIndex(item => item.id === "certin");
+        const certin = { ...source, enabled };
+        if (existing >= 0) customSources[existing] = certin;
+        else customSources.push(certin);
+        await api("/api/source-catalog", { method: "POST", body: { customSources } });
+      } else if (source.builtIn) {
+        const sourceEnabled = Object.fromEntries(sources.filter(item => item.builtIn && item.id !== "certin").map(item => [item.id, item.id === source.id ? enabled : item.enabled]));
+        await api("/api/source-catalog", { method: "POST", body: { sourceEnabled } });
+      } else {
+        const customSources = sources.filter(item => !item.builtIn).map(item => item.id === source.id ? { ...item, enabled } : item);
+        await api("/api/source-catalog", { method: "POST", body: { customSources } });
+      }
+      await load(); setNotice(source.name + (enabled ? " enabled." : " disabled."));
+    } catch (requestError) { setError(shortError(requestError)); }
+  }
+  async function removeSource(source) {
+    if (!window.confirm("Remove custom source " + source.name + "?")) return;
+    try {
+      const customSources = sources.filter(item => !item.builtIn && item.id !== source.id);
+      await api("/api/source-catalog", { method: "POST", body: { customSources } });
+      await load(); setNotice("Custom source removed.");
+    } catch (requestError) { setError(shortError(requestError)); }
+  }
+  async function refreshEpss() {
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const result = await api("/api/epss/refresh", { method: "POST", body: {} });
+      setEpss(await api("/api/epss/status"));
+      if (result.feedStatus) setStatus(result.feedStatus);
+      setNotice("EPSS synchronization completed.");
+    } catch (requestError) { setError(shortError(requestError)); }
+    finally { setBusy(false); }
+  }
+  async function saveSource(event) {
+    event.preventDefault();
+    if (!sourceForm?.name?.trim() || !/^https?:\/\//i.test(sourceForm.url || "")) { setError("Enter a source name and a valid HTTP or HTTPS URL."); return; }
+    setBusy(true); setError("");
+    try {
+      const customSources = sources.filter(item => !item.builtIn).map(item => item.id === sourceForm.id ? sourceForm : item);
+      if (!sourceForm.id) customSources.push({ ...sourceForm, id: "custom-" + Date.now() });
+      await api("/api/source-catalog", { method: "POST", body: { customSources } });
+      setSourceForm(null); await load(); setNotice("Custom source saved.");
+    } catch (requestError) { setError(shortError(requestError)); }
+    finally { setBusy(false); }
+  }
+  async function testSource() {
+    try {
+      const result = await api("/api/source-test", { method: "POST", body: { url: sourceForm.listingUrl || sourceForm.url, listingUrl: sourceForm.listingUrl, type: sourceForm.type, parser: sourceForm.parser } });
+      setNotice("Source test completed: " + result.recordsFound + " record(s) detected.");
+    } catch (requestError) { setError(shortError(requestError)); }
+  }
+
+  return (
+    <section>
+      <PageHeading eyebrow="THREAT FEED OPERATIONS" title="Threat Intelligence" description="Monitor threat source health, refresh status and EPSS synchronization."
+        actions={<button className="primary-button" type="button" onClick={refreshFeeds} disabled={busy || !canEdit(user)}>{busy ? "Starting…" : "↻ Refresh all feeds"}</button>} />
+      <ModuleError error={error} retry={load} />
+      {notice && <div className="success-notice">{notice}<button type="button" onClick={() => setNotice("")}>Dismiss</button></div>}
+      <div className="metric-grid module-metrics">
+        <MetricCardModule title="Refresh status" value={status.running ? "Running" : status.lastError ? "Needs attention" : "Idle"} detail={status.phase || status.lastStatus || "No refresh currently running"} />
+        <MetricCardModule title="New advisories" value={status.lastResult?.added ?? 0} detail="Added in the latest completed refresh" />
+        <MetricCardModule title="Updated advisories" value={status.lastResult?.updated ?? 0} detail="Updated in the latest completed refresh" />
+        <MetricCardModule title="Last completed" value={dateLabel(status.finishedAt || status.lastFinishedAt || schedule.lastRun)} detail={status.lastError || "Feed status reported by the backend"} />
+      </div>
+      {status.running && <div className="refresh-progress"><span className="loader" /><div><strong>Feed refresh in progress</strong><p>{status.phase || "Fetching advisory sources and updating EPSS scores."}</p></div></div>}
+      {admin && <Card title="Automatic refresh schedule" description="The backend minimum interval is 15 minutes; EPSS synchronization runs independently every 24 hours.">
+        <form className="inline-settings-form" onSubmit={saveSchedule}>
+          <label className="inline-check"><input type="checkbox" checked={schedule.autoRefresh} onChange={e => setSchedule({ ...schedule, autoRefresh: e.target.checked })} /> Enable automatic refresh</label>
+          <Field label="Refresh interval (minutes)"><input type="number" min="15" max="1440" step="1" value={schedule.refreshMinutes} onChange={e => setSchedule({ ...schedule, refreshMinutes: Number(e.target.value) })} /></Field>
+          <button className="primary-button" type="submit" disabled={busy}>Save schedule</button>
+          <span className="table-sub">Next run: {dateLabel(schedule.nextRun)}</span>
+        </form>
+      </Card>}
+      {admin && <Card title="EPSS synchronization" description="Daily FIRST EPSS dataset synchronization and score update status."
+        actions={<button type="button" className="secondary-button" onClick={refreshEpss} disabled={busy}>Refresh EPSS scores</button>}>
+        {epss ? <div className="details-grid"><div><span>State</span><strong>{epss.lastStatus || "Not run"}</strong></div><div><span>Scores downloaded</span><strong>{Number(epss.scoresDownloaded || 0).toLocaleString()}</strong></div><div><span>Advisories updated</span><strong>{Number(epss.advisoriesUpdated || 0).toLocaleString()}</strong></div><div><span>Last sync</span><strong>{dateLabel(epss.lastSync)}</strong></div><div><span>Next sync</span><strong>{dateLabel(epss.nextSync)}</strong></div><div><span>Score date</span><strong>{epss.scoreDate || "—"}</strong></div></div> : <EmptyRows>EPSS status is unavailable.</EmptyRows>}
+      </Card>}
+      {admin && <Card title="Threat source catalog" description="Enable or disable configured sources. Changes are saved through the existing source catalog API."
+        actions={<button className="secondary-button" type="button" onClick={() => setSourceForm({ name: "", type: "RSS / Atom", url: "", listingUrl: "", parser: "generic-rss", intervalMinutes: 30, enabled: true })}>+ Add custom source</button>}>
+        {loading ? <ModuleLoading /> : <DataTable columns={[
+          { key: "name", label: "Source", render: row => <><strong>{row.name}</strong><div className="table-sub">{row.type} · {row.builtIn ? "Built-in" : "Custom"}</div></> },
+          { key: "enabled", label: "State", render: row => <StatusTag value={row.enabled ? "Enabled" : "Disabled"} /> },
+          { key: "lastStatus", label: "Last result", render: row => row.lastStatus || "Not run" },
+          { key: "lastChecked", label: "Last checked", render: row => dateLabel(row.lastChecked) },
+          { key: "actions", label: "Actions", render: row => <div className="table-actions"><label className="toggle-label"><input type="checkbox" checked={row.enabled !== false} onChange={e => toggleSource(row, e.target.checked)} /> Enabled</label>{!row.builtIn && <><button type="button" className="text-button" onClick={() => setSourceForm({ ...row })}>Edit</button><button type="button" className="text-button danger-text" onClick={() => removeSource(row)}>Remove</button></>}</div> }
+        ]} rows={sources} empty="No feed sources are configured." />}
+      </Card>}
+      {admin && <Card title="Risk prioritisation rules" description="Configure CVSS severity thresholds, EPSS risk threshold and notification priority levels.">
+        <form className="module-form" onSubmit={savePriorityRules}>
+          {["critical", "high", "medium", "low"].map(level => <Field key={level} label={level[0].toUpperCase() + level.slice(1) + " CVSS threshold (0–10)"}>
+            <input type="number" min="0" max="10" step="0.1" value={priorityRules[level]?.cvss ?? 0} onChange={e => setPriorityRules(value => ({ ...value, [level]: { cvss: Number(e.target.value) } }))} />
+          </Field>)}
+          <Field label="EPSS threshold (0–1)"><input type="number" min="0" max="1" step="0.01" value={priorityRules.epssThreshold ?? 0.1} onChange={e => setPriorityRules(value => ({ ...value, epssThreshold: Number(e.target.value) }))} /></Field>
+          <Field label="Email notification priorities"><div className="priority-checks">{["Critical", "High", "Medium", "Low"].map(level => <label className="inline-check" key={level}><input type="checkbox" checked={notifyPriorities.includes(level)} onChange={e => setNotifyPriorities(items => e.target.checked ? [...items, level] : items.filter(item => item !== level))} /> {level}</label>)}</div></Field>
+          <div className="field-wide module-form-actions"><span className="table-sub">CVSS is scored from 0 to 10. EPSS threshold is a probability from 0 to 1.</span><button className="primary-button" type="submit" disabled={busy}>Save prioritisation</button></div>
+        </form>
+      </Card>}
+      {sourceForm && <Card title={sourceForm.id ? "Edit source" : "Add custom source"}>
+        <form className="module-form" onSubmit={saveSource}>
+          <Field label="Source name"><input required value={sourceForm.name} onChange={e => setSourceForm({ ...sourceForm, name: e.target.value })} /></Field>
+          <Field label="Source type"><select value={sourceForm.type} onChange={e => setSourceForm({ ...sourceForm, type: e.target.value })}><option>RSS / Atom</option><option>Website Monitoring</option><option>API / JSON</option></select></Field>
+          <Field label="Source URL"><input required type="url" value={sourceForm.url} onChange={e => setSourceForm({ ...sourceForm, url: e.target.value })} /></Field>
+          <Field label="Advisory listing URL"><input type="url" value={sourceForm.listingUrl || ""} onChange={e => setSourceForm({ ...sourceForm, listingUrl: e.target.value })} /></Field>
+          <Field label="Parser"><select value={sourceForm.parser || "generic-rss"} onChange={e => setSourceForm({ ...sourceForm, parser: e.target.value })}><option value="generic-rss">RSS / Atom</option><option value="certin">CERT-In</option><option value="generic-html">Generic HTML</option><option value="generic-json">Generic JSON</option></select></Field>
+          <Field label="Interval (minutes)"><input type="number" min="15" value={sourceForm.intervalMinutes || 30} onChange={e => setSourceForm({ ...sourceForm, intervalMinutes: Number(e.target.value) })} /></Field>
+          <label className="inline-check"><input type="checkbox" checked={sourceForm.enabled !== false} onChange={e => setSourceForm({ ...sourceForm, enabled: e.target.checked })} /> Source enabled</label>
+          <div className="field-wide module-form-actions"><button className="secondary-button" type="button" onClick={testSource}>Test source</button><FormActions busy={busy} onCancel={() => setSourceForm(null)} /></div>
+        </form>
+      </Card>}
+    </section>
+  );
+}
+function MetricCardModule({ title, value, detail }) {
+  return <article className="metric-card"><div className="metric-top"><span>{title}</span></div><strong className="module-metric-value">{value}</strong><small>{detail}</small></article>;
+}
+
+function ImpactResultsPage({ user }) {
+  const [result, setResult] = useState({ items: [], total: 0, page: 1, pageSize: 50 });
+  const [filters, setFilters] = useState({ q: "", verdict: "", status: "", sort: "updated_at", direction: "desc" });
+  const [applied, setApplied] = useState(filters);
+  const [page, setPage] = useState(1);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [editing, setEditing] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+  const writable = canEdit(user);
+
+  const load = useCallback(async () => {
+    setLoading(true); setError("");
+    try {
+      const qs = queryString({ ...applied, page, pageSize: 50 });
+      setResult(await api("/api/impact-results?" + qs));
+    } catch (requestError) { setError(shortError(requestError)); }
+    finally { setLoading(false); }
+  }, [applied, page]);
+  useEffect(() => { load(); }, [load]);
+
+  function edit(row) {
+    setEditing({ id: row.id, cve: row.cve || row.advisoryId || "", status: row.status || "Open", notes: row.notes || "", patchedVersion: row.patchedVersion || "" });
+  }
+  async function save(event) {
+    event.preventDefault(); setBusy(true); setError("");
+    try {
+      const payload = { id: editing.id, notes: editing.notes, patchedVersion: editing.patchedVersion };
+      if (editing.status !== "Verified Patched") payload.status = editing.status;
+      await api("/api/result", { method: "POST", body: payload });
+      setNotice("Finding updated and remediation history recorded."); setEditing(null); await load();
+    } catch (requestError) { setError(shortError(requestError)); }
+    finally { setBusy(false); }
+  }
+  async function exportResults() {
+    setError("");
+    try {
+      const response = await fetch("/api/export-results", { headers: { authorization: "Bearer " + window.localStorage.getItem("tas_token") } });
+      if (!response.ok) throw new Error("Could not export the Impact Results CSV.");
+      const blob = await response.blob(), url = URL.createObjectURL(blob);
+      const link = document.createElement("a"); link.href = url; link.download = "threat-advisory-impact-report.csv"; link.click(); URL.revokeObjectURL(url);
+    } catch (requestError) { setError(shortError(requestError)); }
+  }
+  async function runImpactScan() {
+    setBusy(true); setError(""); setNotice("");
+    try {
+      await api("/api/scan", { method: "POST", body: {} });
+      setNotice("Impact scan completed. Latest findings have been refreshed.");
+      setPage(1); await load();
+    } catch (requestError) { setError(shortError(requestError)); }
+    finally { setBusy(false); }
+  }
+  const pageCount = Math.max(1, Math.ceil((result.total || 0) / 50));
+  return (
+    <section>
+      <PageHeading eyebrow="VULNERABILITY MATCHING" title="Impact Results" description="Review component matches, prioritise CVEs and track remediation status."
+        actions={<><button type="button" className="secondary-button" onClick={exportResults}>Export CSV</button>{writable && <button type="button" className="primary-button" onClick={runImpactScan} disabled={busy}>{busy ? "Scanning…" : "Re-run impact scan"}</button>}</>} />
+      <ModuleError error={error} retry={load} />
+      {notice && <div className="success-notice">{notice}<button type="button" onClick={() => setNotice("")}>Dismiss</button></div>}
+      <Card title="Findings" description={result.total.toLocaleString() + " result(s) · server-side filtering and pagination"}>
+        <form className="filter-bar" onSubmit={e => { e.preventDefault(); setPage(1); setApplied({ ...filters }); }}>
+          <input placeholder="Search CVE, product or component" value={filters.q} onChange={e => setFilters({ ...filters, q: e.target.value })} />
+          <select value={filters.verdict} onChange={e => setFilters({ ...filters, verdict: e.target.value })}><option value="">All verdicts</option><option>IMPACTED</option><option>LIKELY IMPACTED</option><option>VERIFY MATCH</option><option>NOT IMPACTED</option></select>
+          <select value={filters.status} onChange={e => setFilters({ ...filters, status: e.target.value })}><option value="">All statuses</option>{RESULT_STATUSES.map(value => <option key={value}>{value}</option>)}{editing.status === "Verified Patched" && <option disabled>Verified Patched (automatic verification)</option>}</select>
+          <select value={filters.sort} onChange={e => setFilters({ ...filters, sort: e.target.value })}><option value="updated_at">Updated</option><option value="cvss">CVSS</option><option value="epss">EPSS</option></select>
+          <select value={filters.direction} onChange={e => setFilters({ ...filters, direction: e.target.value })}><option value="desc">High to low / Newest</option><option value="asc">Low to high / Oldest</option></select>
+          <button className="secondary-button" type="submit">Apply filters</button>
+        </form>
+        {loading ? <ModuleLoading label="Loading impact results…" /> : <DataTable columns={[
+          { key: "cve", label: "CVE", render: row => <strong className="cve-cell">{row.cve || row.advisoryId || "—"}</strong> },
+          { key: "product", label: "Product / component", render: row => <><strong>{row.product || "—"}</strong><div className="table-sub">{row.component || row.matched || "—"}</div></> },
+          { key: "severity", label: "Severity", render: row => <StatusTag value={row.severity || "Unrated"} /> },
+          { key: "cvss", label: "CVSS", render: row => row.cvss ?? "—" },
+          { key: "epss", label: "EPSS", render: row => row.epss ?? "—" },
+          { key: "verdict", label: "Verdict", render: row => <StatusTag value={row.verdict} /> },
+          { key: "status", label: "Remediation", render: row => <StatusTag value={row.status || "Open"} /> },
+          { key: "updatedAt", label: "Updated", render: row => dateLabel(row.updatedAt) },
+          { key: "actions", label: "Actions", render: row => <button type="button" className="text-button" onClick={() => edit(row)}>{writable ? "Update" : "View"}</button> }
+        ]} rows={result.items} empty="No impact results match the selected filters." />}
+        <div className="pagination-row"><span>Page {result.page || page} of {pageCount} · {result.total.toLocaleString()} findings</span><div><button className="secondary-button" disabled={page <= 1 || loading} onClick={() => setPage(p => p - 1)}>Previous</button><button className="secondary-button" disabled={page >= pageCount || loading} onClick={() => setPage(p => p + 1)}>Next</button></div></div>
+      </Card>
+      {editing && <Card title="Finding remediation" description={editing.cve}>
+        <form className="module-form" onSubmit={save}>
+          <Field label="Status"><select disabled={!writable} value={editing.status} onChange={e => setEditing({ ...editing, status: e.target.value })}>{RESULT_STATUSES.map(value => <option key={value}>{value}</option>)}</select></Field>
+          <Field label="Patched version"><input disabled={!writable} value={editing.patchedVersion} onChange={e => setEditing({ ...editing, patchedVersion: e.target.value })} placeholder="Required for Patch Applied / Patched / Validation Pending" /></Field>
+          <Field label="Remediation notes" wide><textarea rows="4" disabled={!writable} value={editing.notes} onChange={e => setEditing({ ...editing, notes: e.target.value })} /></Field>
+          <div className="field-wide module-form-actions">{writable && <FormActions busy={busy} onCancel={() => setEditing(null)} saveLabel="Save remediation" />}{!writable && <button className="secondary-button" type="button" onClick={() => setEditing(null)}>Close</button>}</div>
+        </form>
+      </Card>}
+    </section>
+  );
+}
+
+function RemediationPage({ user }) {
+  const admin = elevated(user);
+  const writable = canEdit(user);
+  const [findings, setFindings] = useState([]);
+  const [notifications, setNotifications] = useState([]);
+  const [emailSettings, setEmailSettings] = useState(null);
+  const [smtpConfigured, setSmtpConfigured] = useState(false);
+  const [teams, setTeams] = useState([]);
+  const [users, setUsers] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [historyFor, setHistoryFor] = useState(null);
+  const [historyItems, setHistoryItems] = useState([]);
+  const [historyBusy, setHistoryBusy] = useState(false);
+  const [reminder, setReminder] = useState({ userId: "", teamId: "", subject: "Reminder from Threavise", message: "" });
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(async () => {
+    setLoading(true); setError("");
+    try {
+      const requests = [
+        api("/api/impact-results?page=1&pageSize=50&sort=updated_at&direction=desc"),
+        api("/api/notifications")
+      ];
+      if (admin) requests.push(api("/api/admin/impact-email-settings"), api("/api/teams"), api("/api/assignees"));
+      const values = await Promise.all(requests);
+      setFindings(values[0]?.items || []); setNotifications(values[1]?.notifications || []);
+      if (admin) {
+        setEmailSettings(values[2]?.settings || { enabled: false });
+        setSmtpConfigured(!!values[2]?.smtpConfigured);
+        setTeams(values[3]?.teams || []); setUsers(values[4]?.users || []);
+      }
+    } catch (requestError) { setError(shortError(requestError)); }
+    finally { setLoading(false); }
+  }, [admin]);
+  useEffect(() => { load(); }, [load]);
+
+  async function showHistory(row) {
+    setHistoryFor(row); setHistoryItems([]); setHistoryBusy(true); setError("");
+    try {
+      const result = await api("/api/remediation/history?resultId=" + encodeURIComponent(row.id));
+      setHistoryItems(result.items || []);
+    } catch (requestError) { setError(shortError(requestError)); }
+    finally { setHistoryBusy(false); }
+  }
+
+  async function toggleEmail(enabled) {
+    setBusy(true); setError("");
+    try {
+      const result = await api("/api/admin/impact-email-settings", { method: "POST", body: { enabled } });
+      setEmailSettings(result.settings); setNotice("Impact email notifications " + (enabled ? "enabled." : "disabled.") );
+    } catch (requestError) { setError(shortError(requestError)); }
+    finally { setBusy(false); }
+  }
+  async function sendReminder(event) {
+    event.preventDefault(); setBusy(true); setError("");
+    try {
+      const result = await api("/api/admin/impact-reminder", { method: "POST", body: reminder });
+      setNotice("Reminder queued for " + result.recipients + " recipient(s)."); setReminder(value => ({ ...value, message: "" }));
+    } catch (requestError) { setError(shortError(requestError)); }
+    finally { setBusy(false); }
+  }
+
+  return (
+    <section>
+      <PageHeading eyebrow="OWNERSHIP AND FIX VALIDATION" title="Remediation" description="Track acknowledgements, patch submissions and assigned advisory notifications." />
+      <ModuleError error={error} retry={load} />
+      {notice && <div className="success-notice">{notice}<button type="button" onClick={() => setNotice("")}>Dismiss</button></div>}
+      {admin && <Card title="Notifications and reminders" description="A single control for impact emails. Disabling notifications blocks pending affected-component emails.">
+        <div className="settings-line"><div><strong>Impact email notifications</strong><p>{smtpConfigured ? "SMTP is configured." : "SMTP is not configured; emails cannot be delivered until it is configured."}</p></div><label className="toggle-label"><input type="checkbox" checked={!!emailSettings?.enabled} disabled={busy || !emailSettings} onChange={e => toggleEmail(e.target.checked)} /> {emailSettings?.enabled ? "Enabled" : "Disabled"}</label></div>
+        <div className="subtle-note">Automatic affected-component emails are controlled by this setting. Manual reminders are queued through the existing backend and require notifications to be enabled.</div>
+        <form className="module-form reminder-form" onSubmit={sendReminder}>
+          <Field label="Reminder recipient"><select value={reminder.userId} onChange={e => setReminder({ ...reminder, userId: e.target.value, teamId: "" })}><option value="">Select individual user</option>{users.map(item => <option value={item.id} key={item.id}>{item.displayName || item.username}</option>)}</select></Field>
+          <Field label="Or team"><select value={reminder.teamId} onChange={e => setReminder({ ...reminder, teamId: e.target.value, userId: "" })}><option value="">Select team</option>{teams.map(team => <option value={team.id} key={team.id}>{team.name}</option>)}</select></Field>
+          <Field label="Subject"><input value={reminder.subject} onChange={e => setReminder({ ...reminder, subject: e.target.value })} /></Field>
+          <Field label="Message" wide><textarea required rows="3" value={reminder.message} onChange={e => setReminder({ ...reminder, message: e.target.value })} /></Field>
+          <div className="field-wide"><button className="primary-button" type="submit" disabled={busy || !emailSettings?.enabled}>Queue reminder</button></div>
+        </form>
+      </Card>}
+      <Card title="My assigned notifications" description="Active impacted findings assigned to your user or team.">
+        {loading ? <ModuleLoading /> : <DataTable columns={[
+          { key: "cve", label: "CVE" },
+          { key: "component", label: "Component" },
+          { key: "product", label: "Product" },
+          { key: "severity", label: "Severity" },
+          { key: "verdict", label: "Verdict", render: row => <StatusTag value={row.verdict} /> },
+          { key: "status", label: "Status", render: row => <StatusTag value={row.status} /> },
+          { key: "assignedAt", label: "Assigned", render: row => dateLabel(row.assignedAt) }
+        ]} rows={notifications} empty="No active advisories are currently assigned to you." />}
+      </Card>
+      <Card title="Latest remediation findings" description="Latest page of affected and review-required components. Update status and record the patched version from Impact Results.">
+        {loading ? <ModuleLoading /> : <DataTable columns={[
+          { key: "cve", label: "CVE" },
+          { key: "product", label: "Product / component", render: row => <>{row.product || "—"}<div className="table-sub">{row.component || row.matched || "—"}</div></> },
+          { key: "verdict", label: "Verdict", render: row => <StatusTag value={row.verdict} /> },
+          { key: "status", label: "Status", render: row => <StatusTag value={row.status || "Open"} /> },
+          { key: "patchVerificationStatus", label: "Patch verification", render: row => row.patchVerificationStatus || "Not submitted" },
+          { key: "history", label: "Audit history", render: row => <button type="button" className="text-button" onClick={() => showHistory(row)}>View history</button> }
+        ]} rows={findings} empty="No findings currently require remediation." />}
+      </Card>
+      {historyFor && <Card title={"Remediation history · " + (historyFor.cve || historyFor.advisoryId || historyFor.id)} description="Recorded ownership, acknowledgement, patch and status changes."
+        actions={<button className="secondary-button" type="button" onClick={() => setHistoryFor(null)}>Close</button>}>
+        {historyBusy ? <ModuleLoading label="Loading audit history…" /> : historyItems.length ? <div className="audit-timeline">{historyItems.map((item, index) => <article className="audit-timeline-item" key={item.id || index}><div className="audit-timeline-marker" /><div className="audit-timeline-content"><div className="audit-timeline-head"><strong>{item.event || item.action || "Remediation update"}</strong><span>{dateLabel(item.changedAt || item.createdAt)}</span></div><p>{item.previousStatus || item.status ? "Status: " + (item.previousStatus ? item.previousStatus + " → " : "") + (item.status || "Updated") : "Recorded audit event"}</p>{(item.previousVersion !== undefined || item.newVersion !== undefined) && <p>Inventory version: {item.previousVersion || "—"} → {item.newVersion || "—"}</p>}{item.patchedVersion && <p>Patched version: {item.patchedVersion}</p>}<p>Updated by: {item.changedBy || "System"}{item.teamName ? " · " + item.teamName : ""}</p>{(item.comment || item.reason) && <p className="audit-comment">{item.comment || item.reason}</p>}</div></article>)}</div> : <EmptyRows>No audit events have been recorded for this finding.</EmptyRows>}
+      </Card>}
+      {!writable && <div className="subtle-note">Your current role is read-only for remediation updates.</div>}
+    </section>
+  );
+}
+
+function ReportsPage({ user }) {
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [range, setRange] = useState("12");
+  const [report, setReport] = useState("posture");
+  const load = useCallback(async () => {
+    setLoading(true); setError("");
+    try { setData(await api("/api/reports/data")); }
+    catch (requestError) { setError(shortError(requestError)); }
+    finally { setLoading(false); }
+  }, []);
+  useEffect(() => { load(); }, [load]);
+
+  const rows = data?.results || [];
+  const inventory = [...(data?.inventory || []), ...(data?.onPremInventory || [])];
+  const snapshots = (data?.snapshots || []).slice().sort((a, b) => String(a.date).localeCompare(String(b.date)));
+  const active = rows.filter(row => !["Verified Patched", "Not Affected", "Accepted risk", "False positive", "N/A"].includes(row.status));
+  const critical = rows.filter(row => String(row.severity || "").toLowerCase() === "critical" || Number(row.cvss) >= 9).length;
+  const high = rows.filter(row => String(row.severity || "").toLowerCase() === "high" || (Number(row.cvss) >= 7 && Number(row.cvss) < 9)).length;
+  const complete = inventory.filter(row => (row.product || row.productId) && row.component && row.version && row.environment && row.teamId).length;
+  const monthSnapshots = (() => {
+    const cutoff = new Date(); cutoff.setMonth(cutoff.getMonth() - Number(range));
+    const byMonth = new Map();
+    snapshots.forEach(item => {
+      const stamp = new Date(item.date);
+      if (!item.date || Number.isNaN(stamp.getTime()) || stamp < cutoff) return;
+      const key = stamp.getFullYear() + "-" + String(stamp.getMonth() + 1).padStart(2, "0");
+      byMonth.set(key, item);
+    });
+    return [...byMonth.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([, item]) => item);
+  })();
+
+  function exportCsv() {
+    if (!data) return;
+    const table = report === "inventory"
+      ? [["Product", "Component", "Version", "Environment", "Team", "Updated"], ...inventory.map(row => [row.product, row.component, row.version, row.environment, row.teamId, row.updatedAt])]
+      : [["CVE", "Product", "Component", "Severity", "CVSS", "EPSS", "Verdict", "Status"], ...rows.map(row => [row.cve || row.advisoryId, row.product, row.component, row.severity, row.cvss, row.epss, row.verdict, row.status])];
+    const csv = table.map(line => line.map(value => '"' + String(value ?? "").replace(/"/g, '""') + '"').join(",")).join("\r\n");
+    const url = URL.createObjectURL(new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8" }));
+    const link = document.createElement("a"); link.href = url; link.download = "Threavise_" + report + "_report.csv"; link.click(); URL.revokeObjectURL(url);
+  }
+  function exportExcel() {
+    if (!data) return;
+    const table = report === "inventory"
+      ? [["Product", "Component", "Version", "Environment", "Team", "Updated"], ...inventory.map(row => [row.product, row.component, row.version, row.environment, row.teamId, row.updatedAt])]
+      : [["CVE", "Product", "Component", "Severity", "CVSS", "EPSS", "Verdict", "Status"], ...rows.map(row => [row.cve || row.advisoryId, row.product, row.component, row.severity, row.cvss, row.epss, row.verdict, row.status])];
+    const escapeXml = value => String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    const xml = '<?xml version="1.0"?>' +
+      '<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">' +
+      '<Worksheet ss:Name="Threavise Report"><Table>' +
+      table.map(line => "<Row>" + line.map(value => "<Cell><Data ss:Type=\"String\">" + escapeXml(value) + "</Data></Cell>").join("") + "</Row>").join("") +
+      "</Table></Worksheet></Workbook>";
+    const url = URL.createObjectURL(new Blob([xml], { type: "application/vnd.ms-excel;charset=utf-8" }));
+    const link = document.createElement("a"); link.href = url; link.download = "Threavise_" + report + "_report.xls"; link.click(); URL.revokeObjectURL(url);
+  }
+
+  return (
+    <section>
+      <PageHeading eyebrow="EXECUTIVE VISIBILITY" title="Reports" description="Security posture, inventory health and vulnerability trends from persisted application data."
+        actions={<><button className="secondary-button" type="button" onClick={load}>↻ Refresh</button><button className="secondary-button" type="button" onClick={() => window.print()}>Print / Save PDF</button></>} />
+      <ModuleError error={error} retry={load} />
+      {data?.snapshotWarning && <div className="error-banner">Snapshot warning: {data.snapshotWarning}</div>}
+      <div className="report-controls"><label>Report view<select value={report} onChange={e => setReport(e.target.value)}><option value="posture">Security posture</option><option value="inventory">Inventory health</option><option value="trends">Vulnerability trends</option></select></label><label>Historical window<select value={range} onChange={e => setRange(e.target.value)}><option value="3">3 months</option><option value="6">6 months</option><option value="12">12 months</option><option value="24">24 months</option></select></label><button className="secondary-button" type="button" onClick={exportCsv} disabled={!data}>Export CSV</button><button className="secondary-button" type="button" onClick={exportExcel} disabled={!data}>Export Excel</button></div>
+      {loading ? <ModuleLoading label="Generating reports…" /> : <>
+        <div className="metric-grid module-metrics">
+          {report === "inventory" ? <>
+            <MetricCardModule title="Total inventory" value={inventory.length.toLocaleString()} detail="Product and on-prem components" />
+            <MetricCardModule title="Complete records" value={complete.toLocaleString()} detail="Required ownership and version fields present" />
+            <MetricCardModule title="Incomplete records" value={(inventory.length - complete).toLocaleString()} detail="At least one required field missing" />
+            <MetricCardModule title="Data completeness" value={(inventory.length ? Math.round(complete / inventory.length * 100) : 0) + "%"} detail="Completeness of recorded inventory" />
+          </> : <>
+            <MetricCardModule title="Tracked findings" value={rows.length.toLocaleString()} detail="Affected and verified-patched findings" />
+            <MetricCardModule title="Open / actionable" value={active.length.toLocaleString()} detail="Excludes terminal statuses" />
+            <MetricCardModule title="Critical" value={critical.toLocaleString()} detail="Severity Critical or CVSS ≥ 9" />
+            <MetricCardModule title="High" value={high.toLocaleString()} detail="Severity High or CVSS 7–8.9" />
+          </>}
+        </div>
+        {report === "trends" ? <Card title="Period-end history" description="Only recorded snapshots are shown. Historical values are not inferred where no snapshot exists.">
+          <DataTable columns={[
+            { key: "date", label: "Snapshot date" },
+            { key: "totalFindings", label: "Total findings", render: row => row.metrics?.totalFindings ?? "Not available" },
+            { key: "openFindings", label: "Open backlog", render: row => row.metrics?.openFindings ?? "Not available" },
+            { key: "criticalFindings", label: "Critical", render: row => row.metrics?.criticalFindings ?? "Not available" },
+            { key: "highFindings", label: "High", render: row => row.metrics?.highFindings ?? "Not available" },
+            { key: "verifiedPatched", label: "Verified patched", render: row => row.metrics?.verifiedPatched ?? "Not available" }
+          ]} rows={monthSnapshots} empty="No report snapshots exist for this historical window." />
+        </Card> : report === "inventory" ? <>
+          <Card title="Inventory coverage" description="Recent inventory records and their data completeness.">
+            <DataTable columns={[
+              { key: "product", label: "Product" }, { key: "component", label: "Component" }, { key: "version", label: "Version" },
+              { key: "environment", label: "Environment" }, { key: "teamId", label: "Team ID" }, { key: "updatedAt", label: "Updated", render: row => dateLabel(row.updatedAt) }
+            ]} rows={inventory.slice(0, 100)} empty="No inventory is available." />
+          </Card>
+          <Card title="Month-wise inventory health" description="Last available saved snapshot in each month; historical values are not inferred.">
+            <DataTable columns={[
+              { key: "date", label: "Snapshot date" },
+              { key: "totalInventory", label: "Total inventory", render: row => row.metrics?.totalInventory ?? "Not available" },
+              { key: "completeInventory", label: "Complete", render: row => row.metrics?.completeInventory ?? "Not available" },
+              { key: "incompleteInventory", label: "Incomplete", render: row => row.metrics?.incompleteInventory ?? "Not available" },
+              { key: "completenessPercent", label: "Completeness", render: row => row.metrics?.completenessPercent === undefined ? "Not available" : row.metrics.completenessPercent + "%" },
+              { key: "duplicateRecords", label: "Potential duplicates", render: row => row.metrics?.duplicateRecords ?? "Not available" }
+            ]} rows={monthSnapshots} empty="No monthly inventory snapshots exist for this period." />
+          </Card>
+        </> : <Card title="Latest actionable findings" description="Security posture view from current saved impact assessments.">
+          <DataTable columns={[
+            { key: "cve", label: "CVE", render: row => row.cve || row.advisoryId || "—" },
+            { key: "product", label: "Product / component", render: row => <>{row.product || "—"}<div className="table-sub">{row.component || "—"}</div></> },
+            { key: "severity", label: "Severity", render: row => <StatusTag value={row.severity || "Unrated"} /> },
+            { key: "cvss", label: "CVSS" }, { key: "epss", label: "EPSS" },
+            { key: "status", label: "Remediation", render: row => <StatusTag value={row.status || "Open"} /> }
+          ]} rows={rows.slice(0, 100)} empty="No findings are available." />
+        </Card>}
+      </>}
+      {data && <div className="subtle-note">Generated: {dateLabel(data.generatedAt)} · {snapshots.length} historical snapshot(s) available. {user.role} access.</div>}
+    </section>
+  );
+}
+
+function AdministrationPage({ user }) {
+  const [tab, setTab] = useState("users");
+  const [users, setUsers] = useState([]);
+  const [teams, setTeams] = useState([]);
+  const [auth, setAuth] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [userForm, setUserForm] = useState(null);
+  const [teamForm, setTeamForm] = useState(null);
+  const [authForm, setAuthForm] = useState({});
+  const [storageHealth, setStorageHealth] = useState(null);
+  const [healthBusy, setHealthBusy] = useState(false);
+  const [testRecipient, setTestRecipient] = useState("");
+  const superAdmin = String(user?.role || "").toLowerCase() === "superadmin";
+
+  const load = useCallback(async () => {
+    setLoading(true); setError("");
+    try {
+      const requests = [api("/api/users")];
+      if (superAdmin) requests.push(api("/api/admin/auth-config"));
+      const values = await Promise.all(requests);
+      setUsers(values[0]?.users || []); setTeams(values[0]?.teams || []);
+      if (superAdmin) { setAuth(values[1]); setAuthForm(values[1]); }
+    } catch (requestError) { setError(shortError(requestError)); }
+    finally { setLoading(false); }
+  }, [superAdmin]);
+  useEffect(() => { load(); }, [load]);
+
+  function editUser(item = null) {
+    setUserForm(item ? { id: item.id, username: item.username || "", displayName: item.displayName || "", email: item.email || "", password: "", role: item.role || "analyst", teamId: item.teamIds?.[0] || "", active: item.active !== false, isSpoc: !!item.isSpoc } : { username: "", displayName: "", email: "", password: "", role: "analyst", teamId: "", active: true, isSpoc: false });
+  }
+  async function saveUser(event) {
+    event.preventDefault(); setBusy(true); setError("");
+    const body = { ...userForm, teamIds: userForm.teamId ? [userForm.teamId] : [] }; delete body.id; delete body.teamId;
+    if (userForm.id && !body.password) delete body.password;
+    try {
+      await api(userForm.id ? "/api/users/" + userForm.id : "/api/users", { method: userForm.id ? "PUT" : "POST", body });
+      setUserForm(null); setNotice("User account saved."); await load();
+    } catch (requestError) { setError(shortError(requestError)); }
+    finally { setBusy(false); }
+  }
+  async function removeUser(item) {
+    if (!window.confirm("Remove user " + item.username + "?")) return;
+    try { await api("/api/users/" + item.id, { method: "DELETE" }); setNotice("User removed."); await load(); }
+    catch (requestError) { setError(shortError(requestError)); }
+  }
+  function editTeam(item = null) { setTeamForm(item ? { ...item } : { name: "", description: "" }); }
+  async function saveTeam(event) {
+    event.preventDefault(); setBusy(true); setError("");
+    try {
+      await api(teamForm.id ? "/api/teams/" + teamForm.id : "/api/teams", { method: teamForm.id ? "PUT" : "POST", body: { name: teamForm.name, description: teamForm.description } });
+      setTeamForm(null); setNotice("Team saved."); await load();
+    } catch (requestError) { setError(shortError(requestError)); }
+    finally { setBusy(false); }
+  }
+  async function removeTeam(item) {
+    if (!window.confirm("Remove team " + item.name + "? Membership and finding assignments will be cleared.")) return;
+    try { await api("/api/teams/" + item.id, { method: "DELETE" }); setNotice("Team removed."); await load(); }
+    catch (requestError) { setError(shortError(requestError)); }
+  }
+  async function checkStorageHealth() {
+    setHealthBusy(true); setError("");
+    try { setStorageHealth(await api("/api/admin/storage-health")); }
+    catch (requestError) { setStorageHealth({ connected: false, error: shortError(requestError) }); }
+    finally { setHealthBusy(false); }
+  }
+  async function sendEmailTest() {
+    if (!testRecipient.trim()) { setError("Enter a test recipient email address."); return; }
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const result = await api("/api/admin/email-test", { method: "POST", body: { to: testRecipient.trim() } });
+      setNotice(result.message || "Test email sent.");
+    } catch (requestError) { setError(shortError(requestError)); }
+    finally { setBusy(false); }
+  }
+  async function saveAuth(event) {
+    event.preventDefault(); setBusy(true); setError("");
+    const body = {
+      GOOGLE_SSO_ENABLED: String(!!authForm.googleSsoEnabled),
+      GOOGLE_ALLOWED_DOMAINS: authForm.allowedGoogleDomains || "",
+      GOOGLE_CLIENT_ID: authForm.googleClientId || "",
+      GOOGLE_REDIRECT_URI: authForm.googleRedirectUri || "",
+      SMTP_HOST: authForm.smtpHost || "",
+      SMTP_PORT: Number(authForm.smtpPort || 587),
+      SMTP_SECURE: String(!!authForm.smtpSecure),
+      SMTP_USER: authForm.smtpUser || "",
+      SMTP_FROM: authForm.smtpFrom || ""
+    };
+    if (authForm.googleClientSecret) body.GOOGLE_CLIENT_SECRET = authForm.googleClientSecret;
+    if (authForm.smtpPassword) body.SMTP_PASS = authForm.smtpPassword;
+    try {
+      const result = await api("/api/admin/auth-config", { method: "POST", body });
+      setAuthForm(value => ({ ...value, googleClientSecret: "", smtpPassword: "" }));
+      setAuth(value => ({ ...value, ...result })); setNotice("Authentication and email configuration saved.");
+    } catch (requestError) { setError(shortError(requestError)); }
+    finally { setBusy(false); }
+  }
+
+  return (
+    <section>
+      <PageHeading eyebrow="ACCESS CONTROL" title="Administration" description="Manage users, teams and platform authentication settings." />
+      <ModuleError error={error} retry={load} />
+      {notice && <div className="success-notice">{notice}<button type="button" onClick={() => setNotice("")}>Dismiss</button></div>}
+      <div className="module-tabs" role="tablist">
+        <button className={tab === "users" ? "active" : ""} onClick={() => setTab("users")} type="button">Users</button>
+        <button className={tab === "teams" ? "active" : ""} onClick={() => setTab("teams")} type="button">Teams</button>
+        {superAdmin && <button className={tab === "settings" ? "active" : ""} onClick={() => setTab("settings")} type="button">Authentication & Email</button>}
+      </div>
+      {tab === "users" && <Card title="User accounts" description="Roles and team membership determine application access."
+        actions={<button className="primary-button" type="button" onClick={() => editUser()}>+ Add user</button>}>
+        {loading ? <ModuleLoading /> : <DataTable columns={[
+          { key: "username", label: "User", render: row => <><strong>{row.displayName || row.username}</strong><div className="table-sub">{row.username} · {row.email || "No email"}</div></> },
+          { key: "role", label: "Role", render: row => <StatusTag value={row.role} /> },
+          { key: "teams", label: "Teams", render: row => (row.teamIds || []).map(id => teams.find(team => team.id === id)?.name || id).join(", ") || "—" },
+          { key: "active", label: "Status", render: row => <StatusTag value={row.active === false ? "Disabled" : "Active"} /> },
+          { key: "actions", label: "Actions", render: row => <div className="table-actions"><button className="text-button" type="button" onClick={() => editUser(row)}>Edit</button><button className="text-button danger-text" type="button" onClick={() => removeUser(row)}>Remove</button></div> }
+        ]} rows={users} empty="No users found." />}
+      </Card>}
+      {tab === "teams" && <Card title="Teams" description="Assign team membership to users and product ownership to teams."
+        actions={<button className="primary-button" type="button" onClick={() => editTeam()}>+ Add team</button>}>
+        {loading ? <ModuleLoading /> : <DataTable columns={[
+          { key: "name", label: "Team", render: row => <strong>{row.name}</strong> },
+          { key: "description", label: "Description" },
+          { key: "members", label: "Members", render: row => users.filter(item => (item.teamIds || []).includes(row.id)).length },
+          { key: "actions", label: "Actions", render: row => <div className="table-actions"><button className="text-button" type="button" onClick={() => editTeam(row)}>Edit</button><button className="text-button danger-text" type="button" onClick={() => removeTeam(row)}>Remove</button></div> }
+        ]} rows={teams} empty="No teams found." />}
+      </Card>}
+      {tab === "settings" && superAdmin && <>
+        <Card title="Database & storage health" description="Probe the configured Prisma Postgres connection without modifying any records."
+          actions={<button type="button" className="secondary-button" onClick={checkStorageHealth} disabled={healthBusy}>{healthBusy ? "Checking…" : "Check connection"}</button>}>
+          {storageHealth ? <div className="details-grid"><div><span>Connection</span><strong>{storageHealth.connected ? "Connected" : "Not connected"}</strong></div><div><span>Mode</span><strong>{storageHealth.storageMode || storageHealth.mode || "—"}</strong></div><div><span>Last persisted</span><strong>{dateLabel(storageHealth.lastPersistedAt)}</strong></div><div><span>Reconnect count</span><strong>{storageHealth.reconnectCount ?? "—"}</strong></div></div> : <div className="subtle-note">Not checked yet.</div>}
+          {storageHealth?.message && <div className="subtle-note">{storageHealth.message}</div>}
+          {storageHealth?.error && <div className="error-banner">{storageHealth.error}</div>}
+        </Card>
+        <Card title="Authentication and email" description="Credentials are stored by the backend. Existing secret values are never retrieved into this form.">
+        <form className="module-form" onSubmit={saveAuth}>
+          <div className="field-wide settings-subheading">Google Workspace single sign-on</div>
+          <label className="inline-check field-wide"><input type="checkbox" checked={!!authForm.googleSsoEnabled} onChange={e => setAuthForm({ ...authForm, googleSsoEnabled: e.target.checked })} /> Enable Google Workspace SSO</label>
+          <Field label="Allowed Workspace domains"><input value={authForm.allowedGoogleDomains || ""} onChange={e => setAuthForm({ ...authForm, allowedGoogleDomains: e.target.value })} placeholder="company.com, subsidiary.com" /></Field>
+          <Field label="Google OAuth client ID"><input value={authForm.googleClientId || ""} onChange={e => setAuthForm({ ...authForm, googleClientId: e.target.value })} /></Field>
+          <Field label="Google OAuth callback URL"><input value={authForm.googleRedirectUri || ""} onChange={e => setAuthForm({ ...authForm, googleRedirectUri: e.target.value })} placeholder="https://your-host/auth/google/callback" /></Field>
+          <Field label="Google OAuth client secret"><input type="password" value={authForm.googleClientSecret || ""} onChange={e => setAuthForm({ ...authForm, googleClientSecret: e.target.value })} placeholder={auth?.googleClientSecretSet ? "Configured — leave blank to keep" : "Enter client secret"} /></Field>
+          <div className="field-wide settings-subheading">SMTP email delivery</div>
+          <Field label="SMTP host"><input value={authForm.smtpHost || ""} onChange={e => setAuthForm({ ...authForm, smtpHost: e.target.value })} /></Field>
+          <Field label="SMTP port"><input type="number" min="1" max="65535" value={authForm.smtpPort || 587} onChange={e => setAuthForm({ ...authForm, smtpPort: e.target.value })} /></Field>
+          <label className="inline-check"><input type="checkbox" checked={!!authForm.smtpSecure} onChange={e => setAuthForm({ ...authForm, smtpSecure: e.target.checked })} /> Use TLS / secure connection</label>
+          <Field label="SMTP username"><input value={authForm.smtpUser || ""} onChange={e => setAuthForm({ ...authForm, smtpUser: e.target.value })} /></Field>
+          <Field label="SMTP password"><input type="password" value={authForm.smtpPassword || ""} onChange={e => setAuthForm({ ...authForm, smtpPassword: e.target.value })} placeholder={auth?.smtpPasswordSet ? "Configured — leave blank to keep" : "Enter password"} /></Field>
+          <Field label="Sender email"><input type="email" value={authForm.smtpFrom || ""} onChange={e => setAuthForm({ ...authForm, smtpFrom: e.target.value })} /></Field>
+          <Field label="Test recipient email"><input type="email" value={testRecipient} onChange={e => setTestRecipient(e.target.value)} placeholder="Your email address" /></Field>
+          <div className="field-wide"><button className="secondary-button" type="button" onClick={sendEmailTest} disabled={busy || !auth?.smtpConfigured}>Send test email</button></div>
+          <div className="field-wide"><FormActions busy={busy} onCancel={load} saveLabel="Save configuration" /></div>
+          <div className="field-wide subtle-note">SMTP configured: {auth?.smtpConfigured ? "Yes" : "No"} · Google client secret configured: {auth?.googleClientSecretSet ? "Yes" : "No"}</div>
+        </form>
+      </Card>
+      </>}
+      {userForm && <Card title={userForm.id ? "Edit user" : "Create user"}>
+        <form className="module-form" onSubmit={saveUser}>
+          <Field label="Username"><input required value={userForm.username} onChange={e => setUserForm({ ...userForm, username: e.target.value })} /></Field>
+          <Field label="Display name"><input value={userForm.displayName} onChange={e => setUserForm({ ...userForm, displayName: e.target.value })} /></Field>
+          <Field label="Email"><input type="email" value={userForm.email} onChange={e => setUserForm({ ...userForm, email: e.target.value })} /></Field>
+          <Field label="Password"><input type="password" minLength="10" required={!userForm.id} value={userForm.password} onChange={e => setUserForm({ ...userForm, password: e.target.value })} placeholder={userForm.id ? "Leave blank to keep current" : "Minimum 10 characters"} /></Field>
+          <Field label="Role"><select value={userForm.role} onChange={e => setUserForm({ ...userForm, role: e.target.value })}>{(superAdmin ? ["superadmin", "admin", "analyst", "viewer"] : ["analyst", "viewer"]).map(role => <option key={role}>{role}</option>)}</select></Field>
+          <Field label="Team"><select value={userForm.teamId} onChange={e => setUserForm({ ...userForm, teamId: e.target.value })}><option value="">No team</option>{teams.map(team => <option key={team.id} value={team.id}>{team.name}</option>)}</select></Field>
+          <Field label="Account status"><select value={String(userForm.active)} onChange={e => setUserForm({ ...userForm, active: e.target.value === "true" })}><option value="true">Active</option><option value="false">Disabled</option></select></Field>
+          <label className="inline-check"><input type="checkbox" checked={!!userForm.isSpoc} onChange={e => setUserForm({ ...userForm, isSpoc: e.target.checked })} /> Designate as team SPOC</label>
+          <div className="field-wide"><FormActions busy={busy} onCancel={() => setUserForm(null)} /></div>
+        </form>
+      </Card>}
+      {teamForm && <Card title={teamForm.id ? "Edit team" : "Create team"}>
+        <form className="module-form" onSubmit={saveTeam}>
+          <Field label="Team name"><input required value={teamForm.name} onChange={e => setTeamForm({ ...teamForm, name: e.target.value })} /></Field>
+          <Field label="Description"><input value={teamForm.description || ""} onChange={e => setTeamForm({ ...teamForm, description: e.target.value })} /></Field>
+          <div className="field-wide"><FormActions busy={busy} onCancel={() => setTeamForm(null)} /></div>
+        </form>
+      </Card>}
+    </section>
+  );
+}

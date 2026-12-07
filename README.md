@@ -15,7 +15,8 @@ The application source of truth is now tracked under `src/`:
 - `src/services/` — isolated feed ingestion and refresh scheduling, team access, advisory prioritization, impact scanning and scheduling, and reporting services. Services receive application state through injected dependencies.
 - `src/public/index.html` — page markup and navigation structure.
 - `src/public/css/app.css` — application styles.
-- `src/public/js/` — ordered browser scripts. The former application-core bundle is divided into bootstrap/authentication, dashboard rendering, product and inventory, threat intelligence, and advisory/remediation features.
+- `src/public/js/` — ordered browser scripts for the existing workspace.
+- `frontend/` — the phased React frontend, built to `public/react/` and served at `/react/`.
 
 The root `server.js` is a small compatibility entry point. The build copies tracked frontend assets into `public/` for the server's static-file handler. If a hosting provider skips the build step, the server falls back to serving the tracked assets directly from `src/public/`.
 
@@ -32,21 +33,25 @@ npm start
 
 The build copies from `src/`, validates the server and browser JavaScript, installs runtime dependencies and runs the regression suite. It no longer extracts the embedded application ZIP or runs the historical patch chain.
 
-## PostgreSQL / Neon storage
+## Prisma Postgres storage
 
-Set `DATABASE_URL` in the hosting provider's secret/environment settings to enable Neon PostgreSQL. Keep the value in hosting secrets; never commit it.
+Set `DATABASE_URL` in the hosting provider's secret/environment settings to the direct PostgreSQL connection string issued by Prisma Postgres. Keep the value in hosting secrets; never commit it. Remove or replace any previous Neon connection string. Prisma Postgres is the only supported database provider for this deployment.
 
 The relational workspace migration runs automatically on the first startup of a version containing `src/storage/relational-workspace-store.js`. It creates indexed tables for users, teams, user/team memberships, products, inventory components, advisories, impact results, audit events and report snapshots. The first migration copies the existing records from the legacy PostgreSQL JSONB workspace inside one transaction and records migration `001-relational-workspace`. Record IDs, order and full per-record JSONB payloads are retained; frequently filtered values are also stored in typed columns.
 
 After migration, the relational tables are the primary persistence source for those collections. Product, inventory, advisory, result, audit and report changes are written as rows. Settings, sessions, reset challenges and encrypted authentication configuration remain in their dedicated existing PostgreSQL state/session tables. The original `threavise_app_state` workspace/users/teams documents are intentionally retained as a pre-migration reference and are not updated by the new relational writer; do not use them as the live copy after migration.
 
-A separate JSON file backup is still made under `DATA_DIR/pre-neon-json-backup/` when available. Keep the same persistent `DATA_DIR` and `app-secret.key` so encrypted SMTP and Google SSO settings remain decryptable. Back up the Neon database before first deployment of the migration.
+A separate JSON file backup is still made under `DATA_DIR/pre-prisma-json-backup/` when available. Keep the same persistent `DATA_DIR` and `app-secret.key` so encrypted SMTP and Google SSO settings remain decryptable. Back up the Prisma Postgres database before first deployment of the migration.
 
 The migration is transactional and repeatable: the migration marker prevents a second import, and later writes synchronise only collections whose content changed. The old JSONB workspace is retained for diagnosis, not automatic rollback. A rollback after new relational writes must export/restore from the relational tables; simply removing `DATABASE_URL` would expose stale JSON files.
 
 The application still keeps a compatibility copy of the workspace in process memory because advisory scanning and some legacy business services use collection arrays. Normalized row storage removes whole-workspace JSONB rewrites, but it does not yet make every page a database-paginated query. Query-level pagination and a separately hosted worker remain further performance work. Until multi-writer concurrency is specifically validated, run one application instance.
 
 See [POSTGRESQL_MIGRATION.md](POSTGRESQL_MIGRATION.md) for the migration, verification and rollback checklist.
+
+## React frontend migration
+
+The React frontend is served at `/react/` while the existing workspace remains available at `/`. It now includes dashboard, Product Management, Product Inventory (including bulk CSV import), Threat Intelligence, paginated Impact Results, Remediation (including audit history and reminders), Reports, and Administration. The dashboard uses the bounded `/api/dashboard-summary` response rather than downloading the full workspace. The existing UI remains the rollback path until deployed end-to-end validation is complete. No database reset or external data migration is performed by the frontend rebuild.
 
 ## Change guidelines
 

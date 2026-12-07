@@ -127,7 +127,7 @@ function createPostgresStateStore(options = {}) {
     connect_timeout: 10,
     max_lifetime: 60,
     prepare: false,
-    // Keep statements sequential on Neon transaction-pooler connections.
+    // Keep statements sequential on pooled PostgreSQL connections.
     max_pipeline: 1,
     ...(options.clientOptions || {})
   });
@@ -143,7 +143,7 @@ function createPostgresStateStore(options = {}) {
       const url = new URL(connectionString);
       return {
         host: url.hostname,
-        database: decodeURIComponent(url.pathname.replace(/^\//, '')) || 'neondb',
+        database: decodeURIComponent(url.pathname.replace(/^\//, '')) || 'postgres',
         role: decodeURIComponent(url.username || ''),
         pooled: url.hostname.split('.')[0].includes('-pooler')
       };
