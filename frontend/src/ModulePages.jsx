@@ -174,6 +174,9 @@ function InventoryPage({ user }) {
   const [notice, setNotice] = useState("");
   const [editing, setEditing] = useState(null);
   const [form, setForm] = useState({ productId: "", component: "", version: "", usedFor: "", environment: "" });
+  const [upload, setUpload] = useState({ productId: "", file: null });
+  const [uploadBusy, setUploadBusy] = useState(false);
+  const [uploadKey, setUploadKey] = useState(0);
   const writable = canEdit(user);
 
   const load = useCallback(async () => {
@@ -215,6 +218,29 @@ function InventoryPage({ user }) {
     try { await api("/api/inventory-items/" + item.id, { method: "DELETE" }); setNotice("Inventory component removed."); await load(); }
     catch (requestError) { setError(shortError(requestError)); }
   }
+  async function uploadCsv(event) {
+    event.preventDefault(); setError(""); setNotice("");
+    const product = data.products.find(item => item.id === upload.productId);
+    if (!product) { setError("Select a product before uploading the CSV."); return; }
+    if (!upload.file) { setError("Choose a CSV file to upload."); return; }
+    if (upload.file.size > 10 * 1024 * 1024) { setError("The CSV is larger than the 10 MB upload limit. Split it into smaller files."); return; }
+    setUploadBusy(true);
+    try {
+      const csv = await upload.file.text();
+      const result = await api("/api/inventory-upload", { method: "POST", body: { csv, teamId: product.teamId, productId: product.id, spocId: product.spocId } });
+      setNotice("Imported " + Number(result.imported || 0) + " component(s) for " + product.name + ". Impact analysis has been queued automatically.");
+      setUpload({ productId: "", file: null }); setUploadKey(value => value + 1); await load();
+    } catch (requestError) { setError(shortError(requestError)); }
+    finally { setUploadBusy(false); }
+  }
+  async function downloadTemplate() {
+    try {
+      const response = await fetch("/api/inventory-template", { headers: { authorization: "Bearer " + window.localStorage.getItem("tas_token") } });
+      if (!response.ok) throw new Error("Could not download the inventory template.");
+      const blob = await response.blob(), url = URL.createObjectURL(blob);
+      const link = document.createElement("a"); link.href = url; link.download = "product-inventory-template.csv"; link.click(); URL.revokeObjectURL(url);
+    } catch (requestError) { setError(shortError(requestError)); }
+  }
   const pageCount = Math.max(1, Math.ceil((data.total || 0) / 50));
   return (
     <section>
@@ -222,6 +248,13 @@ function InventoryPage({ user }) {
         actions={<button type="button" className="primary-button" onClick={() => startEdit()} disabled={!writable}>+ Add component</button>} />
       <ModuleError error={error} retry={load} />
       {notice && <div className="success-notice">{notice}<button type="button" onClick={() => setNotice("")}>Dismiss</button></div>}
+      {writable && <Card title="Bulk inventory upload" description="Upload CSV components into an existing product. Team and SPOC ownership are taken from the selected product.">
+        <form className="module-form" onSubmit={uploadCsv}>
+          <Field label="Product"><select required value={upload.productId} onChange={e => setUpload({ ...upload, productId: e.target.value })}><option value="">Select product</option>{data.products.filter(item => item.status !== "Inactive").map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field>
+          <Field label="CSV file"><input key={uploadKey} type="file" accept=".csv,text/csv" onChange={e => setUpload({ ...upload, file: e.target.files?.[0] || null })} /></Field>
+          <div className="field-wide inline-upload-actions"><span className="table-sub">Expected columns: Component, Version, UsedFor, Environment · Maximum 10 MB per upload</span><div><button className="secondary-button" type="button" onClick={downloadTemplate}>Download CSV template</button><button className="primary-button" type="submit" disabled={uploadBusy}>{uploadBusy ? "Uploading…" : "Upload and analyze"}</button></div></div>
+        </form>
+      </Card>}
       <Card title="Inventory records" description={data.total.toLocaleString() + " component(s) · database pagination · 50 per page"}
         actions={<form className="inline-search" onSubmit={e => { e.preventDefault(); setPage(1); setSearch(searchInput.trim()); }}><input aria-label="Search inventory" placeholder="Search product or component" value={searchInput} onChange={e => setSearchInput(e.target.value)} /><button type="submit" className="secondary-button">Search</button></form>}>
         {loading ? <ModuleLoading label="Loading inventory…" /> : <DataTable columns={[
