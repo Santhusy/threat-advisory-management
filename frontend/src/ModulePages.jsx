@@ -980,7 +980,7 @@ function AdministrationPage({ user }) {
           <div className="field-wide"><FormActions busy={busy} onCancel={load} saveLabel="Save configuration" /></div>
           <div className="field-wide subtle-note">SMTP configured: {auth?.smtpConfigured ? "Yes" : "No"} · Google client secret configured: {auth?.googleClientSecretSet ? "Yes" : "No"}</div>
         </form>
-      </Card>}
+      </Card>
       </>}
       {userForm && <Card title={userForm.id ? "Edit user" : "Create user"}>
         <form className="module-form" onSubmit={saveUser}>
