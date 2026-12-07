@@ -133,6 +133,7 @@ test('feed route module returns the existing refresh snapshot endpoint response'
   let response;
   const handled = await handleFeedRoutes({
     req: {method: 'GET'}, res: {}, u: {pathname: '/api/feeds/status'},
+    a: {user: {role: 'admin'}},
     feedRefreshState: {snapshot: () => ({running: true, phase: 'Fetching NVD'})},
     send: (_res, status, payload) => {response = {status, payload};}
   });
