@@ -15,6 +15,7 @@ const { createTeamAccessService } = require('./services/team-access');
 const { createAdvisoryRules } = require('./services/advisory-rules');
 const { createImpactScanner } = require('./services/impact-scanner');
 const { createImpactScanScheduler } = require('./services/impact-scan-scheduler');
+const { createInventoryImpactWorker } = require('./services/inventory-impact-worker');
 const { createReportingService } = require('./services/reporting');
 const { createFeedIngestionService } = require('./services/feed-ingestion');
 const { createFeedRefreshScheduler } = require('./services/feed-refresh-scheduler');
@@ -97,6 +98,7 @@ if(!settings.customSources.some(x=>x.id==='certin'))settings.customSources.push(
 settings.priorityRules=settings.priorityRules||{critical:{cvss:9},high:{cvss:7},medium:{cvss:4},low:{cvss:0.1},epssThreshold:0.1};settings.priorityRules.epssThreshold=Number.isFinite(Number(settings.priorityRules.epssThreshold))?Number(settings.priorityRules.epssThreshold):0.1;
 let feedRunBusy=false;
 let impactScanScheduler = null;
+let inventoryImpactWorker = null;
 const teamAccess = createTeamAccessService({
  getDb:()=>db,getTeams:()=>teams,getSettings:()=>settings,norm,cleanUser
 });
@@ -155,6 +157,31 @@ let impactEmailWorkerBusy=false;
 async function processImpactEmailOutbox(){if(impactEmailWorkerBusy||typeof smtpIsConfigured!=='function'||!smtpIsConfigured()||typeof sendApplicationEmail!=='function')return;impactEmailWorkerBusy=true;try{const cfg=getImpactNotificationSettings(),now=Date.now(),items=(db.impactEmailOutbox||[]).filter(x=>x.status==='Pending'&&Date.parse(x.nextAttemptAt||0)<=now).slice(0,10);for(const item of items){if(!cfg.enabled)continue;const recipient=users.find(x=>x.id===item.userId&&x.active!==false);if(!recipient||!recipient.email){item.status='Failed';item.lastError='The recipient account is inactive or has no email address.';item.updatedAt=new Date().toISOString();saveDb();continue}item.status='Sending';item.attempts=Number(item.attempts||0)+1;item.updatedAt=new Date().toISOString();try{await sendApplicationEmail(recipient.email,item.subject,item.text);item.status='Sent';item.sentAt=new Date().toISOString();item.lastError=''}catch(error){item.lastError=String(error.message||error).slice(0,500);if(item.attempts>=3)item.status='Failed';else{item.status='Pending';item.nextAttemptAt=new Date(Date.now()+Math.pow(2,item.attempts)*60000).toISOString()}}item.updatedAt=new Date().toISOString();saveDb()}}catch(error){console.error('Impact email delivery failed:',error.message)}finally{impactEmailWorkerBusy=false}}
 /* Background email processing starts after the persisted state has been restored. */
 function saveDb(){db.updatedAt=new Date().toISOString();write(DB,db)}
+async function persistInventoryAndQueueImpact(items,source='inventory-change'){
+ const records=(Array.isArray(items)?items:[]).filter(Boolean);
+ if(!records.length){saveDb();return []}
+ const now=Date.now();
+ const jobs=records.map((item,index)=>{
+  if(!item.id)item.id=crypto.randomUUID();
+  const revision=new Date(now+index).toISOString();
+  item.updatedAt=revision;
+  item.analysisStatus='Pending';
+  item.analysisError='';
+  item.analysisRequestedAt=revision;
+  const jobId=crypto.randomUUID();
+  return {jobId,jobKey:String(item.id)+':'+revision,componentId:String(item.id),inventoryRevision:revision,
+   product:String(item.product||''),component:String(item.component||''),scope:String(item.scope||'product'),source,
+   maxAttempts:4};
+ });
+ saveDb();
+ await postgresStateStore.persistDocumentAndEnqueueImpactJobs('workspace',db,jobs);
+ inventoryImpactWorker?.wake();
+ return jobs;
+}
+function inventoryFingerprint(item){
+ const fields=['productId','product','component','version','usedFor','environment','owner','teamId','spocId','componentVendor','componentProduct','componentAliases','cpe','cpes','purl','packageUrl'];
+ return JSON.stringify(fields.map(key=>item?.[key]??''));
+}
 function saveSettings(){write(SETTINGS,settings)}
 const reportingService = createReportingService({getDb:()=>db,saveDb:()=>saveDb()});
 const {reportsMetricSnapshot,recordReportSnapshot,configureDailyReportSnapshots}=reportingService;
@@ -298,7 +325,7 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
   }
 
 
-  if(req.method==='POST'&&u.pathname==='/api/onprem-inventory'){if(!requireRole(a,res,['admin','analyst']))return;const b=await body(req);if(!b.product?.trim()||!b.component?.trim())return send(res,400,{error:'Product and component are required.'});const t=teams.find(x=>x.id===b.teamId);if(b.teamId&&!t)return send(res,400,{error:'Invalid team.'});const item={id:crypto.randomUUID(),product:String(b.product).trim(),component:String(b.component).trim(),version:String(b.version||'').trim(),usedFor:String(b.usedFor||'').trim(),environment:String(b.environment||'On-premises').trim(),owner:String(b.owner||'').trim(),teamId:b.teamId||'',scope:'onprem'};db.onPremInventory.push(item);saveDb();return send(res,200,{ok:true,item,scanRequired:true})}
+  if(req.method==='POST'&&u.pathname==='/api/onprem-inventory'){if(!requireRole(a,res,['admin','analyst']))return;const b=await body(req);if(!b.product?.trim()||!b.component?.trim())return send(res,400,{error:'Product and component are required.'});const t=teams.find(x=>x.id===b.teamId);if(b.teamId&&!t)return send(res,400,{error:'Invalid team.'});const item={id:crypto.randomUUID(),product:String(b.product).trim(),component:String(b.component).trim(),version:String(b.version||'').trim(),usedFor:String(b.usedFor||'').trim(),environment:String(b.environment||'On-premises').trim(),owner:String(b.owner||'').trim(),teamId:b.teamId||'',scope:'onprem'};db.onPremInventory.push(item);const analysisJobs=await persistInventoryAndQueueImpact([item],'onprem-inventory-add');return send(res,201,{ok:true,item,analysisQueued:true,analysisJobs})}
   if(req.method==='DELETE'&&u.pathname.startsWith('/api/onprem-inventory/')){if(!requireRole(a,res,['admin','analyst']))return;const id=u.pathname.split('/').pop(),removed=db.onPremInventory.find(x=>x.id===id);if(!removed)return send(res,404,{error:'Inventory item not found.'});db.onPremInventory=db.onPremInventory.filter(x=>x.id!==id);saveDb();return send(res,200,{ok:true,scanRequired:true})}
   if(req.method==='POST'&&u.pathname==='/api/notification-queue/generate'){if(!requireRole(a,res,['admin','analyst']))return;const results=scan();const pending=(db.notificationQueue||[]).filter(x=>x.status==='Pending review').length;saveDb();return send(res,200,{ok:true,scanned:results.length,pending,created:(db.notificationQueue||[]).filter(x=>x.createdAt&&Date.now()-new Date(x.createdAt).getTime()<5000).length})}
   if(req.method==='GET'&&u.pathname==='/api/notification-queue'){if(!requireRole(a,res,['admin']))return;return send(res,200,{items:db.notificationQueue||[]})}
@@ -330,11 +357,12 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
    if(!name||!team)return send(res,400,{error:'Product name and valid team are required.'});
    const spoc=users.find(x=>x.id===(b.spocId??p.spocId)&&x.active!==false&&(x.teamIds||[]).includes(team.id));
    if(!spoc)return send(res,400,{error:'Product SPOC must be an active member of the owning team.'});
-   const previousName=p.name,linkedComponents=db.inventory.filter(x=>norm(x.product)===norm(previousName)).map(x=>x.component);
+   const previousName=p.name,linkedItems=db.inventory.filter(x=>norm(x.product)===norm(previousName));
    Object.assign(p,{name,code:String((b.code??p.code)||'').trim(),description:String((b.description??p.description)||'').trim(),teamId:team.id,spocId:spoc.id,status:b.status||p.status||'Active',updatedAt:new Date().toISOString()});
-   // Keep linked inventory ownership synchronized with the product master.
-   for(const i of db.inventory.filter(x=>norm(x.product)===norm(previousName)))Object.assign(i,{product:p.name,teamId:p.teamId,spocId:p.spocId});
-   saveDb();const scanJob=linkedComponents.length?impactScanScheduler.queueInventoryChangeScan(p.name,linkedComponents,'product-update'):null;return send(res,200,{ok:true,product:p,scanQueued:!!scanJob,...(scanJob?{jobId:scanJob.jobId,scanStatus:scanJob.status}:{})});
+   // Preserve ownership behavior and re-analyze only components belonging to this product.
+   for(const i of linkedItems)Object.assign(i,{product:p.name,teamId:p.teamId,spocId:p.spocId});
+   const analysisJobs=linkedItems.length?await persistInventoryAndQueueImpact(linkedItems,'product-ownership-update'):(saveDb(),[]);
+   return send(res,200,{ok:true,product:p,analysisQueued:analysisJobs.length>0,analysisJobs});
   }
   if(req.method==='DELETE'&&u.pathname.startsWith('/api/products/')){
    if(!requireRole(a,res,['admin']))return;
@@ -358,7 +386,7 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
    const batch=new Set();
    for(const x of items){const component=String(x.component||'').trim();if(!component)return send(res,400,{error:'Every component must have a name.'});const k=norm(component);if(existing.has(k)||batch.has(k))return send(res,409,{error:`Duplicate component "${component}" for ${product.name}.`});batch.add(k);}
    const added=items.map(x=>({id:crypto.randomUUID(),productId:product.id,product:product.name,component:String(x.component).trim(),version:String(x.version||'').trim(),usedFor:String(x.usedFor||'').trim(),environment:String(x.environment||'').trim(),teamId:team.id,spocId:spoc.id}));
-   db.inventory.push(...added);saveDb();return send(res,201,{ok:true,imported:added.length,scanRequired:true,items:added});
+   db.inventory.push(...added);const analysisJobs=await persistInventoryAndQueueImpact(added,'inventory-add');return send(res,201,{ok:true,imported:added.length,analysisQueued:true,analysisJobs,items:added});
   }
   if(req.method==='PUT'&&u.pathname.startsWith('/api/inventory-items/')){
    if(!requireRole(a,res,['admin','analyst']))return;
@@ -370,8 +398,8 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
    if(!team||!spoc)return send(res,400,{error:'The product must have a valid owning team and active SPOC.'});
    const component=String(b.component||'').trim();if(!component)return send(res,400,{error:'Component name is required.'});
    if(db.inventory.some(x=>x.id!==id&&norm(x.product)===norm(product.name)&&norm(x.component)===norm(component)))return send(res,409,{error:`Duplicate component "${component}" for ${product.name}.`});
-   const previousComponent=item.component;Object.assign(item,{productId:product.id,product:product.name,component,version:String(b.version||'').trim(),usedFor:String(b.usedFor||'').trim(),environment:String(b.environment||'').trim(),teamId:team.id,spocId:spoc.id});
-   saveDb();return send(res,200,{ok:true,item,scanRequired:true});
+   Object.assign(item,{productId:product.id,product:product.name,component,version:String(b.version||'').trim(),usedFor:String(b.usedFor||'').trim(),environment:String(b.environment||'').trim(),teamId:team.id,spocId:spoc.id});
+   const analysisJobs=await persistInventoryAndQueueImpact([item],'inventory-update');return send(res,200,{ok:true,item,analysisQueued:true,analysisJobs});
   }
   if(req.method==='DELETE'&&u.pathname.startsWith('/api/inventory-items/')){
    if(!requireRole(a,res,['admin','analyst']))return;
@@ -386,6 +414,14 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
    if(!snapshot.product||!Array.isArray(snapshot.components)||!snapshot.components.length)return send(res,409,{error:'This scan updates the full workspace and requires a full data refresh.'});
    const payload=buildInventoryImpactRefreshPayload({snapshot,db,user:a.user,teamScopedResults,isCrossTeamUser,userTeamSet,norm});
    return send(res,200,payload);
+  }
+  if(req.method==='GET'&&u.pathname==='/api/inventory-analysis-status'){
+   const requested=new Set(String(u.searchParams.get('ids')||'').split(',').map(value=>value.trim()).filter(Boolean).slice(0,500));
+   const visible=item=>isCrossTeamUser(a.user)||userTeamSet(a.user).has(String(item.teamId||''));
+   const items=[...(db.inventory||[]),...(db.onPremInventory||[])].filter(item=>visible(item)&&(!requested.size||requested.has(String(item.id||''))));
+   const ids=new Set(items.map(item=>String(item.id||'')));
+   const results=teamScopedResults(a.user).filter(row=>ids.has(String(row.inventoryItemId||'')));
+   return send(res,200,{ok:true,items,results,updatedAt:db.updatedAt});
   }
   if(req.method==='GET'&&u.pathname==='/api/data'){return send(res,200,teamScopedDashboardData(a.user));}
   if(req.method==='GET'&&u.pathname==='/api/assignees')return send(res,200,{users:users.filter(x=>x.active!==false&&(isCrossTeamUser(a.user)||(x.teamIds||[]).some(id=>userTeamSet(a.user).has(String(id))))).map(cleanUser)});
@@ -410,11 +446,46 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
     added.push({id:crypto.randomUUID(),productId:productMaster.id,product:productMaster.name,component,version:read('version'),usedFor:read('usedfor','used for'),environment:read('environment'),owner:read('owner'),teamId:team.id,spocId:spoc.id,scope:'product'});
    });
    if(errors.length)return send(res,400,{error:'Inventory file validation failed. Correct the listed rows and upload again.',errors,validRows:added.length});
-   db.inventory.push(...added);saveDb();
-   return send(res,201,{ok:true,imported:added.length,scanRequired:true,product:productMaster.name,team:team.name,spoc:spoc.displayName,items:added});
+   db.inventory.push(...added);const analysisJobs=await persistInventoryAndQueueImpact(added,'inventory-csv-upload');
+   return send(res,201,{ok:true,imported:added.length,analysisQueued:true,analysisJobs,product:productMaster.name,team:team.name,spoc:spoc.displayName,items:added});
   }
-  /* bulk-inventory-async-scan-v1 */
-  if(req.method==='POST'&&u.pathname==='/api/data'){if(!requireRole(a,res,['admin','analyst']))return;const b=await body(req);if(Array.isArray(b.advisories)&&isCrossTeamUser(a.user))db.advisories=b.advisories;if(Array.isArray(b.inventory)){for(const x of b.inventory){if(!x.product||!x.component||!teamValid(x.teamId))return send(res,400,{error:'Every inventory row must include Product, Component and a valid Team.'});if(x.spocId&&!users.some(u=>u.id===x.spocId&&u.active!==false&&(u.teamIds||[]).includes(x.teamId)))return send(res,400,{error:'Inventory SPOC must be an active member of the selected team.'})}if(!isCrossTeamUser(a.user)&&b.inventory.some(x=>!userTeamSet(a.user).has(String(x.teamId||''))))return send(res,403,{error:'You can only update inventory for your assigned team.'});db.inventory=isCrossTeamUser(a.user)?b.inventory:[...(db.inventory||[]).filter(x=>!userTeamSet(a.user).has(String(x.teamId||''))),...b.inventory]}if(Array.isArray(b.onPremInventory)){for(const x of b.onPremInventory){if(!x.product||!x.component||!teamValid(x.teamId))return send(res,400,{error:'Every on-premises inventory row must include Product, Component and a valid Team.'})}if(!isCrossTeamUser(a.user)&&b.onPremInventory.some(x=>!userTeamSet(a.user).has(String(x.teamId||''))))return send(res,403,{error:'You can only update on-premises inventory for your assigned team.'});db.onPremInventory=isCrossTeamUser(a.user)?b.onPremInventory:[...(db.onPremInventory||[]).filter(x=>!userTeamSet(a.user).has(String(x.teamId||''))),...b.onPremInventory]}saveDb();return send(res,200,{ok:true})}
+  /* inventory-delta-import-with-automatic-analysis-v2 */
+  if(req.method==='POST'&&u.pathname==='/api/data'){
+   if(!requireRole(a,res,['admin','analyst']))return;
+   const b=await body(req),changedItems=[];
+   if(Array.isArray(b.advisories)&&isCrossTeamUser(a.user))db.advisories=b.advisories;
+   if(Array.isArray(b.inventory)){
+    for(const x of b.inventory){
+     if(!x.product||!x.component||!teamValid(x.teamId))return send(res,400,{error:'Every inventory row must include Product, Component and a valid Team.'});
+     if(x.spocId&&!users.some(u=>u.id===x.spocId&&u.active!==false&&(u.teamIds||[]).includes(x.teamId)))return send(res,400,{error:'Inventory SPOC must be an active member of the selected team.'});
+    }
+    if(!isCrossTeamUser(a.user)&&b.inventory.some(x=>!userTeamSet(a.user).has(String(x.teamId||''))))return send(res,403,{error:'You can only update inventory for your assigned team.'});
+    const previous=new Map((db.inventory||[]).map(item=>[String(item.id||''),item]));
+    const incoming=b.inventory.map(raw=>{
+     const item={...raw,id:String(raw.id||crypto.randomUUID())},old=previous.get(item.id);
+     if(old&&inventoryFingerprint(old)===inventoryFingerprint(item)){
+      return {...item,updatedAt:old.updatedAt,analysisStatus:old.analysisStatus,analysisError:old.analysisError,analysisRequestedAt:old.analysisRequestedAt,analysisStartedAt:old.analysisStartedAt,analysisCompletedAt:old.analysisCompletedAt,analysisFailedAt:old.analysisFailedAt,analysisMatchCount:old.analysisMatchCount};
+     }
+     changedItems.push(item);return item;
+    });
+    db.inventory=isCrossTeamUser(a.user)?incoming:[...(db.inventory||[]).filter(x=>!userTeamSet(a.user).has(String(x.teamId||''))),...incoming];
+   }
+   if(Array.isArray(b.onPremInventory)){
+    for(const x of b.onPremInventory){if(!x.product||!x.component||!teamValid(x.teamId))return send(res,400,{error:'Every on-premises inventory row must include Product, Component and a valid Team.'})}
+    if(!isCrossTeamUser(a.user)&&b.onPremInventory.some(x=>!userTeamSet(a.user).has(String(x.teamId||''))))return send(res,403,{error:'You can only update on-premises inventory for your assigned team.'});
+    const previous=new Map((db.onPremInventory||[]).map(item=>[String(item.id||''),item]));
+    const incoming=b.onPremInventory.map(raw=>{
+     const item={...raw,id:String(raw.id||crypto.randomUUID()),scope:'onprem'},old=previous.get(item.id);
+     if(old&&inventoryFingerprint(old)===inventoryFingerprint(item)){
+      return {...item,updatedAt:old.updatedAt,analysisStatus:old.analysisStatus,analysisError:old.analysisError,analysisRequestedAt:old.analysisRequestedAt,analysisStartedAt:old.analysisStartedAt,analysisCompletedAt:old.analysisCompletedAt,analysisFailedAt:old.analysisFailedAt,analysisMatchCount:old.analysisMatchCount};
+     }
+     changedItems.push(item);return item;
+    });
+    db.onPremInventory=isCrossTeamUser(a.user)?incoming:[...(db.onPremInventory||[]).filter(x=>!userTeamSet(a.user).has(String(x.teamId||''))),...incoming];
+   }
+   const analysisJobs=changedItems.length?await persistInventoryAndQueueImpact(changedItems,'inventory-data-import'):(saveDb(),[]);
+   return send(res,200,{ok:true,analysisQueued:analysisJobs.length>0,analysisItems:changedItems,analysisJobs});
+  }
   if(req.method==='POST'&&u.pathname==='/api/scan'){ if(!requireRole(a,res,['admin','analyst','superadmin']))return; const job=impactScanScheduler.queueImpactScanJob({source:'manual'}); const completed=await impactScanScheduler.waitForJob(job.jobId); if(completed.status!=='Completed')return send(res,500,{error:completed.lastError||'Impact scan failed.',jobId:job.jobId,scanStatus:impactScanScheduler.snapshot()}); return send(res,200,{ok:true,results:teamScopedResults(a.user),updatedAt:db.updatedAt,jobId:job.jobId});}
   if(req.method==='POST'&&u.pathname==='/api/result'){if(!requireRole(a,res,['admin','analyst']))return;const b=await body(req),r=db.results.find(x=>x.id===b.id);if(!r||(!isCrossTeamUser(a.user)&&!userTeamSet(a.user).has(String(r.teamId||''))))return send(res,404,{error:'Finding not found'});if(b.teamId!==undefined&&!teamValid(b.teamId))return send(res,400,{error:'Selected team does not exist'});if(b.teamId!==undefined&&!isCrossTeamUser(a.user)&&!userTeamSet(a.user).has(String(b.teamId)))return send(res,403,{error:'You can only update findings for your assigned team.'});if(b.status==='Verified Patched')return send(res,400,{error:'Verified Patched is assigned automatically only after inventory confirms the reported patch version.'});if(['Patch Applied','Patched','Validation Pending'].includes(b.status)){const pv=String(b.patchedVersion||'').trim();if(!pv)return send(res,400,{error:'Enter the patched version before submitting this remediation status.'});const fixed=String(r.fixed||'').trim(),simple=/^v?\d+(?:\.\d+)*(?:[-+][0-9A-Za-z.-]+)?$/;if(fixed&&simple.test(fixed)&&simple.test(pv)&&verCmp(pv,fixed)<0)return send(res,400,{error:'The reported patched version '+pv+' is below the vendor fixed version '+fixed+'.'});b.patchedVersion=pv;r.patchReportedAt=new Date().toISOString();r.patchReportedBy=a.user.username||a.user.displayName||'';r.patchVerificationStatus=fixed&&simple.test(fixed)?'Awaiting inventory confirmation':(fixed?'Manual validation required: fixed version is not directly comparable':'Vendor fixed version unavailable; manual validation required');}else if(b.patchedVersion!==undefined)b.patchedVersion=String(b.patchedVersion||'').trim();const before={status:r.status||'Open',notes:r.notes||'',patchedVersion:r.patchedVersion||'',teamId:r.teamId||'',assignedTo:r.assignedTo||''};for(const k of ['status','notes','patchedVersion','teamId','reason'])if(b[k]!==undefined)r[k]=b[k];r.updatedAt=new Date().toISOString();const changed=before.status!==(r.status||'Open')||before.notes!==(r.notes||'')||before.patchedVersion!==(r.patchedVersion||'')||before.teamId!==(r.teamId||'')||before.assignedTo!==(r.assignedTo||'')||Boolean(b.reason);if(changed){const actor=cleanUser(a.user);const event={id:crypto.randomUUID(),resultId:r.id,cve:r.cve||r.advisoryId||'',component:r.component||'',product:r.product||'',teamId:r.teamId||'',teamName:(teams.find(t=>t.id===r.teamId)||{}).name||'Unassigned',assignedTo:(users.find(x=>x.id===r.assignedTo)||{}).displayName||'',status:r.status||'Open',previousStatus:before.status,comment:r.notes||'',patchedVersion:r.patchedVersion||'',inventoryVersion:r.version||'',vendorFixedVersion:r.fixed||'',patchVerificationStatus:r.patchVerificationStatus||'',reason:r.reason||'',changedBy:actor.displayName||actor.username,changedAt:r.updatedAt};db.auditLog.unshift(event);db.auditLog=db.auditLog.slice(0,5000)}/* inventory-version-auto-update-v1 */
 const inventoryReportVersion=String(r.patchedVersion||'').trim();
