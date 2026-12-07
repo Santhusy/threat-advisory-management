@@ -129,7 +129,7 @@ function createImpactScanner(getContext) {
       updateImpactScanProgress, resultTrackingKey, isActionableVerdict,
       priorityFor, exploitationSignal, logAutomaticRemediationChange,
       appendRemediationAudit, queueAutomaticAffectedEmail, saveDb,
-      processImpactEmailOutbox
+      flushPersistence, processImpactEmailOutbox
     } = getContext();
  const scanInventoryItemIds=Array.isArray(options.inventoryItemIds)&&options.inventoryItemIds.length?new Set(options.inventoryItemIds.map(value=>String(value||'').trim()).filter(Boolean)):null;
  const scanComponents=Array.isArray(options.components)&&options.components.length?new Set(options.components.map(norm).filter(Boolean)):null;
@@ -207,7 +207,9 @@ out.push(result);
   });
   db.results=[...retainedResults,...out];
  }else db.results=out;
- saveDb();processImpactEmailOutbox().catch(()=>{});return out;
+ saveDb();
+ if(typeof flushPersistence==='function')await flushPersistence();
+ processImpactEmailOutbox().catch(()=>{});return out;
 
   }
 

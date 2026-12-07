@@ -135,7 +135,10 @@ test('automatic page data refresh is paused during feed and scan activity and re
   assert.ok(html.includes('window.__threaviseRefreshGate?.paused'));
   assert.ok(html.includes('window.refreshThreaviseDataOnce'));
   assert.ok(html.includes('setInterval(poll,4000)'));
-  assert.ok(html.includes("window.refreshThreaviseDataOnce('feed:'+completed.lastCompletedAt)"));
+  assert.ok(html.includes("gate.pendingFeedKey='feed:'+feed.lastCompletedAt"));
+  assert.ok(html.includes('await window.refreshThreaviseDataOnce(feedKey)'));
+  assert.ok(html.includes("gate.pendingScanKey='scan:'+scan.jobId+':'+scan.lastCompletedAt"));
+  assert.ok(html.includes('await window.refreshThreaviseDataOnce(scanKey)'));
   assert.ok(html.includes('window.refreshThreaviseDataOnce(refreshKey)'));
   assert.ok(html.includes("const refreshKey='scan:'+String(state.jobId||jobId||'unknown')"));
 });

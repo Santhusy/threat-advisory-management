@@ -83,6 +83,12 @@ function createFakeClient(seed = {}, options = {}) {
           .map(row=>({payload:row.payload}));
       }
       if (query.startsWith('insert into '+table)) { upsertRecords(relational[key],values[0],key==='reportSnapshots'?'date':'id'); return []; }
+      if (key === 'inventory' && query.startsWith('delete from '+table+' where id = any')) {
+        const ids = new Set((Array.isArray(values[0]) ? values[0] : []).map(String));
+        const removed = [];
+        for (const id of ids) if (relational.inventory.delete(id)) removed.push({id});
+        return removed;
+      }
       if (query.startsWith('delete from '+table)) { deleteMissing(relational[key],values[0],key==='reportSnapshots'?'date':'id'); return []; }
       if (query.startsWith('select payload from '+table)) {
         const sorted=[...relational[key].values()].sort((a,b)=>(a.ordinal||0)-(b.ordinal||0));
@@ -529,5 +535,35 @@ test('inventory analysis status reads fresh component and finding records from P
   });
   assert.deepEqual(elevated.items.map(item => item.id).sort(), ['i1', 'i2']);
   assert.deepEqual(elevated.results.map(item => item.id).sort(), ['r1', 'r2']);
+  await store.close();
+});
+
+
+test('relational inventory survives a workspace snapshot that omits it; explicit removal remains available', async () => {
+  const client = createFakeClient();
+  const store = createPostgresStateStore({
+    connectionString: 'postgresql://test.invalid/neondb',
+    createClient: () => client
+  });
+  const workspace = {
+    products: [{id:'p1',name:'IT-INFRA'}],
+    inventory: [{id:'i1',productId:'p1',product:'IT-INFRA',component:'PingIDM',teamId:'t1'}],
+    advisories: [],
+    results: [],
+    auditLog: [],
+    reportSnapshots: []
+  };
+  await store.initialize({users:[],teams:[],workspace});
+  assert.equal(client.relational.inventory.has('i1'), true);
+
+  store.set('workspace', {...workspace, inventory:[]});
+  await store.flush();
+  assert.equal(client.relational.inventory.has('i1'), true,
+    'a snapshot save must not infer inventory deletion from an absent row');
+
+  const deleted = await store.deleteInventoryItems(['i1']);
+  assert.equal(deleted, 1);
+  assert.equal(client.relational.inventory.has('i1'), false,
+    'an explicit user-requested Remove operation must still delete the selected row');
   await store.close();
 });

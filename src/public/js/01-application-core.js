@@ -175,11 +175,31 @@ function showAuthenticatedShell(user){
  document.querySelectorAll('.canEdit').forEach(el=>el.classList.toggle('hidden',!canEdit()));
  roles=me.role==='superadmin'?['superadmin','admin','analyst','viewer']:['analyst','viewer'];
 }
+async function refreshDashboardData(){
+ const data=typeof feedSafeApiRequest==='function'?await feedSafeApiRequest('/api/dashboard-data'):await api('/api/dashboard-data');
+ db={
+  ...data,
+  advisories:Array.isArray(data.advisories)?data.advisories:[],
+  inventory:Array.isArray(data.inventory)?data.inventory:[],
+  inventoryCount:Number(data.inventoryCount??data.inventory?.length??0),
+  results:Array.isArray(data.results)?data.results:[],
+  products:Array.isArray(data.products)?data.products:[],
+  teams:Array.isArray(data.teams)?data.teams:[]
+ };
+ teams=db.teams;
+ notifications=Array.isArray(data.notifications)?data.notifications:[];
+ const count=document.getElementById('notifyCount');
+ if(count)count.textContent=notifications.length;
+ window.__threaviseKnownWorkspaceRevision=String(db.updatedAt||'');
+ render();
+ return true;
+}
+
 async function boot(profile){
  if(profile?.id)showAuthenticatedShell(profile);
  let d;
  try{
-  d=await api('/api/data');
+  d=await api('/api/dashboard-data');
  }catch(error){
   if(error&&error.status===401){
    const rejected=new Error('Login was accepted, but the next authenticated request was rejected (401). The session was created, but this application instance did not validate it. Please share the Network status for /api/data and the AIC deployment revision.');
@@ -189,7 +209,7 @@ async function boot(profile){
   if(token)showDashboardBootError(error);
   return false;
  }
- db={...d,advisories:Array.isArray(d.advisories)?d.advisories:[],inventory:Array.isArray(d.inventory)?d.inventory:[],results:Array.isArray(d.results)?d.results:[],products:Array.isArray(d.products)?d.products:[],teams:Array.isArray(d.teams)?d.teams:[]};
+ db={...d,advisories:Array.isArray(d.advisories)?d.advisories:[],inventory:Array.isArray(d.inventory)?d.inventory:[],inventoryCount:Number(d.inventoryCount??d.inventory?.length??0),results:Array.isArray(d.results)?d.results:[],products:Array.isArray(d.products)?d.products:[],teams:Array.isArray(d.teams)?d.teams:[]};
  if(d.currentUser?.id)showAuthenticatedShell(d.currentUser);
  else if(!me?.id)throw Error('Sign-in succeeded, but the server did not return a valid user profile.');
  teams=db.teams;notifications=Array.isArray(d.notifications)?d.notifications:[];
@@ -198,13 +218,8 @@ async function boot(profile){
  try{render()}catch(error){console.error('Initial dashboard render failed:',error);showDashboardBootError(error)}
  try{users=(await api('/api/assignees')).users||[]}catch(err){console.warn('Could not load assignees:',err.message)}
  try{render()}catch(error){console.error('Dashboard refresh render failed:',error);showDashboardBootError(error)}
- if(['admin','superadmin'].includes(me.role)){
-  const jobs=[loadAdmin,loadFeedConfig,loadSources,loadPriority,loadQueue,loadThreatSourceStatus,loadAuthConfiguration];
-  const outcomes=await Promise.allSettled(jobs.map(fn=>fn()));
-  outcomes.forEach((result,index)=>{if(result.status==='rejected')console.error('Admin module initialization failed:',jobs[index].name,result.reason)});
- }else{
-  try{const teamData=await api('/api/teams');teams=teamData.teams||teams;render()}catch(err){console.warn('Could not load teams:',err.message)}
- }
+ // Keep sign-in lightweight. Admin-only modules load their own data when opened.
+ window.__threaviseKnownWorkspaceRevision=String(db.updatedAt||'');
  return true;
 }
 

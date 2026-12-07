@@ -145,8 +145,9 @@ function createRelationalWorkspaceStore() {
       ON CONFLICT (id) DO UPDATE SET scope=EXCLUDED.scope, product_id=EXCLUDED.product_id, product_name=EXCLUDED.product_name, component=EXCLUDED.component, component_normalized=EXCLUDED.component_normalized, version=EXCLUDED.version, environment=EXCLUDED.environment, team_id=EXCLUDED.team_id, spoc_user_id=EXCLUDED.spoc_user_id, analysis_status=EXCLUDED.analysis_status, updated_at=EXCLUDED.updated_at, sort_order=EXCLUDED.sort_order, payload=EXCLUDED.payload
       WHERE threavise_inventory_components.payload IS DISTINCT FROM EXCLUDED.payload
     `;
-    const ids = rows.map(row => row.id);
-    await tx`DELETE FROM threavise_inventory_components WHERE id <> ALL(${ids}::text[])`;
+    // Inventory is durable workspace data. Snapshot reconciliation may add or
+    // update components, but it must never infer deletion from a missing item.
+    // Explicit user-initiated removal uses deleteInventoryItems in the state store.
   }
 
   async function upsertAdvisories(tx, rows) {
@@ -271,6 +272,16 @@ function createRelationalWorkspaceStore() {
       products: rows.map(row => row.payload),
       inventoryCounts: Object.fromEntries(rows.map(row => [String(row.payload.id), Number(row.inventory_count) || 0]))
     };
+  }
+
+  async function getWorkspaceUpdatedAt(executor) {
+    const rows = await executor`
+      SELECT COALESCE(payload->>'updatedAt', updated_at::text) AS updated_at
+      FROM threavise_workspace_meta
+      WHERE meta_key = 'workspace'
+      LIMIT 1
+    `;
+    return String(rows[0]?.updated_at || '');
   }
 
   async function getInventoryAnalysisStatus(executor, options = {}) {
@@ -430,7 +441,7 @@ function createRelationalWorkspaceStore() {
     return { mode:'postgres-relational', migrated:!!fingerprints, collections:fingerprints ? Object.keys(fingerprints) : [] };
   }
 
-  return { initialize, prepareForWrite, writePrepared, markCommitted, changedCollections, listProducts, listInventory, getInventoryAnalysisStatus, listImpactResults, getStatus };
+  return { initialize, prepareForWrite, writePrepared, markCommitted, changedCollections, listProducts, listInventory, getWorkspaceUpdatedAt, getInventoryAnalysisStatus, listImpactResults, getStatus };
 }
 
 module.exports = { createRelationalWorkspaceStore, prepareSnapshot };

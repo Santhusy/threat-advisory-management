@@ -12,7 +12,7 @@ function redactFeedRefreshStatus(status, user) {
 async function handleFeedRoutes(context = {}) {
   const {
     req, res, u, a, requireRole, body, send, settings, db,
-    saveSettings, saveDb, feedIngestion, feedRefreshScheduler,
+    saveSettings, saveDb, flushPersistence, feedIngestion, feedRefreshScheduler,
     feedRefreshState, impactScanScheduler, crypto, feedItems,
     priorityFor, exploitationSignal
   } = context;
@@ -212,13 +212,15 @@ async function handleFeedRoutes(context = {}) {
           failure = error;
           console.error('Manual threat-feed refresh failed:', error.message || error);
         } finally {
-          feedRefreshState.setBusy(false);
-          feedRefreshState.finish(failure);
           try {
             saveSettings();
+            if (typeof flushPersistence === 'function') await flushPersistence();
           } catch (saveError) {
-            console.error('Could not save feed-refresh completion state:', saveError.message);
+            failure = failure || saveError;
+            console.error('Could not persist feed-refresh completion state:', saveError.message);
           }
+          feedRefreshState.setBusy(false);
+          feedRefreshState.finish(failure);
         }
       })();
     });

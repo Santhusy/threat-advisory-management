@@ -149,10 +149,10 @@ const impactScanner = createImpactScanner(() => ({
  updateImpactScanProgress:(...args)=>impactScanScheduler.updateProgress(...args),
  resultTrackingKey,isActionableVerdict,priorityFor,exploitationSignal,
  logAutomaticRemediationChange,appendRemediationAudit,
- queueAutomaticAffectedEmail,saveDb,processImpactEmailOutbox
+ queueAutomaticAffectedEmail,saveDb,flushPersistence:()=>postgresStateStore.flush(),processImpactEmailOutbox
 }));
 const {scan}=impactScanner;
-const feedIngestion=createFeedIngestionService({db,settings,DATA,read,write,path,crypto,norm,cleanXml,feedItems,cvesIn,parseCve5,parseNvdItem,parseEuvdIds,normalizeRecord,priorityFor,exploitationSignal,queueImpactScan:options=>{if(!impactScanScheduler)throw Error('Impact scan scheduler is not ready.');return impactScanScheduler.queueImpactScanJob(options)},saveDb,saveSettings,setFeedRefreshPhase});
+const feedIngestion=createFeedIngestionService({db,settings,DATA,read,write,path,crypto,norm,cleanXml,feedItems,cvesIn,parseCve5,parseNvdItem,parseEuvdIds,normalizeRecord,priorityFor,exploitationSignal,queueImpactScan:options=>{if(!impactScanScheduler)throw Error('Impact scan scheduler is not ready.');return impactScanScheduler.queueImpactScanJob(options)},saveDb,saveSettings,setFeedRefreshPhase,flushPersistence:()=>postgresStateStore.flush()});
 const {URLS,syncEpssScores,runAllFeeds,certInAdvisoryRows}=feedIngestion;
 let feedRefreshScheduler=null;
 
@@ -339,7 +339,7 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
   if(handleAdvisoryRoute({req,res,u,db,settings,send}))return;
   if(handleInventoryTemplateRoute({req,res,u,download,csvBuffer}))return;
   if(handleInventoryStatusRoutes({req,res,u,a,send,impactScanStatusSnapshot:impactScanScheduler.snapshot}))return;
-   if(await handleFeedRoutes({req,res,u,a,requireRole,body,send,settings,db,saveSettings,saveDb,feedIngestion,feedRefreshScheduler,feedRefreshState,impactScanScheduler,crypto,feedItems,priorityFor,exploitationSignal}))return;
+   if(await handleFeedRoutes({req,res,u,a,requireRole,body,send,settings,db,saveSettings,saveDb,flushPersistence:()=>postgresStateStore.flush(),feedIngestion,feedRefreshScheduler,feedRefreshState,impactScanScheduler,crypto,feedItems,priorityFor,exploitationSignal}))return;
    if(await handleRemediationNotificationRoutes({req,res,u,a,send,requireRole,body,assignedNotifications,getImpactNotificationSettings,smtpIsConfigured:()=>smtpIsConfigured(),getDb:()=>db,getUsers:()=>users,getTeams:()=>teams,saveDb,processImpactEmailOutbox,queueImpactEmailForUser,crypto}))return;
   if(req.method==='POST'&&u.pathname==='/api/logout'){await revokeSession(a.sessionKey);return send(res,200,{ok:true})}
   if(req.method==='GET'&&u.pathname==='/api/me')return send(res,200,{user:cleanUser(a.user),teams:isCrossTeamUser(a.user)?teams:teams.filter(t=>userTeamSet(a.user).has(String(t.id||'')))});
@@ -359,7 +359,7 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
 
 
   if(req.method==='POST'&&u.pathname==='/api/onprem-inventory'){if(!requireRole(a,res,['admin','analyst']))return;const b=await body(req);if(!b.product?.trim()||!b.component?.trim())return send(res,400,{error:'Product and component are required.'});const t=teams.find(x=>x.id===b.teamId);if(b.teamId&&!t)return send(res,400,{error:'Invalid team.'});const item={id:crypto.randomUUID(),product:String(b.product).trim(),component:String(b.component).trim(),version:String(b.version||'').trim(),usedFor:String(b.usedFor||'').trim(),environment:String(b.environment||'On-premises').trim(),owner:String(b.owner||'').trim(),teamId:b.teamId||'',scope:'onprem'};db.onPremInventory.push(item);const analysisJobs=await persistInventoryAndQueueImpact([item],'onprem-inventory-add');return send(res,201,{ok:true,item,analysisQueued:true,analysisJobs})}
-  if(req.method==='DELETE'&&u.pathname.startsWith('/api/onprem-inventory/')){if(!requireRole(a,res,['admin','analyst']))return;const id=u.pathname.split('/').pop(),removed=db.onPremInventory.find(x=>x.id===id);if(!removed)return send(res,404,{error:'Inventory item not found.'});db.onPremInventory=db.onPremInventory.filter(x=>x.id!==id);saveDb();return send(res,200,{ok:true,scanRequired:true})}
+  if(req.method==='DELETE'&&u.pathname.startsWith('/api/onprem-inventory/')){if(!requireRole(a,res,['admin','analyst']))return;const id=u.pathname.split('/').pop(),removed=db.onPremInventory.find(x=>x.id===id);if(!removed)return send(res,404,{error:'Inventory item not found.'});db.onPremInventory=db.onPremInventory.filter(x=>x.id!==id);saveDb();if(postgresStateStore.enabled){await postgresStateStore.flush();await postgresStateStore.deleteInventoryItems([id])}return send(res,200,{ok:true,scanRequired:true})}
   if(req.method==='POST'&&u.pathname==='/api/notification-queue/generate'){if(!requireRole(a,res,['admin','analyst']))return;const results=scan();const pending=(db.notificationQueue||[]).filter(x=>x.status==='Pending review').length;saveDb();return send(res,200,{ok:true,scanned:results.length,pending,created:(db.notificationQueue||[]).filter(x=>x.createdAt&&Date.now()-new Date(x.createdAt).getTime()<5000).length})}
   if(req.method==='GET'&&u.pathname==='/api/notification-queue'){if(!requireRole(a,res,['admin']))return;return send(res,200,{items:db.notificationQueue||[]})}
   if(req.method==='POST'&&u.pathname.startsWith('/api/notification-queue/')){if(!requireRole(a,res,['admin']))return;const id=u.pathname.split('/').pop(),b=await body(req),item=(db.notificationQueue||[]).find(x=>x.id===id);if(!item)return send(res,404,{error:'Notification draft not found'});if(!['approve','hold','reject'].includes(b.action))return send(res,400,{error:'Invalid review action'});item.status=b.action==='approve'?'Approved - awaiting email setup':b.action==='hold'?'On hold':'Rejected';item.reviewedBy=a.user.displayName||a.user.username;item.reviewedAt=new Date().toISOString();if(b.subject!==undefined)item.subject=String(b.subject).slice(0,250);if(b.body!==undefined)item.body=String(b.body).slice(0,12000);if(b.recipients!==undefined)item.recipients=Array.isArray(b.recipients)?b.recipients.filter(x=>/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x)):item.recipients;saveDb();return send(res,200,{ok:true,item})}
@@ -482,7 +482,7 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
    if(!requireRole(a,res,['admin','analyst']))return;
    const id=u.pathname.split('/').pop(),removed=db.inventory.find(x=>x.id===id);
    if(!removed)return send(res,404,{error:'Inventory component not found.'});
-   db.inventory=db.inventory.filter(x=>x.id!==id);saveDb();return send(res,200,{ok:true,scanRequired:true});
+   db.inventory=db.inventory.filter(x=>x.id!==id);saveDb();if(postgresStateStore.enabled){await postgresStateStore.flush();await postgresStateStore.deleteInventoryItems([id])}return send(res,200,{ok:true,scanRequired:true});
   }
   if(req.method==='GET'&&u.pathname==='/api/impact-results'){
    const elevated=isCrossTeamUser(a.user),allowed=userTeamSet(a.user);
@@ -541,6 +541,26 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
     results=teamScopedResults(a.user).filter(row=>ids.has(String(row.inventoryItemId||'')));
    }
    return send(res,200,{ok:true,items,results,updatedAt:db.updatedAt});
+  }
+  if(req.method==='GET'&&u.pathname==='/api/workspace/revision'){
+   const updatedAt=postgresStateStore.enabled?((await postgresStateStore.getWorkspaceUpdatedAt())||db.updatedAt||null):(db.updatedAt||null);
+   return send(res,200,{updatedAt});
+  }
+  if(req.method==='GET'&&u.pathname==='/api/dashboard-data'){
+   const dashboard=teamScopedDashboardData(a.user);
+   const advisoryFields=['id','advisoryId','cve','component','aliases','severity','cvss','epss','epssPercentile','epssDate','kev','euvd','priority','priorityReason','priorityWatch','source','discoverySources','publishedDate','lastModifiedDate'];
+   const resultFields=['id','trackingKey','advisoryId','cve','component','severity','cvss','epss','epssPercentile','epssDate','kev','source','discoverySources','product','matched','version','environment','verdict','versionCheck','status','notes','teamId','assignedTo','updatedAt','priority','exploitationSignal','lastSeenAt'];
+   const productFields=['id','name','teamId','spocId','status'];
+   const project=(rows,fields)=>rows.map(row=>Object.fromEntries(fields.filter(key=>row[key]!==undefined).map(key=>[key,row[key]])));
+   return send(res,200,{
+    ...dashboard,
+    advisories:project(dashboard.advisories||[],advisoryFields),
+    results:project(dashboard.results||[],resultFields),
+    products:project(dashboard.products||[],productFields),
+    inventory:[],
+    inventoryCount:(dashboard.inventory||[]).length,
+    onPremInventory:[]
+   });
   }
   if(req.method==='GET'&&u.pathname==='/api/data'){return send(res,200,teamScopedDashboardData(a.user));}
   if(req.method==='GET'&&u.pathname==='/api/assignees')return send(res,200,{users:users.filter(x=>x.active!==false&&(isCrossTeamUser(a.user)||(x.teamIds||[]).some(id=>userTeamSet(a.user).has(String(id))))).map(cleanUser)});
