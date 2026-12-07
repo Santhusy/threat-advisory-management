@@ -79,6 +79,6 @@ test('React is the default workspace and the legacy interface remains available'
   assert.ok(app.includes('/api/password/reset'));
   assert.ok(server.includes("requestedReturn==='/legacy/'?'/legacy/':requestedReturn==='/react/'?'/react/':'/'"));
   assert.ok(server.includes("stateRecord?.returnTo==='/legacy/'?'/legacy/':stateRecord?.returnTo==='/react/'?'/react/':'/'"));
-  assert.ok(frontendReadme.includes('existing frontend remains available at'));
+  assert.ok(frontendReadme.includes('previous interface remains available at `/legacy/`'));
   assert.ok(frontendReadme.includes('No database reset or data migration'));
 });
