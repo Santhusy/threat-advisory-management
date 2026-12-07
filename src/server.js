@@ -161,8 +161,9 @@ const appendRemediationAudit=createRemediationAudit({getDb:()=>db,getTeams:()=>t
 db.auditLog=Array.isArray(db.auditLog)?db.auditLog:[];
 
 function replaceDocument(target,value){
+ const snapshot={...value};
  for(const key of Object.keys(target))delete target[key];
- Object.assign(target,value);
+ Object.assign(target,snapshot);
  return target;
 }
 function normalizeRestoredState(){
