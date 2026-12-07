@@ -404,3 +404,33 @@ html[data-theme="dark"] .legacy-notification-heading strong,html[data-theme="dar
 .legacy-sidebar-old-workspace{color:#aebbd0;font-size:10px;font-weight:600;text-decoration:none}
 .legacy-sidebar-old-workspace:hover{color:#fff;text-decoration:underline}
 .legacy-sidebar.is-collapsed .legacy-sidebar-footer{display:none}
+
+
+/* Expandable audit history in the React Latest Impact Findings dashboard. */
+.legacy-history-row>td{padding:0!important;background:#f8fafc!important;border-bottom:1px solid #e3e9f1!important;white-space:normal!important}
+.legacy-history-expanded{padding:18px 22px;border-left:3px solid #7893e8}
+.legacy-history-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:13px}
+.legacy-history-heading strong{color:#26364f;font-size:12px}
+.legacy-history-heading p{margin:5px 0 0;color:#7b8493;font-size:10px}
+.legacy-history-current{display:flex;align-items:center;gap:8px;color:#778195;font-size:10px;white-space:nowrap}
+.legacy-history-list{display:grid;gap:9px}
+.legacy-history-list article{padding:11px 13px;border:1px solid #e3e8ef;border-radius:9px;background:#fff}
+.legacy-history-event-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:6px}
+.legacy-history-event-head strong{color:#344054;font-size:11px}
+.legacy-history-event-head time{color:#8993a3;font-size:9px}
+.legacy-history-list article p{margin:4px 0;color:#596579;font-size:10px;line-height:1.5;overflow-wrap:anywhere}
+.legacy-history-comment{padding:7px 9px;border-left:2px solid #cbd6ea;background:#f8fafc}
+.audit-current-status{display:flex;align-items:center;gap:10px;margin:0 0 14px;padding:10px 12px;border:1px solid var(--line);border-radius:9px;background:var(--panel)}
+.audit-current-status>span{color:var(--muted);font-size:11px;font-weight:650}
+html[data-theme="dark"] .legacy-history-row>td{background:#101d30!important;border-color:#293950!important}
+html[data-theme="dark"] .legacy-history-heading strong,html[data-theme="dark"] .legacy-history-event-head strong{color:#e1e9f4}
+html[data-theme="dark"] .legacy-history-heading p,html[data-theme="dark"] .legacy-history-event-head time{color:#9aa8bd}
+html[data-theme="dark"] .legacy-history-list article{background:#16263e;border-color:#34445c}
+html[data-theme="dark"] .legacy-history-list article p{color:#c2cde0}
+html[data-theme="dark"] .legacy-history-comment{background:#1b2c45;border-color:#536b90}
+@media(max-width:650px){
+ .legacy-history-expanded{padding:14px 10px}
+ .legacy-history-heading{display:block}
+ .legacy-history-current{margin-top:9px;white-space:normal}
+ .legacy-history-event-head{align-items:flex-start;flex-direction:column;gap:3px}
+}
