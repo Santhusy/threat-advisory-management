@@ -55,6 +55,38 @@ test('PostgreSQL storage imports JSON-backed state only when the database key is
   assert.equal(client.rows.size, 3);
 });
 
+test('an empty Neon database cannot silently replace a missing workspace backup', async () => {
+  const client = createFakeClient();
+  const store = createPostgresStateStore({
+    connectionString: 'postgresql://test.invalid/neondb',
+    createClient: () => client
+  });
+
+  await assert.rejects(
+    store.initialize({ users: [], workspace: { results: [] } }, {
+      requiredSourceKeys: ['workspace'],
+      availableSourceKeys: []
+    }),
+    /local JSON source is missing/
+  );
+  assert.equal(client.rows.size, 0);
+});
+
+test('new empty installations require an explicit allow-empty setting', async () => {
+  const client = createFakeClient();
+  const store = createPostgresStateStore({
+    connectionString: 'postgresql://test.invalid/neondb',
+    createClient: () => client
+  });
+
+  const result = await store.initialize({ workspace: { results: [] }, users: [] }, {
+    requiredSourceKeys: ['workspace'],
+    availableSourceKeys: [],
+    allowEmpty: true
+  });
+  assert.deepEqual(result.importedKeys.sort(), ['users', 'workspace']);
+});
+
 test('PostgreSQL writes are queued, transaction-flushed, and readable from the cache', async () => {
   const client = createFakeClient();
   const store = createPostgresStateStore({
