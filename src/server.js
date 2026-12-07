@@ -562,6 +562,31 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
     onPremInventory:[]
    });
   }
+  if(req.method==='GET'&&u.pathname==='/api/dashboard-summary'){
+   const dashboard=teamScopedDashboardData(a.user);
+   const advisories=Array.isArray(dashboard.advisories)?dashboard.advisories:[];
+   const results=Array.isArray(dashboard.results)?dashboard.results:[];
+   const inventory=Array.isArray(dashboard.inventory)?dashboard.inventory:[];
+   const onPremInventory=Array.isArray(dashboard.onPremInventory)?dashboard.onPremInventory:[];
+   const actionable=results.filter(row=>['IMPACTED','LIKELY IMPACTED','VERIFY MATCH'].includes(String(row.verdict||'').toUpperCase()));
+   const recentResults=[...actionable].sort((left,right)=>Date.parse(right.updatedAt||0)-Date.parse(left.updatedAt||0)).slice(0,8).map(row=>({
+    id:row.id,cve:row.cve||row.advisoryId||'',advisoryId:row.advisoryId||'',
+    component:row.component||'',product:row.product||'',verdict:row.verdict||'',
+    status:row.status||'Open',updatedAt:row.updatedAt||''
+   }));
+   return send(res,200,{
+    summary:{
+     advisories:advisories.length,
+     critical:advisories.filter(row=>String(row.severity||'').toLowerCase()==='critical'||String(row.priority||'').toLowerCase()==='critical'||(row.cvss!==undefined&&row.cvss!==null&&row.cvss!==''&&Number(row.cvss)>=9)).length,
+     inventoryComponents:inventory.length+onPremInventory.length,
+     impacted:results.filter(row=>String(row.verdict||'').toUpperCase()==='IMPACTED'&&!['Verified Patched','Not Affected','False positive','Accepted risk'].includes(row.status)).length,
+     needsReview:results.filter(row=>['LIKELY IMPACTED','VERIFY MATCH'].includes(String(row.verdict||'').toUpperCase())).length,
+     verifiedPatched:results.filter(row=>row.status==='Verified Patched').length
+    },
+    recentResults,
+    updatedAt:dashboard.updatedAt||null
+   });
+  }
   if(req.method==='GET'&&u.pathname==='/api/data'){return send(res,200,teamScopedDashboardData(a.user));}
   if(req.method==='GET'&&u.pathname==='/api/assignees')return send(res,200,{users:users.filter(x=>x.active!==false&&(isCrossTeamUser(a.user)||(x.teamIds||[]).some(id=>userTeamSet(a.user).has(String(id))))).map(cleanUser)});
   if(req.method==='GET'&&u.pathname==='/api/export-results'){const rows=teamScopedResults(a.user).map(r=>({...r,teamName:(teams.find(t=>t.id===r.teamId)||{}).name||'Unassigned',assignedUser:(users.find(x=>x.id===r.assignedTo)||{}).displayName||'',vulnerabilityDescription:r.description||'',affectedVersions:r.affected||'',fixedVersion:r.fixed||'',primaryReference:r.url||'',referenceLinks:(r.references||[]).map(x=>x.url).filter(Boolean).join('\n')}));return download(res,'threat-advisory-impact-report.csv',csvBuffer(rows), 'text/csv; charset=utf-8');}
@@ -677,7 +702,7 @@ r.remediationUpdatedBy=String((typeof a!=='undefined'&&a&&a.user&&(a.user.displa
   if(req.method==='DELETE'&&u.pathname.startsWith('/api/teams/')){if(!requireRole(a,res,['admin']))return;const id=u.pathname.split('/').pop();teams=teams.filter(t=>t.id!==id);write(TEAMS,teams);users.forEach(x=>x.teamIds=(x.teamIds||[]).filter(t=>t!==id));write(USERS,users);db.results.forEach(x=>{if(x.teamId===id)x.teamId=''});saveDb();return send(res,200,{ok:true})}
   return send(res,404,{error:'API route not found'});
  }
- const file=u.pathname==='/'?path.join(PUBLIC,'index.html'):path.join(PUBLIC,path.normalize(u.pathname).replace(/^[/\\]+/,''));if(!file.startsWith(PUBLIC))return send(res,403,{error:'Forbidden'});fs.readFile(file,(e,d)=>{if(e){res.writeHead(404,{'cache-control':'no-store','x-content-type-options':'nosniff'});res.end('Not found')}else{const extension=path.extname(file).toLowerCase(),cacheControl=extension==='.html'?'no-store':(['.js','.css'].includes(extension)?'no-cache, must-revalidate':'public, max-age=300');res.writeHead(200,{'content-type':mime[extension]||'application/octet-stream','cache-control':cacheControl,'x-content-type-options':'nosniff'});res.end(d)}})
+ const staticPath=(u.pathname==='/react'||u.pathname==='/react/')?'/react/index.html':u.pathname;const file=staticPath==='/'?path.join(PUBLIC,'index.html'):path.join(PUBLIC,path.normalize(staticPath).replace(/^[/\\\\]+/,''));if(!file.startsWith(PUBLIC))return send(res,403,{error:'Forbidden'});fs.readFile(file,(e,d)=>{if(e){res.writeHead(404,{'cache-control':'no-store','x-content-type-options':'nosniff'});res.end('Not found')}else{const extension=path.extname(file).toLowerCase(),cacheControl=extension==='.html'?'no-store':(['.js','.css'].includes(extension)?'no-cache, must-revalidate':'public, max-age=300');res.writeHead(200,{'content-type':mime[extension]||'application/octet-stream','cache-control':cacheControl,'x-content-type-options':'nosniff'});res.end(d)}})
  }catch(e){send(res,500,{error:e.message||'Unexpected error'})}});
 
 async function startServer(){
