@@ -288,6 +288,8 @@ function ThreatIntelligencePage({ user }) {
   const [schedule, setSchedule] = useState({ autoRefresh: false, refreshMinutes: 60 });
   const [status, setStatus] = useState({});
   const [epss, setEpss] = useState(null);
+  const [priorityRules, setPriorityRules] = useState({ critical: { cvss: 9 }, high: { cvss: 7 }, medium: { cvss: 4 }, low: { cvss: 0.1 }, epssThreshold: 0.1 });
+  const [notifyPriorities, setNotifyPriorities] = useState(["Critical", "High"]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -297,7 +299,7 @@ function ThreatIntelligencePage({ user }) {
   const load = useCallback(async () => {
     setError("");
     const requests = [api("/api/feeds/status")];
-    if (admin) requests.push(api("/api/source-catalog"), api("/api/schedule"), api("/api/epss/status"));
+    if (admin) requests.push(api("/api/source-catalog"), api("/api/schedule"), api("/api/epss/status"), api("/api/priority-rules"));
     try {
       const values = await Promise.all(requests);
       setStatus(values[0] || {});
@@ -305,6 +307,8 @@ function ThreatIntelligencePage({ user }) {
         setSources(values[1]?.sources || []);
         setSchedule({ autoRefresh: !!values[2]?.autoRefresh, refreshMinutes: Number(values[2]?.refreshMinutes) || 60, lastRun: values[2]?.lastRun, nextRun: values[2]?.nextRun });
         setEpss(values[3] || null);
+        setPriorityRules(values[4]?.priorityRules || { critical: { cvss: 9 }, high: { cvss: 7 }, medium: { cvss: 4 }, low: { cvss: 0.1 }, epssThreshold: 0.1 });
+        setNotifyPriorities(values[4]?.notifyPriorities || ["Critical", "High"]);
       }
     } catch (requestError) { setError(shortError(requestError)); }
     finally { setLoading(false); }
@@ -334,6 +338,14 @@ function ThreatIntelligencePage({ user }) {
     try {
       const result = await api("/api/schedule", { method: "POST", body: schedule });
       setSchedule(value => ({ ...value, ...result })); setNotice("Feed refresh schedule saved.");
+    } catch (requestError) { setError(shortError(requestError)); }
+    finally { setBusy(false); }
+  }
+  async function savePriorityRules(event) {
+    event.preventDefault(); setBusy(true); setError(""); setNotice("");
+    try {
+      await api("/api/priority-rules", { method: "POST", body: { priorityRules, notifyPriorities } });
+      setNotice("Risk prioritisation rules saved. Existing advisory and Impact Results priorities have been recalculated.");
     } catch (requestError) { setError(shortError(requestError)); }
     finally { setBusy(false); }
   }
@@ -428,6 +440,16 @@ function ThreatIntelligencePage({ user }) {
           { key: "lastChecked", label: "Last checked", render: row => dateLabel(row.lastChecked) },
           { key: "actions", label: "Actions", render: row => <div className="table-actions"><label className="toggle-label"><input type="checkbox" checked={row.enabled !== false} onChange={e => toggleSource(row, e.target.checked)} /> Enabled</label>{!row.builtIn && <><button type="button" className="text-button" onClick={() => setSourceForm({ ...row })}>Edit</button><button type="button" className="text-button danger-text" onClick={() => removeSource(row)}>Remove</button></>}</div> }
         ]} rows={sources} empty="No feed sources are configured." />}
+      </Card>}
+      {admin && <Card title="Risk prioritisation rules" description="Configure CVSS severity thresholds, EPSS risk threshold and notification priority levels.">
+        <form className="module-form" onSubmit={savePriorityRules}>
+          {["critical", "high", "medium", "low"].map(level => <Field key={level} label={level[0].toUpperCase() + level.slice(1) + " CVSS threshold (0–10)"}>
+            <input type="number" min="0" max="10" step="0.1" value={priorityRules[level]?.cvss ?? 0} onChange={e => setPriorityRules(value => ({ ...value, [level]: { cvss: Number(e.target.value) } }))} />
+          </Field>)}
+          <Field label="EPSS threshold (0–1)"><input type="number" min="0" max="1" step="0.01" value={priorityRules.epssThreshold ?? 0.1} onChange={e => setPriorityRules(value => ({ ...value, epssThreshold: Number(e.target.value) }))} /></Field>
+          <Field label="Email notification priorities"><div className="priority-checks">{["Critical", "High", "Medium", "Low"].map(level => <label className="inline-check" key={level}><input type="checkbox" checked={notifyPriorities.includes(level)} onChange={e => setNotifyPriorities(items => e.target.checked ? [...items, level] : items.filter(item => item !== level))} /> {level}</label>)}</div></Field>
+          <div className="field-wide module-form-actions"><span className="table-sub">CVSS is scored from 0 to 10. EPSS threshold is a probability from 0 to 1.</span><button className="primary-button" type="submit" disabled={busy}>Save prioritisation</button></div>
+        </form>
       </Card>}
       {sourceForm && <Card title={sourceForm.id ? "Edit source" : "Add custom source"}>
         <form className="module-form" onSubmit={saveSource}>
