@@ -582,6 +582,21 @@ function createPostgresStateStore(options = {}) {
     if (pending.size || relationalPending) return flush();
   }
 
+  async function listProducts(options = {}) {
+    if (!initialized) throw new Error('PostgreSQL state store has not been initialized.');
+    return withConnectionRetry('list-relational-products', () => relationalWorkspaceStore.listProducts(sql, options));
+  }
+
+  async function listInventory(options = {}) {
+    if (!initialized) throw new Error('PostgreSQL state store has not been initialized.');
+    return withConnectionRetry('list-relational-inventory', () => relationalWorkspaceStore.listInventory(sql, options));
+  }
+
+  async function listImpactResults(options = {}) {
+    if (!initialized) throw new Error('PostgreSQL state store has not been initialized.');
+    return withConnectionRetry('list-relational-impact-results', () => relationalWorkspaceStore.listImpactResults(sql, options));
+  }
+
   async function checkHealth(options = {}) {
     if (!initialized) throw new Error('PostgreSQL state store has not been initialized.');
     const timeoutMs = Math.max(1000, Math.min(15000, Number(options.timeoutMs) || 8000));
@@ -690,6 +705,9 @@ function createPostgresStateStore(options = {}) {
     flush,
     getStatus,
     checkHealth,
+    listProducts,
+    listInventory,
+    listImpactResults,
     close
   };
 }
