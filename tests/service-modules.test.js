@@ -33,7 +33,11 @@ test('team access service limits non-admin users to their assigned team data', (
       { id: 'a2', teamId: 'team-2', resultId: 'r2' }
     ],
     notificationQueue: [],
-    feedLog: ['feed-run']
+    feedLog: [{ source: 'CISA', time: '2026-12-07T00:00:00Z', added: 1, updated: 2, log: ['internal diagnostic detail'] }],
+    impactEmailOutbox: [{ id: 'mail-1', email: 'other-team@example.com', text: 'Private vulnerability details' }],
+    reportSnapshots: [{ date: '2026-12-07', metrics: { organizationWide: 99 } }],
+    impactNotificationSettings: { enabled: true },
+    remediationAuditVersion: 1
   };
   const teams = [{ id: 'team-1', name: 'Infrastructure' }, { id: 'team-2', name: 'Database' }];
   const access = createTeamAccessService({
@@ -52,8 +56,54 @@ test('team access service limits non-admin users to their assigned team data', (
   assert.deepEqual(scoped.teams.map(team => team.id), ['team-1']);
   assert.deepEqual(scoped.auditLog.map(row => row.id), ['a1']);
   assert.deepEqual(scoped.feedLog, []);
+  assert.deepEqual(scoped.notifications.map(row => row.id), ['r1']);
+  assert.equal(Object.hasOwn(scoped, 'impactEmailOutbox'), false);
+  assert.equal(Object.hasOwn(scoped, 'reportSnapshots'), false);
+  assert.equal(Object.hasOwn(scoped, 'impactNotificationSettings'), false);
+  assert.equal(Object.hasOwn(scoped, 'remediationAuditVersion'), false);
   assert.equal(access.teamScopedResults(analyst).length, 1);
   assert.equal(access.visibleResults(analyst).length, 1);
+});
+
+
+test('Admin dashboard payload exposes only the fields required by the client and trims feed history', () => {
+  const db = {
+    updatedAt: '2026-12-07T00:00:00Z',
+    results: [],
+    inventory: [],
+    onPremInventory: [],
+    products: [],
+    advisories: [],
+    auditLog: [],
+    notificationQueue: [{ id: 'queue-1', status: 'Pending review' }],
+    feedLog: Array.from({ length: 20 }, (_, index) => ({
+      source: 'Source ' + index,
+      time: '2026-12-07T00:00:00Z',
+      added: index,
+      updated: 0,
+      log: ['large internal feed details']
+    })),
+    impactEmailOutbox: [{ id: 'mail-1', email: 'private@example.com' }],
+    reportSnapshots: [{ date: '2026-12-07' }],
+    impactNotificationSettings: { enabled: true },
+    remediationAuditVersion: 1
+  };
+  const access = createTeamAccessService({
+    getDb: () => db,
+    getTeams: () => [],
+    getSettings: () => ({ priorityRules: { epssThreshold: 0.1 } }),
+    norm,
+    cleanUser: user => ({ id: user.id, role: user.role })
+  });
+  const scoped = access.teamScopedDashboardData({ id: 'admin-1', role: 'superadmin', teamIds: [] });
+
+  assert.equal(scoped.updatedAt, db.updatedAt);
+  assert.equal(scoped.notificationQueueCount, 1);
+  assert.equal(scoped.feedLog.length, 12);
+  assert.deepEqual(Object.keys(scoped.feedLog[0]).sort(), ['added', 'source', 'time', 'updated']);
+  for (const privateKey of ['impactEmailOutbox', 'reportSnapshots', 'impactNotificationSettings', 'remediationAuditVersion', 'notificationQueue']) {
+    assert.equal(Object.hasOwn(scoped, privateKey), false, 'dashboard payload must omit ' + privateKey);
+  }
 });
 
 test('advisory rules apply KEV, CVSS and EPSS thresholds and deduplicate component records', () => {
