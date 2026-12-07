@@ -40,7 +40,8 @@ test('PostgreSQL operations recover from Neon idle-compute disconnects', () => {
   assert.ok(storeSource.includes("'57P01'"));
   assert.ok(storeSource.includes("'08006'"));
   assert.ok(storeSource.includes("withConnectionRetry('get-session'"));
-  assert.ok(storeSource.includes("withConnectionRetry('flush-state-documents'"));
+  assert.ok(storeSource.includes("withConnectionRetry('flush-storage'"));
+  assert.ok(storeSource.includes("relationalWorkspaceStore.writePrepared"));
   assert.ok(storeSource.includes('async function checkHealth(options = {})'));
   assert.ok(storeSource.includes("const probeSql = createClient(connectionString"));
   assert.ok(storeSource.includes("probeSql.end({ timeout: 1 })"));
