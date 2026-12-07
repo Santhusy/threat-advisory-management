@@ -40,6 +40,7 @@ required_files=(
   "frontend/vite.config.js"
   "frontend/src/main.jsx"
   "frontend/src/App.jsx"
+  "frontend/src/ModulePages.jsx"
   "frontend/src/api.js"
   "frontend/src/styles.css"
   "src/public/css/app.css"
