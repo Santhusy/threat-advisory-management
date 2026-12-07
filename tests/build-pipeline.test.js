@@ -186,7 +186,7 @@ test('frontend startup is registered once and protected product data is not requ
 
 test('feed and scan status are polled by one shared coordinator', () => {
   assert.ok(feedStatusUi.includes("addEventListener('threavise:feed-status'"), 'feed banner should consume shared status events');
-  assert.doesNotMatch(feedStatusUi, /setInterval\\(poll/, 'feed banner must not create a second polling loop');
+assert.equal(feedStatusUi.includes('setInterval'), false, 'feed banner must not create a second polling loop');
   assert.ok(refreshCoordinator.includes("dispatchEvent(new CustomEvent('threavise:feed-status'"), 'coordinator should publish feed status to the banner');
   assert.ok(refreshCoordinator.includes('setInterval(poll,4000)'), 'coordinator should use the consolidated four-second polling interval');
   assert.ok(refreshCoordinator.includes("addEventListener('threavise:login',poll)"), 'coordinator should refresh status immediately after login');
