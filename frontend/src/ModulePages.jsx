@@ -168,6 +168,8 @@ function InventoryPage({ user }) {
   const [page, setPage] = useState(1);
   const [searchInput, setSearchInput] = useState("");
   const [search, setSearch] = useState("");
+  const [teamFilter, setTeamFilter] = useState("");
+  const [productFilter, setProductFilter] = useState("");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -182,12 +184,41 @@ function InventoryPage({ user }) {
   const load = useCallback(async () => {
     setLoading(true); setError("");
     try {
-      const qs = queryString({ page, pageSize: 50, q: search });
+      const qs = queryString({ page, pageSize: 50, q: search, teamId: teamFilter, productId: productFilter });
       setData(await api("/api/inventory-items?" + qs));
     } catch (requestError) { setError(shortError(requestError)); }
     finally { setLoading(false); }
-  }, [page, search]);
+  }, [page, search, teamFilter, productFilter]);
   useEffect(() => { load(); }, [load]);
+
+  const pendingIds = data.inventory.filter(item => ["Pending", "Processing", "Queued"].includes(String(item.analysisStatus || ""))).map(item => String(item.id));
+  const pendingKey = pendingIds.join(",");
+  useEffect(() => {
+    if (!pendingKey) return undefined;
+    let active = true;
+    let polling = false;
+    const poll = async () => {
+      if (polling || document.visibilityState !== "visible") return;
+      polling = true;
+      try {
+        const result = await api("/api/inventory-analysis-status?ids=" + encodeURIComponent(pendingKey));
+        if (!active || !Array.isArray(result.items)) return;
+        const byId = new Map(result.items.map(item => [String(item.id), item]));
+        setData(previous => ({
+          ...previous,
+          inventory: previous.inventory.map(item => byId.has(String(item.id)) ? { ...item, ...byId.get(String(item.id)) } : item)
+        }));
+        if (result.items.length && result.items.every(item => !["Pending", "Processing", "Queued"].includes(String(item.analysisStatus || "")))) {
+          setNotice("Inventory impact analysis completed. Updated findings are available in Impact Results.");
+        }
+      } catch (requestError) {
+        if (active) setError(shortError(requestError));
+      } finally { polling = false; }
+    };
+    poll();
+    const timer = window.setInterval(poll, 5000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [pendingKey]);
 
   function startEdit(item = null) {
     setEditing(item?.id || "new");
@@ -256,7 +287,7 @@ function InventoryPage({ user }) {
         </form>
       </Card>}
       <Card title="Inventory records" description={data.total.toLocaleString() + " component(s) · database pagination · 50 per page"}
-        actions={<form className="inline-search" onSubmit={e => { e.preventDefault(); setPage(1); setSearch(searchInput.trim()); }}><input aria-label="Search inventory" placeholder="Search product or component" value={searchInput} onChange={e => setSearchInput(e.target.value)} /><button type="submit" className="secondary-button">Search</button></form>}>
+        actions={<form className="inline-search" onSubmit={e => { e.preventDefault(); setPage(1); setSearch(searchInput.trim()); }}><select aria-label="Filter team" value={teamFilter} onChange={e => { setPage(1); setTeamFilter(e.target.value); }}><option value="">All teams</option>{data.teams.map(team => <option key={team.id} value={team.id}>{team.name}</option>)}</select><select aria-label="Filter product" value={productFilter} onChange={e => { setPage(1); setProductFilter(e.target.value); }}><option value="">All products</option>{data.products.map(product => <option key={product.id} value={product.id}>{product.name}</option>)}</select><input aria-label="Search inventory" placeholder="Search product or component" value={searchInput} onChange={e => setSearchInput(e.target.value)} /><button type="submit" className="secondary-button">Search</button></form>}>
         {loading ? <ModuleLoading label="Loading inventory…" /> : <DataTable columns={[
           { key: "product", label: "Product" },
           { key: "component", label: "Component", render: row => <><strong>{row.component}</strong><div className="table-sub">{row.usedFor || "—"}</div></> },
