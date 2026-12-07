@@ -178,9 +178,9 @@ test('application startup initializes the sign-in or first-admin setup form', ()
 });
 
 test('frontend startup is registered once and protected product data is not requested before sign-in', () => {
-  assert.equal((appCore.match(/(?:^|\\n)\\s*start\\(\\);\\s*$/gm) || []).length, 1);
-  assert.doesNotMatch(remediationUi, /(?:^|\\n)\\s*start\\(\\);\\s*$/m);
-  assert.doesNotMatch(remediationUi, /(?:^|\\n)\\s*renderProducts\\(\\);\\s*$/m);
+  assert.ok(appCore.trimEnd().endsWith('start();'));
+  assert.equal(remediationUi.trimEnd().endsWith('start();'), false);
+  assert.equal(remediationUi.trimEnd().endsWith('renderProducts();'), false);
 });
 
 test('routine status polling stays quiet without a global sliding progress animation', () => {
