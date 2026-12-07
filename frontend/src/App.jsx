@@ -8,7 +8,7 @@ const NAV_ITEMS = [
   { id: "inventory", label: "Product Inventory", icon: "▤" },
   { id: "results", label: "Impact Results", icon: "⚑" },
   { id: "remediation", label: "Remediation", icon: "✓" },
-  { id: "feeds", label: "Threat Intelligence", icon: "↻", admin: true },
+  { id: "feeds", label: "Threat Feeds", icon: "↻", admin: true },
   { id: "sources", label: "Source Catalog", icon: "◎", admin: true },
   { id: "notifications", label: "Notifications & Reminders", icon: "✉", admin: true },
   { id: "priority", label: "Risk Prioritization", icon: "⚑", admin: true },
@@ -289,7 +289,7 @@ function DashboardPage({ user, onNavigate }) {
   return (
     <section className="dashboard-page">
       <div className="page-heading">
-        <div><span className="eyebrow">OVERVIEW</span><h1>Good to see you, {user.displayName || user.username}</h1><p>Here is the latest view of your security posture.</p></div>
+        <div><span className="eyebrow">OVERVIEW</span><h1>Welcome to Threavise platform {user.displayName || user.username}</h1><p>Here is the latest view of your security posture.</p></div>
         <div className="heading-actions"><span className="updated-label">{lastUpdated ? "Updated " + lastUpdated.toLocaleTimeString() : "Awaiting data"}</span><button className="secondary-button compact" type="button" onClick={() => load()} disabled={loading}>↻ Refresh</button></div>
       </div>
       {error && <div className="error-banner" role="alert">{error}<button type="button" onClick={() => load()}>Retry</button></div>}
