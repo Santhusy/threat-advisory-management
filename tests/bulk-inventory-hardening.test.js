@@ -21,26 +21,34 @@ test('impact scan indexes inventory components instead of searching the full inv
   assert.equal(scan.includes('allInventory.filter(i=>component===norm(i.component))'), false);
 });
 
-test('CSV inventory upload saves rows without queuing an automatic impact scan', () => {
+test('CSV inventory upload atomically saves rows and queues per-component analysis', () => {
   const server = readServerSource();
   const start = server.indexOf("if(req.method==='POST'&&u.pathname==='/api/inventory-upload'){");
-  const end = server.indexOf('/* bulk-inventory-async-scan-v1 */', start);
+  const end = server.indexOf('/* inventory-delta-import-with-automatic-analysis-v2 */', start);
   assert.ok(start >= 0 && end > start, 'inventory upload route must exist');
-
   const route = server.slice(start, end);
   assert.ok(route.includes("typeof b.csv==='string'"));
-  assert.ok(route.includes('scanRequired:true'));
-  assert.ok(route.includes('items:added'));
-  assert.equal(route.includes('queueInventoryUploadScan'), false);
-  assert.equal(route.includes('scanQueued:true'), false);
-  assert.equal(route.includes('jobId:scanJob.jobId'), false);
-  assert.equal(route.includes('const results=scan()'), false);
-
-  const inventoryRoutes = readRouteSource('inventory.js');
-  assert.match(inventoryRoutes, /u\.pathname\s*===\s*['"]\/api\/inventory-upload\/status['"]/);
-  assert.ok(server.includes('impactScanStatusSnapshot:impactScanScheduler.snapshot'));
+  assert.ok(route.includes("persistInventoryAndQueueImpact(added,'inventory-csv-upload')"));
+  assert.ok(route.includes('analysisJobs'));
+  assert.equal(route.includes('await scan('), false);
+  const store = fs.readFileSync('src/storage/postgres-state-store.js', 'utf8');
+  assert.ok(store.includes('persistDocumentAndEnqueueImpactJobs'));
+  assert.ok(store.includes('threavise_impact_jobs'));
 });
 
+test('Inventory CSV upload shows automatic background analysis status', () => {
+  const html = readFrontendSource();
+  assert.ok(html.includes('bulk-inventory-text-upload-v1'));
+  assert.ok(html.includes('const csv=await file.text()'));
+  assert.ok(html.includes("api('/api/inventory-upload',{csv,teamId,productId,spocId})"));
+  const start = html.indexOf('function uploadInventoryCsv()');
+  const end = html.indexOf("document.getElementById('inventoryXlsx').onchange", start);
+  const handler = html.slice(start, end);
+  assert.equal(handler.includes('arrayBuffer()'), false);
+  assert.equal(handler.includes('btoa('), false);
+  assert.ok(handler.includes('applyInventorySaveResult(result)'));
+  assert.ok(handler.includes('Impact analysis has been queued automatically.'));
+});
 test('Inventory CSV upload saves plain UTF-8 rows and leaves impact scanning to the user', () => {
   const html = readFrontendSource();
   assert.ok(html.includes('bulk-inventory-text-upload-v1'));
