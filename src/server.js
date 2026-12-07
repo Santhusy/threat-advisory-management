@@ -9,7 +9,7 @@ const { cleanXml, feedItems, cvesIn, severity, rangesV5, parseCve5, parseNvdItem
 const { handleAuthenticationRoute } = require('./routes/authentication');
 const { handleReportsRoute } = require('./routes/reports');
 const { handleAdvisoryRoute } = require('./routes/advisory');
-const { handleInventoryTemplateRoute, handleInventoryStatusRoutes } = require('./routes/inventory');
+const { handleInventoryTemplateRoute, handleInventoryStatusRoutes, buildInventoryImpactRefreshPayload } = require('./routes/inventory');
 const { createRemediationAudit, handleRemediationNotificationRoutes } = require('./routes/remediation');
 const { createTeamAccessService } = require('./services/team-access');
 const { createAdvisoryRules } = require('./services/advisory-rules');
@@ -378,6 +378,13 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
    const id=u.pathname.split('/').pop(),removed=db.inventory.find(x=>x.id===id);
    if(!removed)return send(res,404,{error:'Inventory component not found.'});
    db.inventory=db.inventory.filter(x=>x.id!==id);saveDb();const scanJob=impactScanScheduler.queueInventoryChangeScan(removed.product,[removed.component],'inventory-single-change');return send(res,200,{ok:true,scanQueued:true,jobId:scanJob.jobId,scanStatus:scanJob.status});
+  }
+  if(req.method==='GET'&&u.pathname==='/api/inventory-impact-refresh'){
+   const snapshot=impactScanScheduler.snapshot(),requestedJobId=String(u.searchParams.get('jobId')||'');
+   if(!requestedJobId||requestedJobId!==String(snapshot.jobId||''))return send(res,409,{error:'The requested inventory scan is no longer the latest job. Refresh the workspace and retry.'});
+   if(snapshot.status!=='Completed')return send(res,409,{error:'Inventory impact analysis has not completed yet.',status:snapshot.status});
+   const payload=buildInventoryImpactRefreshPayload({snapshot,db,user:a.user,teamScopedResults,isCrossTeamUser,userTeamSet,norm});
+   return send(res,200,payload);
   }
   if(req.method==='GET'&&u.pathname==='/api/data'){return send(res,200,teamScopedDashboardData(a.user));}
   if(req.method==='GET'&&u.pathname==='/api/assignees')return send(res,200,{users:users.filter(x=>x.active!==false&&(isCrossTeamUser(a.user)||(x.teamIds||[]).some(id=>userTeamSet(a.user).has(String(id))))).map(cleanUser)});
