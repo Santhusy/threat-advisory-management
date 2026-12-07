@@ -61,21 +61,24 @@ test('Prisma Postgres is documented as the database provider without Neon-specif
   assert.ok(store.includes("|| 'postgres'"));
 });
 
-test('React module placeholders retain access to the existing workspace during phased migration', () => {
+test('React is the default workspace and the legacy interface remains available', () => {
   const app = read('frontend/src/App.jsx');
   const modules = read('frontend/src/ModulePages.jsx');
   const frontendReadme = read('frontend/README.md');
   const server = read('src/server.js');
 
-  assert.ok(app.includes('href="/"'));
+  assert.ok(app.includes('href="/legacy/"'));
+  assert.ok(app.includes('href="/auth/google?returnTo=/"'));
+  assert.ok(server.includes("u.pathname==='/'||u.pathname==='/react'||u.pathname==='/react/'"));
+  assert.ok(server.includes("u.pathname==='/legacy'||u.pathname==='/legacy/'"));
   assert.ok(app.includes('<ModulePage pageId={activePage} user={user} />'));
   for (const page of ['ProductsPage', 'InventoryPage', 'ThreatIntelligencePage', 'ImpactResultsPage', 'RemediationPage', 'ReportsPage', 'AdministrationPage']) assert.ok(modules.includes('function ' + page));
   assert.ok(modules.includes('/api/remediation/history'));
   assert.ok(server.includes("u.pathname==='/api/remediation/history'"));
   assert.ok(app.includes('/api/password/forgot'));
   assert.ok(app.includes('/api/password/reset'));
-  assert.ok(app.includes('/auth/google?returnTo=/react/'));
-  assert.ok(server.includes("requestedReturn==='/react/'?'/react/':'/'"));
-  assert.ok(frontendReadme.includes('existing frontend remains available at'));
+  assert.ok(server.includes("requestedReturn==='/legacy/'?'/legacy/':requestedReturn==='/react/'?'/react/':'/'"));
+  assert.ok(server.includes("stateRecord?.returnTo==='/legacy/'?'/legacy/':stateRecord?.returnTo==='/react/'?'/react/':'/'"));
+  assert.ok(frontendReadme.includes('previous interface remains available at `/legacy/`'));
   assert.ok(frontendReadme.includes('No database reset or data migration'));
 });

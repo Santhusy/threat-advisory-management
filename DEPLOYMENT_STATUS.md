@@ -21,3 +21,11 @@ This repository contains deployment preparation files. Do not deploy this applic
 6. Perform end-to-end tests for authentication, RBAC, NVD, EPSS, CERT-In, feed scheduling, and alert workflows on the deployed host.
 
 Do not commit `data/`, `.env`, passwords, API keys or user records. This note is not a production security certification.
+
+## Frontend routes
+
+- `/` serves the React application by default.
+- `/react/` remains an alias for the React application.
+- `/legacy/` serves the previous interface as a rollback path.
+
+The root-route switch changes frontend routing only. It does not reset, migrate, or alter database records.
