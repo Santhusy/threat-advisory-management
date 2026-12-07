@@ -20,6 +20,7 @@ const feedStatusUi = read('src/public/js/08-global-feed-refresh-status-ui-v1.js'
 const refreshCoordinator = read('src/public/js/11-threavise-operation-refresh-coordinator.js');
 const appStyles = read('src/public/css/app.css');
 const componentUi = read('src/public/js/01b-products-inventory.js');
+const dashboardUi = read('src/public/js/01a-dashboard-render.js');
 const feedIngestion = read('src/services/feed-ingestion.js');
 const impactScanner = read('src/services/impact-scanner.js');
 const relationalStore = read('src/storage/relational-workspace-store.js');
@@ -344,5 +345,5 @@ test('dashboard startup uses compact records and does not download inventory det
   assert.ok(server.includes("const resultFields="));
   assert.ok(appCore.includes("api('/api/dashboard-data')"));
   assert.ok(appCore.includes('async function refreshDashboardData()'));
-  assert.ok(componentUi.includes('Number(db.inventoryCount??db.inventory.length)'));
+  assert.ok(dashboardUi.includes('Number(db.inventoryCount??db.inventory.length)'));
 });
