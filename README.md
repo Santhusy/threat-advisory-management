@@ -32,6 +32,18 @@ npm start
 
 The build copies from `src/`, validates the server and browser JavaScript, installs runtime dependencies and runs the regression suite. It no longer extracts the embedded application ZIP or runs the historical patch chain.
 
+## PostgreSQL / Neon storage
+
+Set `DATABASE_URL` in the hosting provider's secret/environment settings to enable Neon PostgreSQL. Do not commit the connection string or put it in a tracked `.env` file. When `DATABASE_URL` is absent, the app continues to use its existing JSON-file storage.
+
+On the first PostgreSQL-backed start, Threavise creates the `threavise_app_state` table and imports the existing `workspace.json`, `users.json`, `teams.json`, and `settings.json` state (plus sessions and encrypted authentication settings) only where that document does not already exist in PostgreSQL. Existing PostgreSQL documents take precedence on later starts. Before connecting, the app copies available JSON state files and `app-secret.key` into `DATA_DIR/pre-neon-json-backup/`. Keep `DATA_DIR` on persistent storage, especially because `app-secret.key` is required to decrypt the stored SMTP and Google SSO settings.
+
+If `DATABASE_URL` is configured but PostgreSQL cannot be reached or the stored state is invalid, startup stops rather than silently switching back to JSON and creating two divergent copies. API mutations are acknowledged only after their queued PostgreSQL write is committed; background scan/feed writes are flushed periodically.
+
+This is a compatibility-first storage migration: the existing application state is stored as JSONB documents in PostgreSQL and is still loaded into the running Node.js process. It connects Threavise to Neon and removes the core JSON files as the active write target, but it does **not yet** normalize advisories, inventory, results, and audit history into separate relational tables or eliminate the app's in-memory workspace. Query-level pagination and a separate background worker remain later performance work. Until that refactor is complete, run a single application instance to avoid concurrent whole-workspace writes.
+
+See [POSTGRESQL_MIGRATION.md](POSTGRESQL_MIGRATION.md) for the migration and validation checklist.
+
 ## Change guidelines
 
 1. Make application changes in `src/`; do not edit generated files under `public/`.
