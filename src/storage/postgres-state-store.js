@@ -55,7 +55,7 @@ function createPostgresStateStore(options = {}) {
   let importedKeys = [];
   let lastPersistedAt = null;
 
-  async function initialize(initialDocuments = {}) {
+  async function initialize(initialDocuments = {}, initOptions = {}) {
     if (initialized) {
       return { documents: Object.fromEntries(documents), importedKeys: [...importedKeys] };
     }
@@ -75,6 +75,13 @@ function createPostgresStateStore(options = {}) {
     await sql.begin(async transaction => {
       const rows = await transaction`SELECT state_key, payload FROM threavise_app_state`;
       const stored = new Map(rows.map(row => [String(row.state_key), decodePayload(row.payload)]));
+      const requiredSourceKeys = Array.isArray(initOptions.requiredSourceKeys) ? initOptions.requiredSourceKeys : [];
+      const availableSourceKeys = new Set(Array.isArray(initOptions.availableSourceKeys) ? initOptions.availableSourceKeys : []);
+      const allowEmpty = initOptions.allowEmpty === true;
+      const missingSourceKeys = requiredSourceKeys.filter(key => !stored.has(key) && !availableSourceKeys.has(key));
+      if (missingSourceKeys.length && !allowEmpty) {
+        throw new Error('PostgreSQL has no existing workspace state and the local JSON source is missing (' + missingSourceKeys.join(', ') + '). Restore the persistent DATA_DIR backup or explicitly allow a new empty database with ALLOW_EMPTY_POSTGRES_INITIALIZATION=true.');
+      }
 
       for (const [key, fallbackValue] of initialEntries) {
         if (stored.has(key)) {
