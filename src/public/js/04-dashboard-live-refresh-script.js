@@ -5,7 +5,8 @@
   if(!active)return false;
   var pageId=active.id;
   if(pageId==='dashboard'){
-   if(typeof reload==='function')await reload();
+   if(typeof refreshDashboardData==='function')await refreshDashboardData();
+   else if(typeof reload==='function')await reload();
    window.__threaviseKnownWorkspaceRevision=String(db.updatedAt||'');
   }else if(pageId==='products'){
    var inventoryPanel=document.querySelector('#products [data-module-panel="inventory"]');
