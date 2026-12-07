@@ -1,0 +1,72 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const root = process.cwd();
+const read = file => fs.readFileSync(path.join(root, file), 'utf8');
+
+test('React frontend is a separate production build served at /react/', () => {
+  const frontendPackage = JSON.parse(read('frontend/package.json'));
+  const viteConfig = read('frontend/vite.config.js');
+  const server = read('src/server.js');
+  const build = read('build.sh');
+
+  assert.equal(frontendPackage.dependencies.react, '19.3.1');
+  assert.equal(frontendPackage.dependencies['react-dom'], '19.3.1');
+  assert.equal(frontendPackage.devDependencies.vite, '6.4.6');
+  assert.ok(viteConfig.includes('base: "/react/"'));
+  assert.ok(viteConfig.includes('outDir: "../public/react"'));
+  assert.ok(server.includes("u.pathname==='/react'||u.pathname==='/react/'"));
+  assert.ok(server.includes("'/react/index.html'"));
+  assert.ok(build.includes('npm install --prefix frontend'));
+  assert.ok(build.includes('npm run build --prefix frontend'));
+});
+
+test('React dashboard uses a bounded summary endpoint, not the full workspace response', () => {
+  const app = read('frontend/src/App.jsx');
+  const server = read('src/server.js');
+
+  assert.ok(app.includes('api("/api/dashboard-summary"'));
+  assert.equal(app.includes('api("/api/dashboard-data"'), false);
+  assert.ok(app.includes('}, 60000)'));
+  assert.ok(app.includes('document.visibilityState'));
+  assert.ok(server.includes("u.pathname==='/api/dashboard-summary'"));
+  assert.ok(server.includes('.slice(0,8).map(row=>({'));
+});
+
+test('dashboard summary is scoped through the existing team access service', () => {
+  const server = read('src/server.js');
+  const teamAccess = read('src/services/team-access.js');
+
+  const start = server.indexOf("if(req.method==='GET'&&u.pathname==='/api/dashboard-summary')");
+  const end = server.indexOf("if(req.method==='GET'&&u.pathname==='/api/data')", start);
+  assert.ok(start >= 0 && end > start);
+  const route = server.slice(start, end);
+  assert.ok(route.includes('teamScopedDashboardData(a.user)'));
+  assert.ok(route.includes('recentResults'));
+  assert.ok(teamAccess.includes('function teamScopedDashboardData(user)'));
+});
+
+test('Prisma Postgres is documented as the database provider without Neon-specific assumptions', () => {
+  const readme = read('README.md');
+  const store = read('src/storage/postgres-state-store.js');
+
+  assert.ok(readme.includes('Prisma Postgres'));
+  assert.ok(readme.includes('direct PostgreSQL connection string'));
+  assert.equal(/Neon/i.test(readme), false);
+  assert.equal(/Neon/i.test(store), false);
+  assert.ok(store.includes("|| 'postgres'"));
+});
+
+test('React module placeholders retain access to the existing workspace during phased migration', () => {
+  const app = read('frontend/src/App.jsx');
+  const frontendReadme = read('frontend/README.md');
+
+  assert.ok(app.includes('href="/"'));
+  assert.ok(app.includes('This module is being moved to the new frontend.'));
+  assert.ok(frontendReadme.includes('existing frontend remains available at'));
+  assert.ok(frontendReadme.includes('No database reset or data migration'));
+});
