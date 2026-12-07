@@ -51,7 +51,9 @@ test('Product Inventory explains automatic analysis and renders each component a
   assert.ok(html.includes('monitorInventoryImpactJobs(saved.map(item=>item.id))'));
   const table = readFrontendSource('01a-dashboard-render.js');
   assert.ok(table.includes('Analysis status'));
-  assert.ok(table.includes('x.analysisStatus'));
+  assert.ok(table.includes('item.analysisStatus'));
+  assert.ok(table.includes('api(\'/api/inventory-items?\'+params.toString()'));
+  assert.ok(table.includes('response.total'));
 });
 
 test('single and bulk inventory saves automatically start component-level status monitoring', () => {
