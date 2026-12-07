@@ -209,5 +209,5 @@ test('React Reports restores legacy custom ranges, monthly/quarterly/yearly grou
 test('React Reports Excel XML serializer uses valid JavaScript string escaping', () => {
   const modules = read('frontend/src/ModulePages.jsx');
   assert.ok(modules.includes('ss:Type=\\"String\\"'));
-  assert.equal(modules.includes('ss:Type=\\\\\\"String\\\\\\"'), false);
+  assert.equal(modules.includes('ss:Type=\\\\"String\\\\"'), false);
 });
