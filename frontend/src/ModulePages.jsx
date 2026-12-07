@@ -1317,7 +1317,7 @@ function ReportsPage({ user }) {
       content = '<?xml version="1.0"?>' +
         '<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">' +
         '<Worksheet ss:Name="Threavise Report"><Table>' +
-        table.map(line => "<Row>" + line.map(value => "<Cell><Data ss:Type=\\"String\\">" + xmlEscape(value) + "</Data></Cell>").join("") + "</Row>").join("") +
+        table.map(line => "<Row>" + line.map(value => "<Cell><Data ss:Type=\"String\">" + xmlEscape(value) + "</Data></Cell>").join("") + "</Row>").join("") +
         "</Table></Worksheet></Workbook>";
       type = "application/vnd.ms-excel;charset=utf-8"; extension = ".xls";
     } else {
