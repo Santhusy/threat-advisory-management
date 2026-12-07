@@ -217,7 +217,7 @@ test('inventory component changes save without auto-scanning and provide a manua
   assert.ok(componentUi.includes('applyInventorySaveResult(result)'));
   const inventoryUi = componentUi.slice(componentUi.indexOf('function showInventory'), componentUi.indexOf('async function removeInventory'));
   assert.equal(inventoryUi.includes('monitorInventoryUploadScan'), false);
-  assert.ok(readFrontendSource().includes('id="runInventoryImpactScan"'));
+  assert.ok(componentUi.includes('id="runInventoryImpactScan"'));
 });
 
 test('frontend markup loads its stylesheet and JavaScript as external assets', () => {
