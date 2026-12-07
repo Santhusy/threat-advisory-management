@@ -201,22 +201,23 @@ test('routine status polling stays quiet without a global sliding progress anima
   assert.doesNotMatch(appStyles, /#apiProgress|api-progress/);
 });
 
-test('component changes use the queued impact-scan workflow rather than launching untracked full scans', () => {
+test('inventory component changes save without auto-scanning and provide a manual scan action', () => {
   const postStart = server.indexOf("if(req.method==='POST'&&u.pathname==='/api/inventory-items')");
   const putStart = server.indexOf("if(req.method==='PUT'&&u.pathname.startsWith('/api/inventory-items/'))");
   const deleteStart = server.indexOf("if(req.method==='DELETE'&&u.pathname.startsWith('/api/inventory-items/'))");
   const dataStart = server.indexOf("if(req.method==='GET'&&u.pathname==='/api/data')");
   assert.ok(postStart >= 0 && putStart > postStart && deleteStart > putStart && dataStart > deleteStart);
   const routes = server.slice(postStart, dataStart);
-  assert.equal((routes.match(/queueInventoryChangeScan/g) || []).length, 3);
+  assert.equal(routes.includes('queueInventoryChangeScan'), false);
+  assert.equal(routes.includes('queueInventoryUploadScan'), false);
+  assert.ok(routes.includes('scanRequired:true'));
   assert.doesNotMatch(routes, /\bscan\(\)/);
-  assert.ok(componentUi.includes('window.monitorInventoryUploadScan(result.jobId)'));
-  const singleComponentUi = componentUi.slice(componentUi.indexOf('function showInventory'), componentUi.indexOf('function showBulkComponents'));
-  assert.equal(singleComponentUi.includes('await reload()'), false, 'saving one component should not reload the full workspace JSON');
+  assert.ok(componentUi.includes('function runManualInventoryImpactScan()'));
+  assert.ok(componentUi.includes("api('/api/scan',{})"));
   assert.ok(componentUi.includes('applyInventorySaveResult(result)'));
-  const monitor = read('src/public/js/10-bulk-inventory-upload-monitor.js');
-  assert.ok(monitor.includes("if(state.status==='Completed')"), 'every completed inventory scan should refresh shared results regardless of the active page');
-  assert.ok(monitor.includes('window.refreshThreaviseDataOnce(refreshKey)'), 'scan completion should reload the shared workspace through the refresh coordinator');
+  const inventoryUi = componentUi.slice(componentUi.indexOf('function showInventory'), componentUi.indexOf('async function removeInventory'));
+  assert.equal(inventoryUi.includes('monitorInventoryUploadScan'), false);
+  assert.ok(readFrontendSource().includes('id="runInventoryImpactScan"'));
 });
 
 test('frontend markup loads its stylesheet and JavaScript as external assets', () => {
