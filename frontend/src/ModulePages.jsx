@@ -517,7 +517,7 @@ function ThreatIntelligencePage({ user, section = "feeds" }) {
   }
   async function testSource() {
     try {
-      const result = await api("/api/feeds/test-rss", { method: "POST", body: { url: sourceForm.listingUrl || sourceForm.url, listingUrl: sourceForm.listingUrl, type: sourceForm.type, parser: sourceForm.parser } });
+      const result = await api("/api/source-test", { method: "POST", body: { url: sourceForm.url, listingUrl: sourceForm.listingUrl, type: sourceForm.type, parser: sourceForm.parser } });
       setNotice("Source test completed: " + result.recordsFound + " record(s) detected.");
     } catch (requestError) { setError(shortError(requestError)); }
   }
