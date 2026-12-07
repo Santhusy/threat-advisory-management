@@ -605,6 +605,19 @@ function createPostgresStateStore(options = {}) {
     );
   }
 
+  async function getWorkspaceUpdatedAt() {
+    if (!initialized) throw new Error('PostgreSQL state store has not been initialized.');
+    return withConnectionRetry('workspace-revision', () => relationalWorkspaceStore.getWorkspaceUpdatedAt(sql));
+  }
+
+  async function deleteInventoryItems(ids = []) {
+    if (!initialized) throw new Error('PostgreSQL state store has not been initialized.');
+    const uniqueIds = [...new Set((Array.isArray(ids) ? ids : [ids]).map(String).filter(Boolean))];
+    if (!uniqueIds.length) return 0;
+    const rows = await withConnectionRetry('explicit-inventory-removal', () => sql`DELETE FROM threavise_inventory_components WHERE id = ANY(${uniqueIds}::text[]) RETURNING id`);
+    return rows.length;
+  }
+
   async function listImpactResults(options = {}) {
     if (!initialized) throw new Error('PostgreSQL state store has not been initialized.');
     return withConnectionRetry('list-relational-impact-results', () => relationalWorkspaceStore.listImpactResults(sql, options));
@@ -721,6 +734,8 @@ function createPostgresStateStore(options = {}) {
     listProducts,
     listInventory,
     getInventoryAnalysisStatus,
+    getWorkspaceUpdatedAt,
+    deleteInventoryItems,
     listImpactResults,
     close
   };
