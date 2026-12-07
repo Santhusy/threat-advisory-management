@@ -35,7 +35,7 @@ The build copies from `src/`, validates the server and browser JavaScript, insta
 
 ## Prisma Postgres storage
 
-Set `DATABASE_URL` in the hosting provider's secret/environment settings to the direct PostgreSQL connection string issued by Prisma Postgres. Keep the value in hosting secrets; never commit it. Prisma Postgres is the only supported database provider for this deployment.
+Set `DATABASE_URL` in the hosting provider's secret/environment settings to the direct PostgreSQL connection string issued by Prisma Postgres. Keep the value in hosting secrets; never commit it. Remove or replace any previous Neon connection string. Prisma Postgres is the only supported database provider for this deployment.
 
 The relational workspace migration runs automatically on the first startup of a version containing `src/storage/relational-workspace-store.js`. It creates indexed tables for users, teams, user/team memberships, products, inventory components, advisories, impact results, audit events and report snapshots. The first migration copies the existing records from the legacy PostgreSQL JSONB workspace inside one transaction and records migration `001-relational-workspace`. Record IDs, order and full per-record JSONB payloads are retained; frequently filtered values are also stored in typed columns.
 
@@ -51,7 +51,7 @@ See [POSTGRESQL_MIGRATION.md](POSTGRESQL_MIGRATION.md) for the migration, verifi
 
 ## React frontend migration
 
-A new React frontend is being introduced at `/react/` while the existing workspace remains available at `/`. The React dashboard uses the bounded `/api/dashboard-summary` response rather than downloading the full workspace. Remaining modules are migrated incrementally and the React route does not become the default until feature parity and regression checks pass. No database reset or external data migration is performed by the frontend rebuild.
+The React frontend is served at `/react/` while the existing workspace remains available at `/`. It now includes dashboard, Product Management, Product Inventory (including bulk CSV import), Threat Intelligence, paginated Impact Results, Remediation (including audit history and reminders), Reports, and Administration. The dashboard uses the bounded `/api/dashboard-summary` response rather than downloading the full workspace. The existing UI remains the rollback path until deployed end-to-end validation is complete. No database reset or external data migration is performed by the frontend rebuild.
 
 ## Change guidelines
 
