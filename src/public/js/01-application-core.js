@@ -30,6 +30,12 @@ async function start(){try{
  if(ssoError)history.replaceState({},'',location.pathname);
  if(status.needsSetup){showAuth(true);return}if(!token){showAuth(false);if(ssoError){const el=document.getElementById('authError');el.textContent='Google sign-in failed. Use your local account or try again.';el.classList.remove('hidden')}return}await boot();
 }catch(err){console.error('Application startup failed:',err);if(token){token='';localStorage.removeItem('tas_token')}showAuth(false);const el=document.getElementById('authError');el.textContent=err.message||'Application startup failed';el.classList.remove('hidden')}}
+function showDashboardBootError(error){
+ const dashboard=document.getElementById('dashboard');if(!dashboard)return;
+ let notice=document.getElementById('dashboardBootError');
+ if(!notice){notice=document.createElement('div');notice.id='dashboardBootError';notice.className='notice';notice.setAttribute('role','alert');dashboard.prepend(notice)}
+ notice.textContent='You are signed in, but part of the dashboard could not finish rendering: '+String(error&&error.message||error||'Unknown rendering error');
+}
 async function boot(){
  const d=await api('/api/data');
  db={...d,advisories:Array.isArray(d.advisories)?d.advisories:[],inventory:Array.isArray(d.inventory)?d.inventory:[],results:Array.isArray(d.results)?d.results:[],products:Array.isArray(d.products)?d.products:[],teams:Array.isArray(d.teams)?d.teams:[]};
@@ -42,9 +48,11 @@ async function boot(){
  document.getElementById('notifyCount').textContent=notifications.length;
  document.querySelectorAll('.adminOnly').forEach(el=>el.classList.toggle('hidden',!['admin','superadmin'].includes(me.role)));document.querySelectorAll('.superAdminOnly').forEach(el=>el.classList.toggle('hidden',me.role!=='superadmin'));
  document.querySelectorAll('.canEdit').forEach(el=>el.classList.toggle('hidden',!canEdit()));
- render();
+ // Let the browser paint the authenticated shell before rendering the data-heavy dashboard.
+ await new Promise(resolve=>window.requestAnimationFrame(()=>resolve()));
+ try{render()}catch(error){console.error('Initial dashboard render failed:',error);showDashboardBootError(error)}
  try{users=(await api('/api/assignees')).users||[]}catch(err){console.warn('Could not load assignees:',err.message)}
- render();
+ try{render()}catch(error){console.error('Dashboard refresh render failed:',error);showDashboardBootError(error)}
  roles=me.role==='superadmin'?['superadmin','admin','analyst','viewer']:['analyst','viewer'];
  if(['admin','superadmin'].includes(me.role)){
   const jobs=[loadAdmin,loadFeedConfig,loadSources,loadPriority,loadQueue,loadThreatSourceStatus,loadAuthConfiguration];
@@ -68,7 +76,7 @@ function table(h,rows){return rows.length?`<div class="tablewrap"><table><thead>
 function teamName(id){return teams.find(t=>t.id===id)?.name||'Unassigned'}
 const pageState={inventory:1,results:1,queue:1},PAGE_SIZE=50;let selectedPageSize=Number(localStorage.getItem("tas_page_size"))||50;
 function setPageSize(v){const n=Number(v);if(![10,25,50,100,200].includes(n))return;selectedPageSize=n;localStorage.setItem("tas_page_size",String(n));pageState.results=1;render()}
-function paginatedTable(containerId,key,headers,rows){const size=key==="results"?selectedPageSize:PAGE_SIZE,total=rows.length,pages=Math.max(1,Math.ceil(total/size));pageState[key]=Math.min(Math.max(1,pageState[key]||1),pages);const offset=(pageState[key]-1)*size,shown=rows.slice(offset,offset+size),el=document.getElementById(containerId);if(!el)return;el.innerHTML=table(headers,shown)+`<div class="pager" style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 4px;flex-wrap:wrap"><span class="sub">Showing ${total?offset+1:0}–${Math.min(offset+size,total)} of ${total} records · ${size} per page</span><div style="display:flex;align-items:center;gap:6px"><button class="btn" ${pageState[key]<=1?'disabled':''} onclick="changePage('${key}',${pageState[key]-1})">Previous</button><span class="sub">Page ${pageState[key]} of ${pages}</span><button class="btn" ${pageState[key]>=pages?'disabled':''} onclick="changePage('${key}',${pageState[key]+1})">Next</button></div></div>`;const wrap=el.querySelector('.tablewrap');if(wrap){wrap.scrollLeft=0;wrap.scrollTop=0;}}
+function paginatedTable(containerId,key,headers,rows,rowRenderer){const size=key==="results"?selectedPageSize:PAGE_SIZE,total=rows.length,pages=Math.max(1,Math.ceil(total/size));pageState[key]=Math.min(Math.max(1,pageState[key]||1),pages);const offset=(pageState[key]-1)*size,shown=rows.slice(offset,offset+size),rendered=typeof rowRenderer==='function'?shown.map(rowRenderer):shown,el=document.getElementById(containerId);if(!el)return;el.innerHTML=table(headers,rendered)+`<div class="pager" style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 4px;flex-wrap:wrap"><span class="sub">Showing ${total?offset+1:0}–${Math.min(offset+size,total)} of ${total} records · ${size} per page</span><div style="display:flex;align-items:center;gap:6px"><button class="btn" ${pageState[key]<=1?'disabled':''} onclick="changePage('${key}',${pageState[key]-1})">Previous</button><span class="sub">Page ${pageState[key]} of ${pages}</span><button class="btn" ${pageState[key]>=pages?'disabled':''} onclick="changePage('${key}',${pageState[key]+1})">Next</button></div></div>`;const wrap=el.querySelector('.tablewrap');if(wrap){wrap.scrollLeft=0;wrap.scrollTop=0;}}
 async function loadCertInLatest(){const host=document.getElementById('certinLatest');if(!host)return;try{const d=await api('/api/certin-latest');const items=Array.isArray(d.items)?d.items:[];host.innerHTML=items.length?items.map(x=>`<div class="feedrow"><div><b>${esc(x.id||'CERT-In advisory')}</b><div class="sub">${esc(x.title||'')}</div></div><div class="right"><span class="sub">${esc(x.date||'')}</span><a href="${esc(x.url||'https://www.cert-in.org.in/')}" target="_blank" rel="noopener noreferrer">View</a></div></div>`).join(''):`<div class="empty">No CERT-In advisories have been collected yet. Use Threat Feeds to refresh enabled sources.</div>`;if(d.error)host.insertAdjacentHTML('beforeend',`<div class="notice">CERT-In collection issue: ${esc(d.error)}</div>`)}catch(err){host.textContent='CERT-In status unavailable: '+err.message}}
 function changePage(key,next){pageState[key]=next;render();if(key==='queue')loadQueue()}
 function sortImpactRows(rows){const mode=document.getElementById('resultSort')?.value||'';const key=mode.startsWith('epss')?'epss':mode.startsWith('cvss')?'cvss':'';if(!key)return rows;const dir=mode.endsWith('desc')?-1:1;return [...rows].sort((a,b)=>{const av=a[key]===undefined||a[key]===''?-1:Number(a[key]),bv=b[key]===undefined||b[key]===''?-1:Number(b[key]);return (av-bv)*dir})}
