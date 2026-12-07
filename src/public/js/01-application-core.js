@@ -1,6 +1,6 @@
-let token=localStorage.getItem('tas_token')||'',db={},me=null,teams=[],users=[],notifications=[];let roles=['analyst','viewer'],statuses=['Open','Acknowledged','In Progress','Patch Applied','Validation Pending','Verified Patched','Not Affected','Accepted risk','False positive','N/A'];
+let token=localStorage.getItem('tas_token')||'',db={},me=null,teams=[],users=[],notifications=[];let authBootstrapInProgress=false;let roles=['analyst','viewer'],statuses=['Open','Acknowledged','In Progress','Patch Applied','Validation Pending','Verified Patched','Not Affected','Accepted risk','False positive','N/A'];
 function esc(value){return String(value??'').replace(/[&<>\"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',"'":'&#39;'}[ch]));}
-async function api(url,body,method){let r=await fetch(url,{method:method||(body?'POST':'GET'),headers:{'content-type':'application/json','authorization':'Bearer '+token},body:body?JSON.stringify(body):undefined});let j=await r.json();if(r.status===401){logout(false);throw Error('Please sign in again.')}if(!r.ok)throw Error(j.error||r.statusText);return j}
+async function api(url,body,method){let r=await fetch(url,{method:method||(body?'POST':'GET'),headers:{'content-type':'application/json','authorization':'Bearer '+token},body:body?JSON.stringify(body):undefined});let j=await r.json();if(r.status===401){const error=new Error(j.error||'Please sign in again.');error.status=401;if(!authBootstrapInProgress)logout(false);throw error}if(!r.ok)throw Error(j.error||r.statusText);return j}
 function showAuth(setup){
  document.getElementById('auth').classList.remove('hidden');document.getElementById('app').classList.add('hidden');
  document.getElementById('authTitle').textContent=setup?'Create first Super Admin':'Sign in';
@@ -21,7 +21,8 @@ function showAuth(setup){
    token=result.token;localStorage.setItem('tas_token',token);sessionStorage.setItem('threaviseWelcomePending','1');
    showAuthenticatedShell(result.user);
    window.dispatchEvent(new Event('threavise:login'));
-   await boot(result.user);
+   authBootstrapInProgress=true;
+   try{await boot(result.user)}finally{authBootstrapInProgress=false}
   }catch(e){
    if(token&&document.getElementById('app')&&!document.getElementById('app').classList.contains('hidden')){
     showDashboardBootError(e);
@@ -110,6 +111,11 @@ async function boot(profile){
  try{
   d=await api('/api/data');
  }catch(error){
+  if(error&&error.status===401){
+   const rejected=new Error('Login was accepted, but the next authenticated request was rejected (401). The session was created, but this application instance did not validate it. Please share the Network status for /api/data and the AIC deployment revision.');
+   rejected.status=401;
+   throw rejected;
+  }
   if(token)showDashboardBootError(error);
   return false;
  }
