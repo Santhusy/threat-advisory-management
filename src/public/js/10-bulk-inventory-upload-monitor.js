@@ -22,6 +22,7 @@ window.refreshInventoryImpactData=async function(jobId){
 };
 
 
+ window.monitorInventoryUploadScan=async function(jobId){
  const request=typeof feedSafeApiRequest==='function'?feedSafeApiRequest:api;
  const readStatus=async()=>{
   let error;
