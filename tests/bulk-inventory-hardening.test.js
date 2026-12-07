@@ -21,7 +21,7 @@ test('impact scan indexes inventory components instead of searching the full inv
   assert.equal(scan.includes('allInventory.filter(i=>component===norm(i.component))'), false);
 });
 
-test('CSV inventory upload saves rows and queues impact scan instead of running scan inside the request', () => {
+test('CSV inventory upload saves rows without queuing an automatic impact scan', () => {
   const server = readServerSource();
   const start = server.indexOf("if(req.method==='POST'&&u.pathname==='/api/inventory-upload'){");
   const end = server.indexOf('/* bulk-inventory-async-scan-v1 */', start);
@@ -29,9 +29,11 @@ test('CSV inventory upload saves rows and queues impact scan instead of running 
 
   const route = server.slice(start, end);
   assert.ok(route.includes("typeof b.csv==='string'"));
-  assert.ok(route.includes('impactScanScheduler.queueInventoryUploadScan(added.length,productMaster.name,added.map(x=>x.component))'));
-  assert.ok(route.includes('jobId:scanJob.jobId'));
-  assert.ok(route.includes('scanQueued:true'));
+  assert.ok(route.includes('scanRequired:true'));
+  assert.ok(route.includes('items:added'));
+  assert.equal(route.includes('queueInventoryUploadScan'), false);
+  assert.equal(route.includes('scanQueued:true'), false);
+  assert.equal(route.includes('jobId:scanJob.jobId'), false);
   assert.equal(route.includes('const results=scan()'), false);
 
   const inventoryRoutes = readRouteSource('inventory.js');
@@ -39,24 +41,20 @@ test('CSV inventory upload saves rows and queues impact scan instead of running 
   assert.ok(server.includes('impactScanStatusSnapshot:impactScanScheduler.snapshot'));
 });
 
-test('Inventory CSV upload sends plain UTF-8 text and shows asynchronous scan progress', () => {
+test('Inventory CSV upload saves plain UTF-8 rows and leaves impact scanning to the user', () => {
   const html = readFrontendSource();
   assert.ok(html.includes('bulk-inventory-text-upload-v1'));
   assert.ok(html.includes('const csv=await file.text()'));
   assert.ok(html.includes("api('/api/inventory-upload',{csv,teamId,productId,spocId})"));
-  assert.ok(html.includes("request('/api/inventory-upload/status')"));
-  assert.ok(html.includes('inventoryScanProgressBanner'));
-  assert.ok(html.includes('Impact analysis running:'));
+  assert.ok(html.includes('Run Impact Scan'));
 
   const start = html.indexOf('const csv=await file.text()');
   const end = html.indexOf('/* bulk-inventory-text-upload-v1 */', start);
   const handler = html.slice(start, end);
   assert.equal(handler.includes('arrayBuffer()'), false);
   assert.equal(handler.includes('btoa('), false);
-  assert.ok(handler.includes("window.refreshThreaviseDataOnce('inventory:'+result.jobId)"),
-    'inventory refresh must wait until feed refresh is complete');
-  assert.ok(
-    handler.indexOf("window.refreshThreaviseDataOnce('inventory:'+result.jobId)") < handler.indexOf('monitorInventoryUploadScan(result.jobId)'),
-    'inventory table refresh must be requested after upload save and before scan monitoring'
-  );
+  assert.ok(handler.includes('applyInventorySaveResult(result)'));
+  assert.ok(handler.includes('Run Impact Scan when you are ready.'));
+  assert.equal(handler.includes('monitorInventoryUploadScan'), false);
+  assert.equal(handler.includes('refreshThreaviseDataOnce'), false);
 });
