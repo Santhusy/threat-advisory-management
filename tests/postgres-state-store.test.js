@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createPostgresStateStore } = require('../src/storage/postgres-state-store');
 
-function createFakeClient(seed = {}) {
+function createFakeClient(seed = {}, options = {}) {
   const rows = new Map(Object.entries(seed));
   let failNextWrite = false;
   let transientFailure = null;
@@ -19,15 +19,18 @@ function createFakeClient(seed = {}) {
     }
     const query = strings.join('?').replace(/\s+/g, ' ').trim().toLowerCase();
     if (query.startsWith('select 1 as connected')) return [{ connected: 1 }];
-    if (query.startsWith('select now()::text as database_time')) return [{
-      database_time: new Date().toISOString(),
-      database_name: 'neondb',
-      database_role: 'threavise_app',
-      compute_started_at: new Date(Date.now() - 60000).toISOString(),
-      max_connections: 112,
-      is_replica: false,
-      connection_count: 1
-    }];
+    if (query.startsWith('select now()::text as database_time')) {
+      if (options.hangHealth) return new Promise(() => {});
+      return [{
+        database_time: new Date().toISOString(),
+        database_name: 'neondb',
+        database_role: 'threavise_app',
+        compute_started_at: new Date(Date.now() - 60000).toISOString(),
+        max_connections: 112,
+        is_replica: false,
+        connection_count: 1
+      }];
+    }
     if (query.startsWith('create table') || query.startsWith('create index')) return [];
     if (query.startsWith('select state_key, payload')) {
       return [...rows.entries()].map(([state_key, payload]) => ({ state_key, payload }));
@@ -212,28 +215,30 @@ test('PostgreSQL-backed sessions are shared across application instances and rev
 });
 
 
-test('Neon idle-compute disconnects are retried and the application target is reported without credentials', async () => {
-  const client = createFakeClient();
+test('Neon idle-compute disconnects are retried and health checks use a dedicated client without exposing credentials', async () => {
+  const clients = [];
   const store = createPostgresStateStore({
     connectionString: 'postgresql://threavise_app:do-not-expose@test-pooler.region.aws.neon.tech/neondb?sslmode=require',
-    createClient: () => client
+    createClient: () => {
+      const client = createFakeClient();
+      clients.push(client);
+      return client;
+    }
   });
 
   await store.initialize({ workspace: { results: [] } });
   await store.upsertSession('session-hash', 'user-1', Date.now() + 60_000);
 
-  client.failNextQuery(Object.assign(
+  clients[0].failNextQuery(Object.assign(
     new Error('terminating connection due to administrator command'),
     { code: '57P01' }
   ));
   const session = await store.getSession('session-hash');
   assert.equal(session.userId, 'user-1');
 
-  client.failNextQuery(Object.assign(
-    new Error('server closed the connection unexpectedly'),
-    { code: '08006' }
-  ));
   const health = await store.checkHealth();
+  assert.equal(clients.length, 2, 'health probe must use a dedicated client');
+  assert.equal(clients[1].wasEnded(), true, 'dedicated health client must be closed after the probe');
   assert.equal(health.connected, true);
   assert.equal(health.target.host, 'test-pooler.region.aws.neon.tech');
   assert.equal(health.target.database, 'neondb');
@@ -241,9 +246,30 @@ test('Neon idle-compute disconnects are retried and the application target is re
   assert.equal(health.target.pooled, true);
   assert.equal(health.server.database_role, 'threavise_app');
   assert.equal(health.server.is_replica, false);
-  assert.equal(health.reconnectCount, 2);
+  assert.equal(health.reconnectCount, 1);
   assert.equal(JSON.stringify(health).includes('do-not-expose'), false);
   assert.equal(store.getStatus().lastError, '');
+});
+
+test('a stalled health probe times out, closes its isolated client and leaves the application pool separate', async () => {
+  const clients = [];
+  const store = createPostgresStateStore({
+    connectionString: 'postgresql://threavise_app:test-secret@test.neon.tech/neondb',
+    createClient: () => {
+      const client = createFakeClient({}, { hangHealth: true });
+      clients.push(client);
+      return client;
+    }
+  });
+
+  await store.initialize({ workspace: { results: [] } });
+  await assert.rejects(
+    store.checkHealth({ timeoutMs: 1000 }),
+    error => error.code === 'HEALTH_CHECK_TIMEOUT'
+  );
+  assert.equal(clients.length, 2);
+  assert.equal(clients[0].wasEnded(), false, 'the normal application pool must remain open');
+  assert.equal(clients[1].wasEnded(), true, 'the timed-out probe connection must be closed');
 });
 
 test('a transient Neon connection drop during a queued state flush retries the idempotent write', async () => {
