@@ -56,7 +56,7 @@ cp -a src/public/. public/
 npm ci --omit=dev --no-audit --no-fund
 
 # Build the new React frontend into the generated public directory.
-npm install --prefix frontend --no-audit --no-fund
+npm install --prefix frontend --include=dev --no-audit --no-fund
 npm run build --prefix frontend
 
 node --check server.js
