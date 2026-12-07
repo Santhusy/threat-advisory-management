@@ -1,6 +1,23 @@
 let token=localStorage.getItem('tas_token')||'',db={},me=null,teams=[],users=[],notifications=[];let authBootstrapInProgress=false;let roles=['analyst','viewer'],statuses=['Open','Acknowledged','In Progress','Patch Applied','Validation Pending','Verified Patched','Not Affected','Accepted risk','False positive','N/A'];
 function esc(value){return String(value??'').replace(/[&<>\"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',"'":'&#39;'}[ch]));}
-async function api(url,body,method){let r=await fetch(url,{method:method||(body?'POST':'GET'),headers:{'content-type':'application/json','authorization':'Bearer '+token},body:body?JSON.stringify(body):undefined});let j=await r.json();if(r.status===401){const error=new Error(j.error||'Please sign in again.');error.status=401;if(!authBootstrapInProgress)logout(false);throw error}if(!r.ok)throw Error(j.error||r.statusText);return j}
+async function api(url,body,method,timeoutMs=0){
+ const controller=Number(timeoutMs)>0&&typeof AbortController!=='undefined'?new AbortController():null;
+ const timer=controller?window.setTimeout(()=>controller.abort(),Number(timeoutMs)):null;
+ let response;
+ try{
+  response=await fetch(url,{method:method||(body?'POST':'GET'),headers:{'content-type':'application/json','authorization':'Bearer '+token},body:body?JSON.stringify(body):undefined,...(controller?{signal:controller.signal}:{})});
+ }catch(error){
+  if(controller&&controller.signal.aborted)throw Error('Request timed out after '+Math.ceil(Number(timeoutMs)/1000)+' seconds. Please retry.');
+  throw error;
+ }finally{
+  if(timer)window.clearTimeout(timer);
+ }
+ let result;
+ try{result=await response.json()}catch{throw Error('The server returned an invalid response ('+response.status+').')}
+ if(response.status===401){const error=new Error(result.error||'Please sign in again.');error.status=401;if(!authBootstrapInProgress)logout(false);throw error}
+ if(!response.ok)throw Error(result.error||response.statusText);
+ return result;
+}
 function showAuth(setup){
  document.getElementById('auth').classList.remove('hidden');document.getElementById('app').classList.add('hidden');
  document.getElementById('authTitle').textContent=setup?'Create first Super Admin':'Sign in';
@@ -143,8 +160,20 @@ async function boot(profile){
 
 function canEdit(){return !!me&&['superadmin','admin','analyst'].includes(me.role)}
 async function logout(call=true){if(call&&token){try{await api('/api/logout',{})}catch{}}token='';me=null;localStorage.removeItem('tas_token');showAuth(false)}
-function showModuleTab(parent,tab){const root=document.getElementById(parent);if(!root)return;root.querySelectorAll('[data-module-panel]').forEach(panel=>{panel.hidden=panel.dataset.modulePanel!==tab});root.querySelectorAll('[data-module-tab]').forEach(button=>{const active=button.dataset.moduleTab===tab;button.classList.toggle('active',active);button.setAttribute('aria-selected',String(active))})}
-function page(p){document.querySelectorAll('.page').forEach(x=>x.classList.toggle('active',x.id===p));document.querySelectorAll('.nav button').forEach(x=>x.classList.toggle('active',x.dataset.page===p));document.getElementById('title').textContent=({dashboard:'Dashboard',products:'Product Management',inventory:'Product Inventory',results:'Impact Results',feeds:'Threat Feeds',users:'User Management',teams:'Team Management',sources:'Source Catalog',queue:'Notifications & Reminders',priority:'Risk Prioritization',reports:'Reports',configurations:'Configurations'})[p]||p;if(p==='products'){const canManage=!!(me&&['admin','superadmin'].includes(String(me.role||'').toLowerCase()));showModuleTab('products',canManage?'products':'inventory')}if(p==='teams')showModuleTab('teams','teams');if(p==='dashboard'&&typeof render==='function')render();else if(p==='results'&&typeof renderImpactResultsTable==='function')renderImpactResultsTable();else if((p==='products'||p==='inventory')&&typeof renderInventoryTable==='function')renderInventoryTable()}
+function showModuleTab(parent,tab){const root=document.getElementById(parent);if(!root)return;root.querySelectorAll('[data-module-panel]').forEach(panel=>{panel.hidden=panel.dataset.modulePanel!==tab});root.querySelectorAll('[data-module-tab]').forEach(button=>{const active=button.dataset.moduleTab===tab;button.classList.toggle('active',active);button.setAttribute('aria-selected',String(active))});if(parent==='products'){if(tab==='products')void renderProducts();else if(tab==='inventory')void loadInventoryData()}}
+function page(p){
+ document.querySelectorAll('.page').forEach(x=>x.classList.toggle('active',x.id===p));
+ document.querySelectorAll('.nav button').forEach(x=>x.classList.toggle('active',x.dataset.page===p));
+ document.getElementById('title').textContent=({dashboard:'Dashboard',products:'Product Management',inventory:'Product Inventory',results:'Impact Results',feeds:'Threat Feeds',users:'User Management',teams:'Team Management',sources:'Source Catalog',queue:'Notifications & Reminders',priority:'Risk Prioritization',reports:'Reports',configurations:'Configurations'})[p]||p;
+ if(p==='products'){
+  const canManage=!!(me&&['admin','superadmin'].includes(String(me.role||'').toLowerCase()));
+  showModuleTab('products',canManage?'products':'inventory');
+ }
+ if(p==='teams')showModuleTab('teams','teams');
+ if(p==='dashboard'&&typeof render==='function')render();
+ else if(p==='results'&&typeof renderImpactResultsTable==='function')renderImpactResultsTable();
+ else if(p==='inventory'&&typeof loadInventoryData==='function')void loadInventoryData();
+}
 document.querySelectorAll('.nav button').forEach(b=>b.addEventListener('click',()=>page(b.dataset.page)));
 function pill(v){let c=v==='IMPACTED'?'p-red':v==='LIKELY IMPACTED'?'p-orange':v==='VERIFY MATCH'?'p-yellow':v==='NOT AFFECTED'?'p-green':'p-grey';return `<span class="pill ${c}">${esc(v)}</span>`}
 function table(h,rows){return rows.length?`<div class="tablewrap"><table><thead><tr>${h.map(x=>`<th>${x}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`:'<div class="empty">No records to display.</div>'}
