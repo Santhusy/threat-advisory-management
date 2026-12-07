@@ -546,6 +546,22 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
    const updatedAt=postgresStateStore.enabled?((await postgresStateStore.getWorkspaceUpdatedAt())||db.updatedAt||null):(db.updatedAt||null);
    return send(res,200,{updatedAt});
   }
+  if(req.method==='GET'&&u.pathname==='/api/dashboard-data'){
+   const dashboard=teamScopedDashboardData(a.user);
+   const advisoryFields=['id','advisoryId','cve','component','aliases','severity','cvss','epss','epssPercentile','epssDate','kev','euvd','priority','priorityReason','priorityWatch','source','discoverySources','publishedDate','lastModifiedDate'];
+   const resultFields=['id','trackingKey','advisoryId','cve','component','severity','cvss','epss','epssPercentile','epssDate','kev','source','discoverySources','product','matched','version','environment','verdict','versionCheck','status','notes','teamId','assignedTo','updatedAt','priority','exploitationSignal','lastSeenAt'];
+   const productFields=['id','name','teamId','spocId','status'];
+   const project=(rows,fields)=>rows.map(row=>Object.fromEntries(fields.filter(key=>row[key]!==undefined).map(key=>[key,row[key]])));
+   return send(res,200,{
+    ...dashboard,
+    advisories:project(dashboard.advisories||[],advisoryFields),
+    results:project(dashboard.results||[],resultFields),
+    products:project(dashboard.products||[],productFields),
+    inventory:[],
+    inventoryCount:(dashboard.inventory||[]).length,
+    onPremInventory:[]
+   });
+  }
   if(req.method==='GET'&&u.pathname==='/api/data'){return send(res,200,teamScopedDashboardData(a.user));}
   if(req.method==='GET'&&u.pathname==='/api/assignees')return send(res,200,{users:users.filter(x=>x.active!==false&&(isCrossTeamUser(a.user)||(x.teamIds||[]).some(id=>userTeamSet(a.user).has(String(id))))).map(cleanUser)});
   if(req.method==='GET'&&u.pathname==='/api/export-results'){const rows=teamScopedResults(a.user).map(r=>({...r,teamName:(teams.find(t=>t.id===r.teamId)||{}).name||'Unassigned',assignedUser:(users.find(x=>x.id===r.assignedTo)||{}).displayName||'',vulnerabilityDescription:r.description||'',affectedVersions:r.affected||'',fixedVersion:r.fixed||'',primaryReference:r.url||'',referenceLinks:(r.references||[]).map(x=>x.url).filter(Boolean).join('\n')}));return download(res,'threat-advisory-impact-report.csv',csvBuffer(rows), 'text/csv; charset=utf-8');}
