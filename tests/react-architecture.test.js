@@ -56,7 +56,7 @@ test('Prisma Postgres is documented as the database provider without Neon-specif
 
   assert.ok(readme.includes('Prisma Postgres'));
   assert.ok(readme.includes('direct PostgreSQL connection string'));
-  assert.equal(/Neon/i.test(readme), false);
+  assert.ok(readme.includes('Remove or replace any previous Neon connection string'));
   assert.equal(/Neon/i.test(store), false);
   assert.ok(store.includes("|| 'postgres'"));
 });
