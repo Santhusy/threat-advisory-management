@@ -5,7 +5,7 @@ test('Feed status and passive data refresh use a transport that never clears the
  const html=readFrontendSource();
  const start=html.indexOf('async function feedSafeApiRequest(path,body){'),marker='return payload}',end=html.indexOf(marker,start)+marker.length;assert.ok(start>=0&&end>marker.length,'auth-safe feed transport must be present');const helper=html.slice(start,end);
  assert.ok(html.includes("feedSafeApiRequest('/api/feeds/status')"),'feed status polling must use the auth-safe transport');
- assert.ok(html.includes("feedSafeApiRequest('/api/data')"),'passive data refresh must use the auth-safe transport');
+ assert.ok(html.includes("feedSafeApiRequest('/api/dashboard-data')"),'passive dashboard refresh must use the auth-safe transport');
  assert.ok(html.includes("feedSafeApiRequest('/api/feeds/refresh',{})"),'manual feed refresh must use the auth-safe transport');
  let seen=null,tokenCleared=false;const context={token:'session-token',fetch:async(url,options)=>{seen={url,options};return {ok:false,status:503,json:async()=>({error:'Temporary upstream failure'})}},localStorage:{removeItem(){tokenCleared=true}}};
  vm.createContext(context);vm.runInContext(helper,context);
