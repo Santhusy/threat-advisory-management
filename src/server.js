@@ -459,7 +459,7 @@ r.remediationUpdatedBy=String((typeof a!=='undefined'&&a&&a.user&&(a.user.displa
   if(req.method==='DELETE'&&u.pathname.startsWith('/api/teams/')){if(!requireRole(a,res,['admin']))return;const id=u.pathname.split('/').pop();teams=teams.filter(t=>t.id!==id);write(TEAMS,teams);users.forEach(x=>x.teamIds=(x.teamIds||[]).filter(t=>t!==id));write(USERS,users);db.results.forEach(x=>{if(x.teamId===id)x.teamId=''});saveDb();return send(res,200,{ok:true})}
   return send(res,404,{error:'API route not found'});
  }
- const file=u.pathname==='/'?path.join(PUBLIC,'index.html'):path.join(PUBLIC,path.normalize(u.pathname).replace(/^[/\\]+/,''));if(!file.startsWith(PUBLIC))return send(res,403,{error:'Forbidden'});fs.readFile(file,(e,d)=>{if(e){res.writeHead(404);res.end('Not found')}else{res.writeHead(200,{'content-type':mime[path.extname(file)]||'application/octet-stream'});res.end(d)}})
+ const file=u.pathname==='/'?path.join(PUBLIC,'index.html'):path.join(PUBLIC,path.normalize(u.pathname).replace(/^[/\\]+/,''));if(!file.startsWith(PUBLIC))return send(res,403,{error:'Forbidden'});fs.readFile(file,(e,d)=>{if(e){res.writeHead(404,{'cache-control':'no-store','x-content-type-options':'nosniff'});res.end('Not found')}else{const extension=path.extname(file).toLowerCase(),cacheControl=extension==='.html'?'no-store':(['.js','.css'].includes(extension)?'no-cache, must-revalidate':'public, max-age=300');res.writeHead(200,{'content-type':mime[extension]||'application/octet-stream','cache-control':cacheControl,'x-content-type-options':'nosniff'});res.end(d)}})
  }catch(e){send(res,500,{error:e.message||'Unexpected error'})}});
 
 async function startServer(){
