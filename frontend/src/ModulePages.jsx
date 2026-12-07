@@ -747,6 +747,20 @@ function ReportsPage({ user }) {
     const url = URL.createObjectURL(new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8" }));
     const link = document.createElement("a"); link.href = url; link.download = "Threavise_" + report + "_report.csv"; link.click(); URL.revokeObjectURL(url);
   }
+  function exportExcel() {
+    if (!data) return;
+    const table = report === "inventory"
+      ? [["Product", "Component", "Version", "Environment", "Team", "Updated"], ...inventory.map(row => [row.product, row.component, row.version, row.environment, row.teamId, row.updatedAt])]
+      : [["CVE", "Product", "Component", "Severity", "CVSS", "EPSS", "Verdict", "Status"], ...rows.map(row => [row.cve || row.advisoryId, row.product, row.component, row.severity, row.cvss, row.epss, row.verdict, row.status])];
+    const escapeXml = value => String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    const xml = '<?xml version="1.0"?>' +
+      '<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">' +
+      '<Worksheet ss:Name="Threavise Report"><Table>' +
+      table.map(line => "<Row>" + line.map(value => "<Cell><Data ss:Type=\"String\">" + escapeXml(value) + "</Data></Cell>").join("") + "</Row>").join("") +
+      "</Table></Worksheet></Workbook>";
+    const url = URL.createObjectURL(new Blob([xml], { type: "application/vnd.ms-excel;charset=utf-8" }));
+    const link = document.createElement("a"); link.href = url; link.download = "Threavise_" + report + "_report.xls"; link.click(); URL.revokeObjectURL(url);
+  }
 
   return (
     <section>
@@ -754,7 +768,7 @@ function ReportsPage({ user }) {
         actions={<><button className="secondary-button" type="button" onClick={load}>↻ Refresh</button><button className="secondary-button" type="button" onClick={() => window.print()}>Print / Save PDF</button></>} />
       <ModuleError error={error} retry={load} />
       {data?.snapshotWarning && <div className="error-banner">Snapshot warning: {data.snapshotWarning}</div>}
-      <div className="report-controls"><label>Report view<select value={report} onChange={e => setReport(e.target.value)}><option value="posture">Security posture</option><option value="inventory">Inventory health</option><option value="trends">Vulnerability trends</option></select></label><label>Historical window<select value={range} onChange={e => setRange(e.target.value)}><option value="3">3 months</option><option value="6">6 months</option><option value="12">12 months</option><option value="24">24 months</option></select></label><button className="secondary-button" type="button" onClick={exportCsv} disabled={!data}>Export CSV</button></div>
+      <div className="report-controls"><label>Report view<select value={report} onChange={e => setReport(e.target.value)}><option value="posture">Security posture</option><option value="inventory">Inventory health</option><option value="trends">Vulnerability trends</option></select></label><label>Historical window<select value={range} onChange={e => setRange(e.target.value)}><option value="3">3 months</option><option value="6">6 months</option><option value="12">12 months</option><option value="24">24 months</option></select></label><button className="secondary-button" type="button" onClick={exportCsv} disabled={!data}>Export CSV</button><button className="secondary-button" type="button" onClick={exportExcel} disabled={!data}>Export Excel</button></div>
       {loading ? <ModuleLoading label="Generating reports…" /> : <>
         <div className="metric-grid module-metrics">
           {report === "inventory" ? <>
@@ -824,6 +838,7 @@ function AdministrationPage({ user }) {
   const [authForm, setAuthForm] = useState({});
   const [storageHealth, setStorageHealth] = useState(null);
   const [healthBusy, setHealthBusy] = useState(false);
+  const [testRecipient, setTestRecipient] = useState("");
   const superAdmin = String(user?.role || "").toLowerCase() === "superadmin";
 
   const load = useCallback(async () => {
@@ -876,6 +891,15 @@ function AdministrationPage({ user }) {
     try { setStorageHealth(await api("/api/admin/storage-health")); }
     catch (requestError) { setStorageHealth({ connected: false, error: shortError(requestError) }); }
     finally { setHealthBusy(false); }
+  }
+  async function sendEmailTest() {
+    if (!testRecipient.trim()) { setError("Enter a test recipient email address."); return; }
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const result = await api("/api/admin/email-test", { method: "POST", body: { to: testRecipient.trim() } });
+      setNotice(result.message || "Test email sent.");
+    } catch (requestError) { setError(shortError(requestError)); }
+    finally { setBusy(false); }
   }
   async function saveAuth(event) {
     event.preventDefault(); setBusy(true); setError("");
@@ -951,6 +975,8 @@ function AdministrationPage({ user }) {
           <Field label="SMTP username"><input value={authForm.smtpUser || ""} onChange={e => setAuthForm({ ...authForm, smtpUser: e.target.value })} /></Field>
           <Field label="SMTP password"><input type="password" value={authForm.smtpPassword || ""} onChange={e => setAuthForm({ ...authForm, smtpPassword: e.target.value })} placeholder={auth?.smtpPasswordSet ? "Configured — leave blank to keep" : "Enter password"} /></Field>
           <Field label="Sender email"><input type="email" value={authForm.smtpFrom || ""} onChange={e => setAuthForm({ ...authForm, smtpFrom: e.target.value })} /></Field>
+          <Field label="Test recipient email"><input type="email" value={testRecipient} onChange={e => setTestRecipient(e.target.value)} placeholder="Your email address" /></Field>
+          <div className="field-wide"><button className="secondary-button" type="button" onClick={sendEmailTest} disabled={busy || !auth?.smtpConfigured}>Send test email</button></div>
           <div className="field-wide"><FormActions busy={busy} onCancel={load} saveLabel="Save configuration" /></div>
           <div className="field-wide subtle-note">SMTP configured: {auth?.smtpConfigured ? "Yes" : "No"} · Google client secret configured: {auth?.googleClientSecretSet ? "Yes" : "No"}</div>
         </form>
