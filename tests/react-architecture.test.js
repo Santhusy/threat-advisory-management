@@ -21,7 +21,7 @@ test('React frontend is a separate production build served at /react/', () => {
   assert.ok(viteConfig.includes('outDir: "../public/react"'));
   assert.ok(server.includes("u.pathname==='/react'||u.pathname==='/react/'"));
   assert.ok(server.includes("'/react/index.html'"));
-  assert.ok(build.includes('npm install --prefix frontend'));
+  assert.ok(build.includes('npm install --prefix frontend --include=dev'));
   assert.ok(build.includes('npm run build --prefix frontend'));
 });
 
