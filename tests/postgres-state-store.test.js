@@ -7,12 +7,27 @@ const { createPostgresStateStore } = require('../src/storage/postgres-state-stor
 function createFakeClient(seed = {}) {
   const rows = new Map(Object.entries(seed));
   let failNextWrite = false;
+  let transientFailure = null;
   let ended = false;
   const sessions = new Map();
 
   const client = async (strings, ...values) => {
+    if (transientFailure) {
+      const error = transientFailure;
+      transientFailure = null;
+      throw error;
+    }
     const query = strings.join('?').replace(/\s+/g, ' ').trim().toLowerCase();
     if (query.startsWith('select 1 as connected')) return [{ connected: 1 }];
+    if (query.startsWith('select now()::text as database_time')) return [{
+      database_time: new Date().toISOString(),
+      database_name: 'neondb',
+      database_role: 'threavise_app',
+      compute_started_at: new Date(Date.now() - 60000).toISOString(),
+      max_connections: 112,
+      is_replica: false,
+      connection_count: 1
+    }];
     if (query.startsWith('create table') || query.startsWith('create index')) return [];
     if (query.startsWith('select state_key, payload')) {
       return [...rows.entries()].map(([state_key, payload]) => ({ state_key, payload }));
@@ -48,6 +63,7 @@ function createFakeClient(seed = {}) {
   client.begin = async callback => callback(client);
   client.end = async () => { ended = true; };
   client.setFailNextWrite = () => { failNextWrite = true; };
+  client.failNextQuery = error => { transientFailure = error || Object.assign(new Error('terminating connection due to administrator command'), { code: '57P01' }); };
   client.rows = rows;
   client.sessions = sessions;
   client.wasEnded = () => ended;
@@ -193,4 +209,60 @@ test('PostgreSQL-backed sessions are shared across application instances and rev
 
   await secondInstance.deleteSessionsForUser('user-2');
   assert.equal(await firstInstance.getSession('token-hash-two'), null);
+});
+
+
+test('Neon idle-compute disconnects are retried and the application target is reported without credentials', async () => {
+  const client = createFakeClient();
+  const store = createPostgresStateStore({
+    connectionString: 'postgresql://threavise_app:do-not-expose@test-pooler.region.aws.neon.tech/neondb?sslmode=require',
+    createClient: () => client
+  });
+
+  await store.initialize({ workspace: { results: [] } });
+  await store.upsertSession('session-hash', 'user-1', Date.now() + 60_000);
+
+  client.failNextQuery(Object.assign(
+    new Error('terminating connection due to administrator command'),
+    { code: '57P01' }
+  ));
+  const session = await store.getSession('session-hash');
+  assert.equal(session.userId, 'user-1');
+
+  client.failNextQuery(Object.assign(
+    new Error('server closed the connection unexpectedly'),
+    { code: '08006' }
+  ));
+  const health = await store.checkHealth();
+  assert.equal(health.connected, true);
+  assert.equal(health.target.host, 'test-pooler.region.aws.neon.tech');
+  assert.equal(health.target.database, 'neondb');
+  assert.equal(health.target.role, 'threavise_app');
+  assert.equal(health.target.pooled, true);
+  assert.equal(health.server.database_role, 'threavise_app');
+  assert.equal(health.server.is_replica, false);
+  assert.equal(health.reconnectCount, 2);
+  assert.equal(JSON.stringify(health).includes('do-not-expose'), false);
+  assert.equal(store.getStatus().lastError, '');
+});
+
+test('a transient Neon connection drop during a queued state flush retries the idempotent write', async () => {
+  const client = createFakeClient();
+  const store = createPostgresStateStore({
+    connectionString: 'postgresql://test.invalid/neondb',
+    createClient: () => client
+  });
+
+  await store.initialize({ workspace: { results: [] } });
+  const updated = { results: [{ id: 'after-idle-reconnect' }] };
+  store.set('workspace', updated);
+  client.failNextQuery(Object.assign(
+    new Error('connection terminated unexpectedly'),
+    { code: '08006' }
+  ));
+
+  await store.flush();
+  assert.deepEqual(client.rows.get('workspace'), updated);
+  assert.equal(store.hasPendingWrites(), false);
+  assert.equal(store.getStatus().reconnectCount, 1);
 });
