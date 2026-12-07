@@ -443,7 +443,9 @@ function ImpactResultsPage({ user }) {
   async function save(event) {
     event.preventDefault(); setBusy(true); setError("");
     try {
-      await api("/api/result", { method: "POST", body: editing });
+      const payload = { id: editing.id, notes: editing.notes, patchedVersion: editing.patchedVersion };
+      if (editing.status !== "Verified Patched") payload.status = editing.status;
+      await api("/api/result", { method: "POST", body: payload });
       setNotice("Finding updated and remediation history recorded."); setEditing(null); await load();
     } catch (requestError) { setError(shortError(requestError)); }
     finally { setBusy(false); }
@@ -458,7 +460,7 @@ function ImpactResultsPage({ user }) {
         <form className="filter-bar" onSubmit={e => { e.preventDefault(); setPage(1); setApplied({ ...filters }); }}>
           <input placeholder="Search CVE, product or component" value={filters.q} onChange={e => setFilters({ ...filters, q: e.target.value })} />
           <select value={filters.verdict} onChange={e => setFilters({ ...filters, verdict: e.target.value })}><option value="">All verdicts</option><option>IMPACTED</option><option>LIKELY IMPACTED</option><option>VERIFY MATCH</option><option>NOT IMPACTED</option></select>
-          <select value={filters.status} onChange={e => setFilters({ ...filters, status: e.target.value })}><option value="">All statuses</option>{RESULT_STATUSES.map(value => <option key={value}>{value}</option>)}</select>
+          <select value={filters.status} onChange={e => setFilters({ ...filters, status: e.target.value })}><option value="">All statuses</option>{RESULT_STATUSES.map(value => <option key={value}>{value}</option>)}{editing.status === "Verified Patched" && <option disabled>Verified Patched (automatic verification)</option>}</select>
           <select value={filters.sort} onChange={e => setFilters({ ...filters, sort: e.target.value })}><option value="updated_at">Updated</option><option value="cvss">CVSS</option><option value="epss">EPSS</option></select>
           <select value={filters.direction} onChange={e => setFilters({ ...filters, direction: e.target.value })}><option value="desc">High to low / Newest</option><option value="asc">Low to high / Oldest</option></select>
           <button className="secondary-button" type="submit">Apply filters</button>
