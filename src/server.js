@@ -213,9 +213,11 @@ async function initializeStorage(){
  if(!Array.isArray(documents.users)||!Array.isArray(documents.teams))throw new Error('Stored users or teams data is invalid; startup has been stopped to protect application data.');
  if(!documents.settings||typeof documents.settings!=='object'||Array.isArray(documents.settings))throw new Error('Stored settings data is invalid; startup has been stopped to protect application data.');
  replaceDocument(db,documents.workspace);
+ postgresStateStore.bind('workspace',db);
  users=documents.users;
  teams=documents.teams;
  replaceDocument(settings,documents.settings);
+ postgresStateStore.bind('settings',settings);
  passwordResetChallenges=documents.password_reset_challenges&&typeof documents.password_reset_challenges==='object'?documents.password_reset_challenges:{};
  authSettings=documents.auth_settings&&typeof documents.auth_settings==='object'?documents.auth_settings:{};
  sessions.clear();
