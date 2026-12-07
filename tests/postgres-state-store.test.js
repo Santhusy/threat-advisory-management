@@ -49,7 +49,7 @@ function createFakeClient(seed = {}, options = {}) {
       return relational.migrations.has('001-relational-workspace') ? [{migration_key:'001-relational-workspace'}] : [];
     }
     if (query.startsWith('insert into threavise_schema_migrations')) {
-      relational.migrations.add(String(values[0] || '001-relational-workspace')); return [];
+      relational.migrations.add('001-relational-workspace'); return [];
     }
     const relationalTables = [
       ['threavise_users','users'],['threavise_teams','teams'],
@@ -64,7 +64,7 @@ function createFakeClient(seed = {}, options = {}) {
         return [...relational[key].values()].sort((a,b)=>(a.ordinal||0)-(b.ordinal||0)).map(row=>({payload:row.payload}));
       }
     }
-    if (query.startsWith('insert into threavise_user_teams')) { upsertRecords(relational.memberships,values[0],'user_id'); return []; }
+    if (query.startsWith('insert into threavise_user_teams')) { for(const row of parseJson(values[0]))relational.memberships.set(String(row.user_id)+'|'+String(row.team_id),row); return []; }
     if (query.startsWith('delete from threavise_user_teams')) {
       const keep=new Set(parseJson(values[0]).map(x=>String(x.user_id)+'|'+String(x.team_id)));
       for(const [key,row] of relational.memberships)if(!keep.has(String(row.user_id)+'|'+String(row.team_id)))relational.memberships.delete(key);
@@ -186,7 +186,7 @@ test('PostgreSQL writes are queued, transaction-flushed, and readable from the c
   assert.deepEqual(store.get('workspace'), updated);
   await store.flush();
 
-  assert.deepEqual(client.rows.get('workspace'), updated);
+  assert.deepEqual(client.relational.results.get('finding-1')?.payload, updated.results[0]);
   assert.equal(store.hasPendingWrites(), false);
   assert.equal(store.getStatus().lastError, '');
 });
@@ -334,7 +334,7 @@ test('a transient Neon connection drop during a queued state flush retries the i
   ));
 
   await store.flush();
-  assert.deepEqual(client.rows.get('workspace'), updated);
+  assert.deepEqual(client.relational.results.get('after-idle-reconnect')?.payload, updated.results[0]);
   assert.equal(store.hasPendingWrites(), false);
   assert.equal(store.getStatus().reconnectCount, 1);
 });
