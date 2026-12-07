@@ -1,67 +1,80 @@
 # Neon PostgreSQL migration and validation
 
-## What this change does
+## Current migration
 
-- Uses `DATABASE_URL` to connect to the Neon PostgreSQL database through the pooled URL.
-- Creates the `threavise_app_state` table automatically.
-- Imports the existing JSON state into PostgreSQL only when the matching database document is absent.
-- Uses PostgreSQL as the active persistence target after initialization.
-- Keeps a pre-migration copy of the JSON state files under `DATA_DIR/pre-neon-json-backup/`.
-- Retains JSON-file storage when `DATABASE_URL` is not configured.
-- Stops startup on a configured-but-unavailable database instead of silently using a second, divergent copy.
+The relational migration is performed automatically by `src/storage/relational-workspace-store.js` when the new application starts with `DATABASE_URL` configured.
 
-## Before the first PostgreSQL-backed deployment
+The migration:
+- creates `threavise_users`, `threavise_teams`, `threavise_user_teams`, `threavise_products`, `threavise_inventory_components`, `threavise_advisories`, `threavise_impact_results`, `threavise_audit_events`, `threavise_report_snapshots` and `threavise_workspace_meta`;
+- creates indexes for team membership, product ownership, component names, CVE, severity, CVSS, EPSS, remediation status, assignee and audit history;
+- copies existing JSONB workspace records to normalized tables in the same transaction as migration marker `001-relational-workspace`;
+- preserves record IDs, collection order and each full record payload;
+- loads the normalized rows as the active source for the existing application services;
+- retains the original `threavise_app_state` workspace/users/teams documents as an unchanged pre-migration reference.
 
-1. Confirm the AIC environment variable is named exactly `DATABASE_URL` and its value is the Neon pooled connection string. Keep the value in AIC secrets; do not add it to Git.
-2. Confirm `DATA_DIR` points to the persistent disk location that contains the current `workspace.json`, `users.json`, `teams.json`, and `settings.json`.
-3. Keep `DATA_DIR` mounted and persistent between deployments. The local `app-secret.key` is required to decrypt SMTP and Google SSO settings, even after those encrypted settings are copied to PostgreSQL.
-4. Back up the AIC persistent disk separately before the first migration. The automatic backup created by the app is an extra safeguard, not a replacement for the hosting backup.
-5. Use one application instance for this compatibility phase. The current server still modifies shared in-memory objects and writes a whole workspace document; multiple live writers are not supported yet.
+The relational tables are now the primary persistence target for core workspace collections. Settings, sessions, password reset challenges and encrypted authentication settings continue to use their existing dedicated PostgreSQL records.
+
+## Before deployment
+
+1. Confirm the AIC environment variable is named exactly `DATABASE_URL` and its value is the Neon pooled connection string. Keep the value in hosting secrets; do not add it to Git.
+2. Confirm `DATA_DIR` points to the persistent disk location that contains the current JSON state files and `app-secret.key`.
+3. Take a Neon backup and a separate hosting persistent-disk backup before the first relational deployment.
+4. Keep the same `app-secret.key`; it is required to decrypt the saved SMTP and Google SSO settings.
+5. Use one application instance until concurrent relational writers and background workers have been validated.
 
 ## First startup behaviour
 
-The app copies any existing state JSON files and `app-secret.key` into `DATA_DIR/pre-neon-json-backup/` if a backup copy does not already exist. It then connects to Neon, creates the state table, and imports these document keys when absent. To prevent silently creating an empty workspace during a migration, first-time initialization requires either an existing `workspace` document in Neon or the local `workspace.json` file. Set `ALLOW_EMPTY_POSTGRES_INITIALIZATION=true` only when deliberately setting up a brand-new empty installation.
+The application first reads the current legacy PostgreSQL documents, then creates and populates the relational schema inside a transaction. If the transaction fails, the schema migration marker is not committed and the original JSONB documents remain unchanged. On successful startup, the relational collections are loaded and become the active in-memory compatibility view.
 
-- `workspace` — advisories, inventory, impact results, logs, queues and audit data
-- `users`
-- `teams`
-- `settings`
-- `sessions`
-- `password_reset_challenges`
-- `auth_settings` — encrypted SMTP and Google SSO settings
+The one-time migration marker is:
+`001-relational-workspace`
 
-For every key already present in PostgreSQL, the database copy is used. The app does not overwrite an existing database document with an older JSON file.
+The following core collections are migrated:
+- users and teams, including the user/team membership join table;
+- products and Product Inventory components, including on-premises inventory;
+- advisories and impact results;
+- audit events and report snapshots;
+- additional workspace settings/metadata not represented by those collections.
 
-## Verify the database
+The original JSONB workspace documents are not refreshed by later relational writes. They are kept for migration traceability and must not be treated as a live rollback copy.
 
-In the Neon SQL Editor, run:
+## Verify the migration
+
+After the first successful deployed startup, run in Neon SQL Editor:
 
 ```sql
-SELECT
-  state_key,
-  jsonb_typeof(payload) AS payload_type,
-  pg_column_size(payload) AS payload_bytes,
-  updated_at
-FROM threavise_app_state
-ORDER BY state_key;
+SELECT migration_key, applied_at, source_counts
+FROM threavise_schema_migrations
+ORDER BY applied_at;
+
+SELECT 'users' AS table_name, COUNT(*) AS records FROM threavise_users
+UNION ALL SELECT 'teams', COUNT(*) FROM threavise_teams
+UNION ALL SELECT 'products', COUNT(*) FROM threavise_products
+UNION ALL SELECT 'inventory', COUNT(*) FROM threavise_inventory_components
+UNION ALL SELECT 'advisories', COUNT(*) FROM threavise_advisories
+UNION ALL SELECT 'impact_results', COUNT(*) FROM threavise_impact_results
+UNION ALL SELECT 'audit_events', COUNT(*) FROM threavise_audit_events
+UNION ALL SELECT 'report_snapshots', COUNT(*) FROM threavise_report_snapshots
+ORDER BY table_name;
 ```
 
-Expect the document keys listed above after first initialization. Check the AIC application logs for:
+Compare the counts to the migration's `source_counts`. For the current source workspace, the previously verified starting counts were:
+- Products: 1
+- Inventory components: 1
+- Advisories: 2,342
+- Impact results: 2,342
+- Audit events: 6
+- Teams: 1
+- Users: 2
 
-```text
-Threavise storage initialized: postgres ; imported documents: ...
-```
+Those are a pre-deployment baseline, not a claim that the migration has already run on the live Neon database.
 
-The imported key list should include the documents imported from JSON on the first run. Subsequent restarts should normally show `none`.
-
-Then validate the app in AIC: sign in, check team/user visibility, open Product Inventory and Impact Results, update one test component or finding, restart the app, and confirm the change remains. Also verify that configured SMTP/Google SSO settings remain readable; keep the same persistent `DATA_DIR` so `app-secret.key` is unchanged.
+Then validate sign-in, Product Management, Product Inventory, Impact Results, team scoping, one test inventory update, impact-job completion, remediation updates and reports. Restart the service and confirm the same data remains visible.
 
 ## Rollback precautions
 
-Do not remove `DATABASE_URL` after users have started making changes in PostgreSQL. The JSON files are kept as the original pre-migration backup and will not contain newer PostgreSQL changes. Switching back to JSON after that point would show stale data. A rollback needs a planned export/restore from PostgreSQL or a tested backup restore.
+Do not remove `DATABASE_URL` after relational writes have started. The retained legacy `threavise_app_state` JSONB documents are pre-migration references and will be stale after the first relational changes. Rollback requires a planned export/restore from the relational tables or a tested Neon backup restore. Do not drop the new tables as a rollback shortcut.
 
-## Current scope and limitations
+## Current performance boundary
 
-This is Phase 1: a safe compatibility migration to PostgreSQL JSONB documents. It replaces core JSON files as the active write target, but the application still loads workspace documents into memory and still persists the workspace as a whole document. It is not yet a normalized relational schema and does not by itself solve high memory usage, large data reads, or event-loop pressure. Separate indexed tables, query-level pagination, and a separate background worker are later phases.
-
-Check the Neon project's storage usage before importing large historical feed and result data. The free project's quota applies to the database, independently of the AIC persistent disk capacity.
+This migration removes the single large JSONB workspace as the active persistence document and prevents the application from rewriting that whole document on every change. The current application still reconstructs its compatibility arrays in memory at startup and some APIs still return broad datasets. Server-side pagination and direct query-backed page loading are the next performance phase; relational storage alone does not guarantee that every page will become instant. A free hosting service may also sleep independently of Neon.
