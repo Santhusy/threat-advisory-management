@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, api, clearToken, saveToken } from "./api.js";
+import ModulePage from "./ModulePages.jsx";
 
 const NAV_ITEMS = [
   { id: "dashboard", label: "Dashboard", icon: "◫" },
@@ -146,7 +147,7 @@ export default function App() {
         <div className="page-container">
           {activePage === "dashboard"
             ? <DashboardPage user={user} />
-            : <ModulePlaceholder pageId={activePage} user={user} />}
+            : <ModulePage pageId={activePage} user={user} />}
         </div>
       </main>
     </div>
