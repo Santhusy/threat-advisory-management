@@ -83,7 +83,7 @@ async function checkStorageHealth(){
  host.textContent='Testing the database connection used by this application. This check will finish or time out automatically.';
  host.setAttribute('aria-busy','true');
  try{
-  const health=await api('/api/admin/storage-health',undefined,'GET',12000);
+  const health=await api('/api/admin/storage-health',undefined,'GET',14000);
   if(!health.connected){
    host.innerHTML='<b>PostgreSQL is not active for this application.</b><div>'+esc(health.message||'The application is using local JSON storage.')+'</div>';
    return;
