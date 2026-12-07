@@ -249,6 +249,113 @@ function createRelationalWorkspaceStore() {
     };
   }
 
+  async function listProducts(executor, options = {}) {
+    const includeAll = options.includeAll === true;
+    const teamIds = Array.isArray(options.teamIds) ? options.teamIds.map(String) : [];
+    const rows = await executor`
+      SELECT p.payload, COUNT(i.id)::integer AS inventory_count
+      FROM threavise_products p
+      LEFT JOIN threavise_inventory_components i
+        ON i.scope = 'product'
+       AND (i.product_id = p.id OR (i.product_id IS NULL AND LOWER(i.product_name) = LOWER(p.name)))
+      WHERE ${includeAll} OR p.team_id = ANY(${teamIds}::text[])
+      GROUP BY p.id, p.payload, p.sort_order
+      ORDER BY p.sort_order, p.id
+    `;
+    return {
+      products: rows.map(row => row.payload),
+      inventoryCounts: Object.fromEntries(rows.map(row => [String(row.payload.id), Number(row.inventory_count) || 0]))
+    };
+  }
+
+  async function listInventory(executor, options = {}) {
+    const includeAll = options.includeAll === true;
+    const teamIds = Array.isArray(options.teamIds) ? options.teamIds.map(String) : [];
+    const teamId = String(options.teamId || '');
+    const productId = String(options.productId || '');
+    const search = String(options.search || '').trim().toLowerCase();
+    const page = Math.max(1, Number(options.page) || 1);
+    const pageSize = Math.min(200, Math.max(1, Number(options.pageSize) || 50));
+    const offset = (page - 1) * pageSize;
+    const where = `
+      (${includeAll} OR team_id = ANY(${teamIds}::text[]))
+      AND scope = 'product'
+      AND (${teamId} = '' OR team_id = ${teamId})
+      AND (${productId} = '' OR product_id = ${productId})
+      AND (${search} = '' OR component_normalized LIKE '%' || ${search} || '%' OR LOWER(product_name) LIKE '%' || ${search} || '%')
+    `;
+    const countRows = await executor`
+      SELECT COUNT(*)::integer AS total
+      FROM threavise_inventory_components
+      WHERE (${includeAll} OR team_id = ANY(${teamIds}::text[]))
+        AND scope = 'product'
+        AND (${teamId} = '' OR team_id = ${teamId})
+        AND (${productId} = '' OR product_id = ${productId})
+        AND (${search} = '' OR component_normalized LIKE '%' || ${search} || '%' OR LOWER(product_name) LIKE '%' || ${search} || '%')
+    `;
+    const rows = await executor`
+      SELECT payload
+      FROM threavise_inventory_components
+      WHERE ${includeAll} OR team_id = ANY(${teamIds}::text[])
+      AND scope = 'product'
+      AND (${teamId} = '' OR team_id = ${teamId})
+      AND (${productId} = '' OR product_id = ${productId})
+      AND (${search} = '' OR component_normalized LIKE '%' || ${search} || '%' OR LOWER(product_name) LIKE '%' || ${search} || '%')
+      ORDER BY sort_order, id
+      LIMIT ${pageSize} OFFSET ${offset}
+    `;
+    return { items: rows.map(row => row.payload), total: Number(countRows[0]?.total) || 0, page, pageSize };
+  }
+
+  async function listImpactResults(executor, options = {}) {
+    const includeAll = options.includeAll === true;
+    const teamIds = Array.isArray(options.teamIds) ? options.teamIds.map(String) : [];
+    const teamId = String(options.teamId || '');
+    const verdict = String(options.verdict || '');
+    const status = String(options.status || '');
+    const search = String(options.search || '').trim().toLowerCase();
+    const page = Math.max(1, Number(options.page) || 1);
+    const pageSize = Math.min(200, Math.max(1, Number(options.pageSize) || 50));
+    const offset = (page - 1) * pageSize;
+    const sort = ['epss','cvss','updated_at'].includes(String(options.sort || '')) ? String(options.sort) : 'updated_at';
+    const direction = String(options.direction || '').toLowerCase() === 'asc' ? 'asc' : 'desc';
+    const where = `
+      (${includeAll} OR team_id = ANY(${teamIds}::text[]))
+      AND (${teamId} = '' OR team_id = ${teamId})
+      AND (${verdict} = '' OR verdict = ${verdict})
+      AND (${status} = '' OR COALESCE(status, 'Open') = ${status})
+      AND (${search} = '' OR LOWER(cve) LIKE '%' || ${search} || '%' OR LOWER(component) LIKE '%' || ${search} || '%' OR LOWER(product) LIKE '%' || ${search} || '%' OR LOWER(matched) LIKE '%' || ${search} || '%')
+    `;
+    const countRows = await executor`
+      SELECT COUNT(*)::integer AS total
+      FROM threavise_impact_results
+      WHERE (${includeAll} OR team_id = ANY(${teamIds}::text[]))
+        AND (${teamId} = '' OR team_id = ${teamId})
+        AND (${verdict} = '' OR verdict = ${verdict})
+        AND (${status} = '' OR COALESCE(status, 'Open') = ${status})
+        AND (${search} = '' OR LOWER(cve) LIKE '%' || ${search} || '%' OR LOWER(component) LIKE '%' || ${search} || '%' OR LOWER(product) LIKE '%' || ${search} || '%' OR LOWER(matched) LIKE '%' || ${search} || '%')
+    `;
+    const rows = await executor`
+      SELECT payload
+      FROM threavise_impact_results
+      WHERE (${includeAll} OR team_id = ANY(${teamIds}::text[]))
+        AND (${teamId} = '' OR team_id = ${teamId})
+        AND (${verdict} = '' OR verdict = ${verdict})
+        AND (${status} = '' OR COALESCE(status, 'Open') = ${status})
+        AND (${search} = '' OR LOWER(cve) LIKE '%' || ${search} || '%' OR LOWER(component) LIKE '%' || ${search} || '%' OR LOWER(product) LIKE '%' || ${search} || '%' OR LOWER(matched) LIKE '%' || ${search} || '%')
+      ORDER BY
+        CASE WHEN ${sort} = 'epss' AND ${direction} = 'asc' THEN epss END ASC NULLS LAST,
+        CASE WHEN ${sort} = 'epss' AND ${direction} = 'desc' THEN epss END DESC NULLS LAST,
+        CASE WHEN ${sort} = 'cvss' AND ${direction} = 'asc' THEN cvss END ASC NULLS LAST,
+        CASE WHEN ${sort} = 'cvss' AND ${direction} = 'desc' THEN cvss END DESC NULLS LAST,
+        CASE WHEN ${sort} = 'updated_at' AND ${direction} = 'asc' THEN updated_at END ASC,
+        CASE WHEN ${sort} = 'updated_at' AND ${direction} = 'desc' THEN updated_at END DESC,
+        sort_order DESC, id
+      LIMIT ${pageSize} OFFSET ${offset}
+    `;
+    return { items: rows.map(row => row.payload), total: Number(countRows[0]?.total) || 0, page, pageSize };
+  }
+
   async function initialize(tx, legacySnapshot) {
     await ensureSchema(tx);
     const migrations = await tx`
@@ -292,7 +399,7 @@ function createRelationalWorkspaceStore() {
     return { mode:'postgres-relational', migrated:!!fingerprints, collections:fingerprints ? Object.keys(fingerprints) : [] };
   }
 
-  return { initialize, prepareForWrite, writePrepared, markCommitted, changedCollections, getStatus };
+  return { initialize, prepareForWrite, writePrepared, markCommitted, changedCollections, listProducts, listInventory, listImpactResults, getStatus };
 }
 
 module.exports = { createRelationalWorkspaceStore, prepareSnapshot };
