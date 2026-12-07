@@ -148,6 +148,9 @@ test('frontend startup flow defines every required authentication bootstrap help
  assert.match(html,/await\s+boot\s*\(\s*(?:profile|result\.user)\s*\)/,'Authentication flow must await boot() with the authenticated user profile');
  assert.match(html,/function\s+showAuthenticatedShell\s*\(/,'The authenticated shell must be displayed before dashboard data is fully loaded');
  assert.match(html,/Your session is being retained/,'Transient startup failures must not discard a valid session token');
+ assert.ok(html.includes('authBootstrapInProgress=true'));
+ assert.ok(html.includes('if(!authBootstrapInProgress)logout(false)'));
+ assert.ok(html.includes('Login was accepted, but the next authenticated request was rejected'));
  assert.match(html,/!\['admin','superadmin'\]\.includes\(me\.role\)/,'Admin-only modules must remain restricted to Admin and Super Admin');
  assert.match(html,/id="feedScheduleStatus"/,'Feed schedule status must remain in Feed Configuration');
  assert.match(html,/onclick="saveSources\(\)"/,'Source catalog must expose an explicit Save source settings action');
