@@ -79,6 +79,7 @@ export default function ModulePage({ pageId, user }) {
     case "feeds": return admin ? <ThreatIntelligencePage user={user} section="feeds" /> : <EmptyRows>Administrator access is required for Threat Intelligence.</EmptyRows>;
     case "sources": return admin ? <ThreatIntelligencePage user={user} section="sources" /> : <EmptyRows>Administrator access is required for Source Catalog.</EmptyRows>;
     case "priority": return admin ? <ThreatIntelligencePage user={user} section="priority" /> : <EmptyRows>Administrator access is required for Risk Prioritization.</EmptyRows>;
+    case "news": return <ThreatIntelligenceNewsPage />;
     case "results": return <ImpactResultsPage user={user} />;
     case "remediation": return <RemediationPage user={user} section="remediation" />;
     case "notifications": return admin ? <RemediationPage user={user} section="notifications" /> : <EmptyRows>Administrator access is required for Notifications &amp; Reminders.</EmptyRows>;
@@ -648,6 +649,69 @@ function ThreatIntelligencePage({ user, section = "feeds" }) {
 
 function MetricCardModule({ title, value, detail }) {
   return <article className="metric-card"><div className="metric-top"><span>{title}</span></div><strong className="module-metric-value">{value}</strong><small>{detail}</small></article>;
+}
+
+function ThreatIntelligenceNewsPage() {
+  const [items, setItems] = useState([]);
+  const [sources, setSources] = useState([]);
+  const [search, setSearch] = useState("");
+  const [source, setSource] = useState("");
+  const [days, setDays] = useState("30");
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [total, setTotal] = useState(0);
+  const [unread, setUnread] = useState(0);
+  const [page, setPage] = useState(1);
+  const load = useCallback(async () => {
+    setError("");
+    try {
+      const params = new URLSearchParams({ q: search.trim(), source, days, page: String(page), pageSize: "25" });
+      const result = await api("/api/threat-intelligence/news?" + params.toString());
+      setItems(result.items || []); setSources(result.sources || []);
+      setTotal(Number(result.total) || 0); setUnread(Number(result.unread) || 0);
+    } catch (e) { setError(shortError(e)); }
+    finally { setLoading(false); }
+  }, [search, source, days, page]);
+  useEffect(() => { setLoading(true); const timer = window.setTimeout(load, 250); return () => window.clearTimeout(timer); }, [load]);
+  useEffect(() => {
+    const timer = window.setInterval(() => { if (document.visibilityState === "visible") load(); }, 60000);
+    return () => window.clearInterval(timer);
+  }, [load]);
+  async function markRead(item) {
+    if (item.isRead) return;
+    try {
+      await api("/api/threat-intelligence/news/read", { method: "POST", body: { id: item.id } });
+      setItems(rows => rows.map(row => row.id === item.id ? { ...row, isRead: true } : row));
+      setUnread(value => Math.max(0, value - 1));
+    } catch (e) { setError(shortError(e)); }
+  }
+  return <section className="news-module">
+    <PageHeading eyebrow="THREAT INTELLIGENCE" title="Threat Intelligence News" description="Latest security research, threat reports and vulnerability news collected from your configured RSS sources."
+      actions={<button className="secondary-button" type="button" onClick={() => { setLoading(true); load(); }}>↻ Refresh</button>} />
+    <div className="news-summary-row">
+      <div className="news-summary-card"><span>Articles found</span><strong>{total.toLocaleString()}</strong></div>
+      <div className="news-summary-card"><span>Unread articles</span><strong>{unread.toLocaleString()}</strong></div>
+      <div className="news-summary-card"><span>Configured sources</span><strong>{sources.length.toLocaleString()}</strong></div>
+    </div>
+    <section className="news-filter-card">
+      <label>Search articles<input value={search} onChange={e => { setSearch(e.target.value); setPage(1); }} placeholder="Search title, summary or CVE…" /></label>
+      <label>Source<select value={source} onChange={e => { setSource(e.target.value); setPage(1); }}><option value="">All sources</option>{sources.map(name => <option key={name} value={name}>{name}</option>)}</select></label>
+      <label>Published<select value={days} onChange={e => { setDays(e.target.value); setPage(1); }}><option value="1">Last 24 hours</option><option value="7">Last 7 days</option><option value="30">Last 30 days</option><option value="90">Last 90 days</option><option value="0">All retained</option></select></label>
+    </section>
+    <ModuleError error={error} retry={load} />
+    {loading ? <div className="news-empty">Loading latest threat intelligence…</div> : items.length ? <div className="news-article-list">
+      {items.map(item => <article className={"news-article-card" + (item.isRead ? " is-read" : "")} key={item.id}>
+        <div className="news-article-meta"><span>{item.source}</span><time>{dateLabel(item.publishedAt || item.updatedAt)}</time>{!item.isRead && <span className="news-unread-pill">New</span>}</div>
+        <h2>{item.title}</h2>
+        {item.summary && <p>{item.summary}</p>}
+        <div className="news-article-footer">
+          <div className="news-cve-list">{(item.cves || []).map(cve => <a key={cve} href={"https://www.cve.org/CVERecord?id=" + encodeURIComponent(cve)} target="_blank" rel="noreferrer">{cve}</a>)}</div>
+          <div className="news-article-actions"><button className="secondary-button" type="button" onClick={() => markRead(item)} disabled={item.isRead}>{item.isRead ? "Read" : "Mark as read"}</button><a className="primary-button" href={item.url} target="_blank" rel="noopener noreferrer" onClick={() => markRead(item)}>Read article ↗</a></div>
+        </div>
+      </article>)}
+    </div> : <div className="news-empty">No articles found for these filters. Check that RSS sources are enabled and run a threat feed refresh.</div>}
+    <div className="news-pagination"><span>Page {page} · {total.toLocaleString()} articles</span><div><button className="secondary-button" type="button" disabled={page <= 1} onClick={() => setPage(value => value - 1)}>Previous</button><button className="secondary-button" type="button" disabled={page * 25 >= total} onClick={() => setPage(value => value + 1)}>Next</button></div></div>
+  </section>;
 }
 
 function ImpactResultsPage({ user }) {
