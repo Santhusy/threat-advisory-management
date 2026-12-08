@@ -14,7 +14,8 @@ function createFeedRefreshScheduler(dependencies = {}) {
     getImpactScanScheduler,
     setIntervalImpl = setInterval,
     clearIntervalImpl = clearInterval,
-    setTimeoutImpl = setTimeout
+    setTimeoutImpl = setTimeout,
+    clearTimeoutImpl = clearTimeout
   } = dependencies;
 
   if (typeof getSettings !== 'function' || typeof saveSettings !== 'function' ||
