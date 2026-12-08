@@ -188,9 +188,9 @@ async function fetchJsonWithHeaders(url,headers={}){
    if(r.ok)return await r.json();
    if(r.status!==429&&r.status<500)throw Error('HTTP '+r.status+' from '+host);
    const retryAfter=Number(r.headers.get('retry-after'))||0;
-   const wait=Math.max(retryAfter*1000,[7000,14000,28000,45000][attempt]);
+   const wait=Math.min(60000,Math.max(retryAfter*1000,[7000,14000,28000,45000][attempt]));
    lastError=Error('HTTP '+r.status+' from '+host+(attempt<3?`; retry ${attempt+1}/3 in ${Math.ceil(wait/1000)}s`:''));
-   if(attempt<3)await new Promise(resolve=>setTimeout(resolve,wait));
+   if(attempt<3){setFeedRefreshPhase(`Retrying ${host} after HTTP ${r.status} (attempt ${attempt+2}/4)`);await new Promise(resolve=>setTimeout(resolve,wait));}
   }catch(e){lastError=e;if(attempt<3&&/fetch failed|ECONNRESET|ETIMEDOUT|socket/i.test(e.message))await new Promise(resolve=>setTimeout(resolve,[2000,5000,10000][attempt]));else if(attempt===3)break;else if(!/retry \d/.test(e.message))throw e}
  }
  throw lastError||Error('Request failed: '+host);
