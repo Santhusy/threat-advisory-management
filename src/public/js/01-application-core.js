@@ -146,6 +146,7 @@ async function start(){
   }
   if(!profile?.id)throw Error('The session is valid but the server did not return a user profile.');
   showAuthenticatedShell(profile);
+  window.dispatchEvent(new Event('threavise:login'));
   await boot(profile);
  }catch(error){
   console.error('Application startup failed:',error);
@@ -227,7 +228,7 @@ async function boot(profile){
 
 
 function canEdit(){return !!me&&['superadmin','admin','analyst'].includes(me.role)}
-async function logout(call=true){if(call&&token){try{await api('/api/logout',{})}catch{}}token='';me=null;localStorage.removeItem('tas_token');showAuth(false)}
+async function logout(call=true){if(call&&token){try{await api('/api/logout',{})}catch{}}token='';me=null;localStorage.removeItem('tas_token');localStorage.removeItem('tas_last_activity');showAuth(false);window.dispatchEvent(new Event('threavise:logout'))}
 function showModuleTab(parent,tab){const root=document.getElementById(parent);if(!root)return;root.querySelectorAll('[data-module-panel]').forEach(panel=>{panel.hidden=panel.dataset.modulePanel!==tab});root.querySelectorAll('[data-module-tab]').forEach(button=>{const active=button.dataset.moduleTab===tab;button.classList.toggle('active',active);button.setAttribute('aria-selected',String(active))});if(parent==='products'){if(tab==='products')void renderProducts();else if(tab==='inventory')void loadInventoryData()}}
 function page(p){
  document.querySelectorAll('.page').forEach(x=>x.classList.toggle('active',x.id===p));

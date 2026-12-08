@@ -54,13 +54,24 @@ function send(res,status,payload,headers){
  });
 }
 const SESSION_TTL_MS=Math.max(1,Math.min(90,Number(process.env.SESSION_TTL_DAYS)||14))*86400000;
+const SESSION_IDLE_TIMEOUT_MS=Math.max(1000,Number(process.env.SESSION_IDLE_TIMEOUT_MS)||5*60*1000);
+const SESSION_ACTIVITY_GRACE_MS=Math.max(0,Number(process.env.SESSION_ACTIVITY_GRACE_MS)||10000);
 const sessionExpires=new Map();
-for(const rec of read(SESSION_FILE,[])){if(rec&&rec.key&&rec.userId&&Number(rec.expiresAt)>Date.now()){sessions.set(rec.key,rec.userId);sessionExpires.set(rec.key,Number(rec.expiresAt));}}
+const sessionLastActivity=new Map();
+for(const rec of read(SESSION_FILE,[])){
+ if(rec&&rec.key&&rec.userId&&Number(rec.expiresAt)>Date.now()){
+  const lastActivityAt=Number(rec.lastActivityAt)||Date.now();
+  sessions.set(rec.key,rec.userId);
+  sessionExpires.set(rec.key,Number(rec.expiresAt));
+  sessionLastActivity.set(rec.key,lastActivityAt);
+ }
+}
 function sessionKey(token){return crypto.createHash('sha256').update(String(token||'')).digest('hex')}
-function persistSessions(){if(postgresStateStore.enabled&&postgresStateStore.isInitialized())return;write(SESSION_FILE,[...sessions].map(([key,userId])=>({key,userId,expiresAt:sessionExpires.get(key)||0})))}
-async function createSession(userId){const token=crypto.randomBytes(32).toString('hex'),key=sessionKey(token),expiresAt=Date.now()+SESSION_TTL_MS;sessions.set(key,userId);sessionExpires.set(key,expiresAt);persistSessions();if(postgresStateStore.enabled&&postgresStateStore.isInitialized())await postgresStateStore.upsertSession(key,userId,expiresAt);return token}
-async function revokeSession(key){sessions.delete(key);sessionExpires.delete(key);persistSessions();if(postgresStateStore.enabled&&postgresStateStore.isInitialized())await postgresStateStore.deleteSession(key)}
-async function revokeSessionsForUser(userId){for(const [key,uid] of sessions)if(uid===userId){sessions.delete(key);sessionExpires.delete(key)}persistSessions();if(postgresStateStore.enabled&&postgresStateStore.isInitialized())await postgresStateStore.deleteSessionsForUser(userId)}
+function persistSessions(){if(postgresStateStore.enabled&&postgresStateStore.isInitialized())return;write(SESSION_FILE,[...sessions].map(([key,userId])=>({key,userId,expiresAt:sessionExpires.get(key)||0,lastActivityAt:sessionLastActivity.get(key)||Date.now()})))}
+async function createSession(userId){const token=crypto.randomBytes(32).toString('hex'),key=sessionKey(token),now=Date.now(),expiresAt=now+SESSION_TTL_MS;sessions.set(key,userId);sessionExpires.set(key,expiresAt);sessionLastActivity.set(key,now);persistSessions();if(postgresStateStore.enabled&&postgresStateStore.isInitialized())await postgresStateStore.upsertSession(key,userId,expiresAt,now);return token}
+async function revokeSession(key){sessions.delete(key);sessionExpires.delete(key);sessionLastActivity.delete(key);persistSessions();if(postgresStateStore.enabled&&postgresStateStore.isInitialized())await postgresStateStore.deleteSession(key)}
+async function revokeSessionsForUser(userId){for(const [key,uid] of sessions)if(uid===userId){sessions.delete(key);sessionExpires.delete(key);sessionLastActivity.delete(key)}persistSessions();if(postgresStateStore.enabled&&postgresStateStore.isInitialized())await postgresStateStore.deleteSessionsForUser(userId)}
+async function refreshSessionActivity(key,userId){const now=Date.now(),expiresAt=Number(sessionExpires.get(key)||0);if(!expiresAt||expiresAt<=now)return false;sessionLastActivity.set(key,now);persistSessions();if(postgresStateStore.enabled&&postgresStateStore.isInitialized())await postgresStateStore.upsertSession(key,userId,expiresAt,now);return true}
 let appSecret;try{appSecret=fs.readFileSync(APP_SECRET_FILE)}catch{appSecret=crypto.randomBytes(32);fs.writeFileSync(APP_SECRET_FILE,appSecret,{mode:0o600})}
 let passwordResetChallenges=read(RESET_FILE,{});
 function persistPasswordResets(){write(RESET_FILE,passwordResetChallenges)}
@@ -117,13 +128,28 @@ function setFeedRefreshPhase(phase){feedRefreshStatus={...feedRefreshStatus,phas
 function finishFeedRefreshStatus(error){feedRefreshStatus={...feedRefreshStatus,running:false,phase:error?"Failed":"Completed",lastCompletedAt:new Date().toISOString(),lastError:error?String(error.message||error):""};db.advisoryIndexVersion=(Number(db.advisoryIndexVersion)||0)+1;if(impactScanScheduler)impactScanScheduler.schedule();if(inventoryImpactWorker)inventoryImpactWorker.wake()}
 const feedRefreshState={snapshot:feedRefreshSnapshot,begin:beginFeedRefreshStatus,setPhase:setFeedRefreshPhase,finish:finishFeedRefreshStatus,isBusy:()=>feedRunBusy||!!inventoryImpactWorker?.isActive(),setBusy:value=>{feedRunBusy=!!value},setLastResult:result=>{feedRefreshStatus={...feedRefreshStatus,lastResult:result}}};
 function cookieToken(req){const h=req.headers.authorization||'';if(h.startsWith('Bearer '))return h.slice(7);const c=req.headers.cookie||'';const m=c.match(/(?:^|;\s*)tas_session=([^;]+)/);return m?decodeURIComponent(m[1]):''}
-async function auth(req){const t=cookieToken(req);if(!t)return null;const key=sessionKey(t);let sid,expires;if(postgresStateStore.enabled&&postgresStateStore.isInitialized()){const stored=await postgresStateStore.getSession(key);if(!stored){sessions.delete(key);sessionExpires.delete(key);return null}sid=stored.userId;expires=stored.expiresAt;sessions.set(key,sid);sessionExpires.set(key,expires)}else{sid=sessions.get(key);expires=sessionExpires.get(key)||0;if(!sid)return null;if(expires<=Date.now()){sessions.delete(key);sessionExpires.delete(key);persistSessions();return null}}const u=users.find(x=>x.id===sid&&x.active!==false);return u?{user:u,token:t,sessionKey:key}:null}
+async function auth(req){
+ const t=cookieToken(req);if(!t)return null;
+ const key=sessionKey(t);let sid,expires,lastActivityAt;
+ if(postgresStateStore.enabled&&postgresStateStore.isInitialized()){
+  const stored=await postgresStateStore.getSession(key);
+  if(!stored){sessions.delete(key);sessionExpires.delete(key);sessionLastActivity.delete(key);return null}
+  sid=stored.userId;expires=stored.expiresAt;lastActivityAt=Number(stored.lastActivityAt)||Date.now();
+  sessions.set(key,sid);sessionExpires.set(key,expires);sessionLastActivity.set(key,lastActivityAt);
+ }else{
+  sid=sessions.get(key);expires=sessionExpires.get(key)||0;lastActivityAt=Number(sessionLastActivity.get(key)||0);
+  if(!sid)return null;
+ }
+ if(expires<=Date.now()||!lastActivityAt||Date.now()-lastActivityAt>SESSION_IDLE_TIMEOUT_MS+SESSION_ACTIVITY_GRACE_MS){await revokeSession(key);return null}
+ const u=users.find(x=>x.id===sid&&x.active!==false);
+ return u?{user:u,token:t,sessionKey:key}:null;
+}
 async function requireAuth(req,res){try{const a=await auth(req);if(!a){send(res,401,{error:'Please sign in again.'});return null}return a}catch(error){console.error('Session validation failed:',error.message);send(res,503,{error:'Session validation is temporarily unavailable. Please retry.'});return null}}
 function cachedSessionUser(req){
  const tokenValue=cookieToken(req);
  if(!tokenValue)return null;
- const key=sessionKey(tokenValue),userId=sessions.get(key),expiresAt=Number(sessionExpires.get(key)||0);
- if(!userId||expiresAt<=Date.now())return null;
+ const key=sessionKey(tokenValue),userId=sessions.get(key),expiresAt=Number(sessionExpires.get(key)||0),lastActivityAt=Number(sessionLastActivity.get(key)||0);
+ if(!userId||expiresAt<=Date.now()||!lastActivityAt||Date.now()-lastActivityAt>SESSION_IDLE_TIMEOUT_MS+SESSION_ACTIVITY_GRACE_MS)return null;
  return users.find(user=>user.id===userId&&user.active!==false)||null;
 }
 function requireRole(a,res,roles){if(a.user.role==='superadmin'||roles.includes(a.user.role))return true;send(res,403,{error:'You do not have permission to perform this action.'});return false}
@@ -304,7 +330,8 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
    getUsers:()=>users,setUsers:value=>{users=value},writeUsers:()=>write(USERS,users),
    hash,crypto,createSession,cleanUser,norm,verify,ssoExchangeCodes,
    googleSsoIsConfigured:googleSsoIsConfigured,smtpIsConfigured:smtpIsConfigured,
-   sessionTtlDays:Math.round(SESSION_TTL_MS/86400000)
+   sessionTtlDays:Math.round(SESSION_TTL_MS/86400000),
+   sessionIdleTimeoutMinutes:Math.round(SESSION_IDLE_TIMEOUT_MS/60000)
   }))return;
   if(req.method==='POST'&&u.pathname==='/api/password/forgot'){if(!smtpIsConfigured())return send(res,503,{error:'Password recovery email is not configured. Contact a Super Admin.'});const b=await body(req),email=norm(b.email);if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return send(res,400,{error:'Enter a valid registered email address.'});const user=users.find(x=>norm(x.email)===email&&x.active!==false);if(!user)return send(res,200,{ok:true,message:'If the account exists, a recovery code will be sent.'});const old=passwordResetChallenges[email];if(old&&Date.now()-Number(old.lastSentAt||0)<60000)return send(res,429,{error:'Please wait one minute before requesting another OTP.'});const otp=String(crypto.randomInt(0,1000000)).padStart(6,'0');passwordResetChallenges[email]={digest:otpDigest(email,otp),expiresAt:Date.now()+600000,attempts:0,lastSentAt:Date.now()};persistPasswordResets();try{await sendApplicationEmail(email,'Threavise password reset','Your password reset code is '+otp+'. It expires in 10 minutes. If you did not request this, ignore this email.');return send(res,200,{ok:true,message:'If the account exists, a recovery code will be sent.'})}catch(error){delete passwordResetChallenges[email];persistPasswordResets();console.error('Password reset email delivery failed:',error.message);return send(res,502,{error:'Unable to send the recovery email. Contact a Super Admin.'})}}
   if(req.method==='POST'&&u.pathname==='/api/password/reset'){const b=await body(req),email=norm(b.email),entry=passwordResetChallenges[email],otp=String(b.otp||'').trim(),password=String(b.newPassword||'');if(!entry||Number(entry.expiresAt)<Date.now())return send(res,400,{error:'Recovery code is invalid or expired. Request a new code.'});if(Number(entry.attempts)>=5){delete passwordResetChallenges[email];persistPasswordResets();return send(res,429,{error:'Too many incorrect OTP attempts. Request a new code.'})}if(!/^[0-9]{6}$/.test(otp)||!crypto.timingSafeEqual(Buffer.from(entry.digest,'hex'),Buffer.from(otpDigest(email,otp),'hex'))){entry.attempts=Number(entry.attempts||0)+1;persistPasswordResets();return send(res,400,{error:'Incorrect recovery code.'})}if(password.length<10)return send(res,400,{error:'New password must be at least 10 characters.'});const user=users.find(x=>norm(x.email)===email&&x.active!==false);if(!user)return send(res,400,{error:'Account is not available.'});Object.assign(user,hash(password));write(USERS,users);delete passwordResetChallenges[email];persistPasswordResets();await revokeSessionsForUser(user.id);return send(res,200,{ok:true,message:'Password reset successfully. Sign in with your new password.'})}
@@ -335,6 +362,7 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
    }
   }
   const a=await requireAuth(req,res);if(!a)return;
+  if(req.method==='POST'&&u.pathname==='/api/session/activity'){const refreshed=await refreshSessionActivity(a.sessionKey,a.user.id);if(!refreshed)return send(res,401,{error:'Please sign in again.'});return send(res,200,{ok:true,idleTimeoutMs:SESSION_IDLE_TIMEOUT_MS})}
   if(await handleReportsRoute({req,res,u,a,requireRole,recordReportSnapshot,db,send}))return;
   if(handleAdvisoryRoute({req,res,u,db,settings,send}))return;
   if(handleInventoryTemplateRoute({req,res,u,download,csvBuffer}))return;
