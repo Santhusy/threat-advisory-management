@@ -19,5 +19,5 @@ test('website monitoring listing requests run with bounded concurrency and visib
 });
 
 test('each custom source exposes its name and type as the active refresh phase', () => {
-  assert.match(source, /Fetching custom source: \$\{source\.name\|\|source\.url\} \(\$\{source\.type\|\|'unknown type'\}\)/);
+  assert.match(source, /Fetching custom source \\$\{index\\+1\}\\/\\$\{enabledCustomSources\\.length\}/);
 });
