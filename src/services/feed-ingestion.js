@@ -151,7 +151,7 @@ async function syncEpssScores(force=true){
 }
 function markSource(id,status,error='',records=0){settings.sourceMeta=settings.sourceMeta||{};settings.sourceMeta[id]={lastChecked:new Date().toISOString(),lastStatus:status,lastError:error||'',lastRecords:Number(records)||0};}
 function cveRawUrl(id){const m=String(id).match(/^CVE-(\d{4})-(\d+)$/i);return m?URLS.cveRaw+m[1]+'/'+Math.floor(Number(m[2])/1000)+'xxx/'+id.toUpperCase()+'.json':URLS.cveApi+id}
-async function getCveRecord(id){try{return parseCve5(await fetchJson(cveRawUrl(id)),id)}catch{try{return parseCve5(await fetchJson(URLS.cveApi+id),id)}catch{return null}}}
+async function getCveRecord(id,log=[]){try{return parseCve5(await fetchJson(cveRawUrl(id)),id)}catch(primaryError){try{return parseCve5(await fetchJson(URLS.cveApi+id),id)}catch(fallbackError){log.push('CVE detail retrieval failed for '+id+': '+String(fallbackError.message||fallbackError)+' (primary: '+String(primaryError.message||primaryError)+')');return null}}}
 async function enrichFromNvd(ids){
  const out=new Map(),headers=settings.nvdApiKey?{'apiKey':settings.nvdApiKey}:{};
  for(let i=0;i<ids.length;i++){
@@ -388,7 +388,7 @@ async function runAllFeeds(forceSources=false){const runStartedAt=Date.now(),log
   cveRecords.set(id,{cve:id,components:cachedComponents,cvss:first.cvss??'',severity:first.severity||'',url:first.url||`https://www.cve.org/CVERecord?id=${id}`,description:first.description||'',published:first.publishedDate||'',lastModified:first.lastModifiedDate||'',references:first.references||[],source:first.source||'CVE Program'});
  }
  log.push(`CVE Program detail retrieval: ${fetchCveIds.length} new or stale records; ${ids.length-fetchCveIds.length} reused from local cache`);
- if(settings.sourceEnabled?.cveProgram!==false){for(let i=0;i<fetchCveIds.length;i+=30){const chunk=fetchCveIds.slice(i,i+30);setFeedRefreshPhase(`Fetching CVE Program details: ${Math.min(i+chunk.length,fetchCveIds.length)}/${fetchCveIds.length}`);const records=await Promise.all(chunk.map(async id=>[id,await getCveRecord(id)]));for(const [id,r] of records)if(r)cveRecords.set(id,r);setFeedRefreshPhase(`Fetched CVE Program details: ${Math.min(i+chunk.length,fetchCveIds.length)}/${fetchCveIds.length}`)}}else log.push('CVE Program detail enrichment skipped: disabled in source configuration');
+ if(settings.sourceEnabled?.cveProgram!==false){for(let i=0;i<fetchCveIds.length;i+=30){const chunk=fetchCveIds.slice(i,i+30);setFeedRefreshPhase(`Fetching CVE Program details: ${Math.min(i+chunk.length,fetchCveIds.length)}/${fetchCveIds.length}`);const records=await Promise.all(chunk.map(async id=>[id,await getCveRecord(id,log)]));for(const [id,r] of records)if(r)cveRecords.set(id,r);setFeedRefreshPhase(`Fetched CVE Program details: ${Math.min(i+chunk.length,fetchCveIds.length)}/${fetchCveIds.length}`)}}else log.push('CVE Program detail enrichment skipped: disabled in source configuration');
  // NVD enrichment supplements missing CVE Program metrics/configurations; batches capped at 100.
  const missing=ids.filter(id=>!cveRecords.get(id)&&!nvdRecords.has(id));if(settings.sourceEnabled?.nvd!==false)log.push(`NVD enrichment: ${nvdRecords.size} full records available from paginated discovery; ${missing.length} CVE Program records have no NVD record in the selected publication window`);else log.push('NVD discovery/enrichment skipped: disabled in workbook-aligned configuration');
  setFeedRefreshPhase('Preparing EPSS lookups');
