@@ -1633,7 +1633,9 @@ function ReportsPage({ user }) {
   });
 
   const reportTitle = report === "inventory" ? "Inventory Health Report" : report === "trends" ? "Vulnerability Trend Analysis" : report === "products" ? "Product Security Analysis" : report === "teams" ? "Team Impact Analysis" : "Security Posture Report";
-  const exportRows = report === "products"
+  const exportRows = report === "teams"
+    ? [["Team", "Tracked findings", "Open", "In progress / patch applied", "Verified patched", "Critical", "High", "Affected products"], ...teamReportRows.map(item => [item.team, item.total, item.open, item.inProgress, item.patched, item.critical, item.high, item.products])]
+    : report === "products"
     ? [["Product", "Affected", "Pending", "In progress", "Closed / verified patched", "Critical", "High", "Medium", "Low", "Owning / assigned teams", "Closure rate"], ...productReportRows.map(item => [item.product, item.affected, item.pending, item.inProgress, item.closed, item.critical, item.high, item.medium, item.low, item.teamNames, item.closureRate + "%"]) ]
     : report === "inventory"
     ? [
@@ -1692,7 +1694,7 @@ function ReportsPage({ user }) {
 
   return (
     <section className="reports-page">
-      <PageHeading eyebrow="EXECUTIVE VISIBILITY" title="Reports" description="Security posture, inventory health and vulnerability trends using persisted Threavise records."
+      <PageHeading eyebrow="EXECUTIVE VISIBILITY" title="Reports" description={data?.scope === "team" ? "Team-specific security posture, affected products and remediation progress for your assigned team." : "Organization-wide security posture, inventory health and vulnerability trends using persisted Threavise records."}
         actions={<><button className="secondary-button" type="button" onClick={load} disabled={loading}>↻ Refresh</button><button className="secondary-button" type="button" onClick={() => window.print()}>Print / Save PDF</button></>} />
       <ModuleError error={error} retry={load} />
       {data?.snapshotWarning && <div className="error-banner">Snapshot warning: {data.snapshotWarning}</div>}
