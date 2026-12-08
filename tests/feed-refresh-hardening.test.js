@@ -14,11 +14,23 @@ test('FIRST EPSS refresh queries only tracked CVEs in bounded batches', () => {
   assert.ok(server.includes('epss-local-batch-lookup-v1'));
   assert.ok(sync.includes("URLS.epss+'?cve='"));
   assert.ok(sync.includes("batch.join(',')"));
-  assert.ok(sync.includes('offset+=70'));
+  assert.ok(sync.includes('offset+=25'));
   assert.ok(sync.includes('/^CVE-\\d{4}-\\d{4,7}$/'));
-  assert.ok(sync.includes('AbortSignal.timeout(30000)'));
+  assert.ok(sync.includes('fetchEpssBatch(batch'));
   assert.equal(sync.includes('gunzipSync'), false);
   assert.equal(sync.includes('arrayBuffer()'), false);
+});
+
+
+test('FIRST EPSS lookups use smaller batches, a longer timeout and transient retries', () => {
+  const feedIngestion = readServiceSource('feed-ingestion.js');
+  assert.match(feedIngestion, /async function fetchEpssBatch\(batch/);
+  assert.match(feedIngestion, /AbortSignal\.timeout\(60000\)/);
+  assert.match(feedIngestion, /offset\+=25/);
+  assert.match(feedIngestion, /i\+=25/);
+  assert.match(feedIngestion, /error\?\.name==='TimeoutError'/);
+  assert.match(feedIngestion, /FIRST EPSS lookup failed after 4 attempts/);
+  assert.match(feedIngestion, /EPSS LOOKUP ERROR for batch/);
 });
 
 test('feed provider requests have timeouts and expose their current processing phase', () => {
