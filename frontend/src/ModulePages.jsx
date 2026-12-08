@@ -522,12 +522,13 @@ function ThreatIntelligencePage({ user, section = "feeds" }) {
       if (!active || inFlight || document.visibilityState !== "visible") return;
       inFlight = true;
       try {
+        const pollSignal = AbortSignal.timeout(10000);
         const [latestStatus, latestSchedule] = await Promise.all([
-          api("/api/feeds/status"),
-          admin ? api("/api/schedule") : Promise.resolve(null)
+          api("/api/feeds/status", { signal: pollSignal }),
+          admin ? api("/api/schedule", { signal: pollSignal }) : Promise.resolve(null)
         ]);
         if (!active) return;
-        setStatus(latestStatus || {});
+        setStatus({ ...(latestStatus || {}), pollingError: "" });
         // lastRun is persisted by the backend after a completed feed collection.
         // Refresh only the timestamp fields so polling never overwrites unsaved form edits.
         if (latestSchedule) {
@@ -537,8 +538,10 @@ function ThreatIntelligencePage({ user, section = "feeds" }) {
             nextRun: latestSchedule.nextRun || null
           }));
         }
-      } catch {
-        // Keep the last known values during transient API failures.
+      } catch (pollError) {
+        // Keep the last known values, but surface a polling failure instead of silently
+        // leaving a stale "Running" indicator on screen.
+        if (active) setStatus(current => ({ ...current, pollingError: shortError(pollError) }));
       } finally {
         inFlight = false;
       }
@@ -700,12 +703,12 @@ function ThreatIntelligencePage({ user, section = "feeds" }) {
 
       {isFeeds && <>
         <div className="metric-grid module-metrics">
-          <MetricCardModule title="Refresh status" value={status.running ? "Running" : status.lastError ? "Needs attention" : "Idle"} detail={status.phase || status.lastStatus || "No refresh currently running"} />
+          <MetricCardModule title="Refresh status" value={status.running ? "Running" : status.lastError ? "Needs attention" : "Idle"} detail={status.pollingError || status.phase || status.lastStatus || "No refresh currently running"} />
           <MetricCardModule title="New advisories" value={status.lastResult?.added ?? 0} detail="Added in the latest completed refresh" />
           <MetricCardModule title="Updated advisories" value={status.lastResult?.updated ?? 0} detail="Updated in the latest completed refresh" />
           <MetricCardModule title="Last completed" value={dateLabel(schedule.lastRun || status.lastCompletedAt)} detail={status.lastError || "Last successful threat-feed collection"} />
         </div>
-        {status.running && <div className="refresh-progress"><span className="loader" /><div><strong>Feed refresh in progress</strong><p>{status.phase || "Fetching advisory sources and updating EPSS scores."}</p></div></div>}
+        {status.running && <div className="refresh-progress"><span className="loader" /><div><strong>Feed refresh in progress</strong><p>{status.pollingError || status.phase || "Fetching advisory sources and updating EPSS scores."}</p></div></div>}
         {admin && <Card title="Automatic refresh schedule" description="Configure background collection. The supported interval is 15–1,440 minutes; EPSS synchronization runs independently every 24 hours.">
           <form className="inline-settings-form" onSubmit={saveSchedule}>
             <label className="inline-check"><input type="checkbox" checked={schedule.autoRefresh} onChange={e => setSchedule({ ...schedule, autoRefresh: e.target.checked })} /> Enable automatic refresh</label>
