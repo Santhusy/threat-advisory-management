@@ -36,6 +36,6 @@ test('article CVE extraction normalizes and de-duplicates CVE references', () =>
   const result = extractThreatArticleCves({
     title: 'Vendor fixes CVE-2026-1234',
     text: 'The same CVE-2026-1234 is discussed alongside CVE-2026-12345.'
-  }, text => (text.match(/CVE-\\d{4}-\\d{4,7}/gi) || []));
+  });
   assert.deepEqual(result, ['CVE-2026-1234', 'CVE-2026-12345']);
 });
