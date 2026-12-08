@@ -198,7 +198,8 @@ test('Reports navigation is available to team roles and legacy status is not off
   assert.ok(frontend.includes('case "reports": return <ReportsPage user={user} />;'));
   assert.ok(frontend.includes('Team Impact Analysis'));
   assert.ok(frontend.includes('data?.scope === "team"'));
-  assert.ok(frontend.includes('row.status === "Patched" ? "Patch Applied" : row.status'));
+  assert.ok(frontend.includes('for (const finding of records)'));
+  assert.ok(frontend.includes('finding.status === "Patched" ? "Patch Applied" : finding.status'));
   assert.ok(frontend.includes('row.id !== user.id'));
   assert.ok(!frontend.includes('"Patch Applied", "Patched", "Validation Pending"'));
 });
