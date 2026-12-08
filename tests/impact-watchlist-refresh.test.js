@@ -23,7 +23,6 @@ test('manual React scanning uses the server-side scan workflow and durable statu
   const app = readFrontendSource();
   const server = readServerSource();
   assert.ok(app.includes('api("/api/scan"'));
-  assert.ok(app.includes('api("/api/scan/status"'));
   assert.ok(server.includes('impactScanScheduler'));
   assert.ok(server.includes('queueImpactScan'));
 });

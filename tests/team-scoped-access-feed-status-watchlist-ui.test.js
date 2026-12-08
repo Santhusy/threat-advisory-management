@@ -26,8 +26,9 @@ test('React feed refresh UI uses shared status and operation APIs', () => {
   ]) assert.ok(server.includes(marker), 'Missing shared feed status: ' + marker);
   assert.ok(frontend.includes('api("/api/feeds/status"'));
   assert.ok(frontend.includes('api("/api/feeds/refresh"'));
-  assert.ok(frontend.includes('Feed refresh'));
-  assert.ok(frontend.includes('Fetching CISA KEV'));
+  assert.ok(frontend.includes('↻ Refresh all feeds'));
+  assert.ok(frontend.includes('api("/api/feeds/status"'));
+  assert.ok(frontend.includes('EPSS synchronization'));
 });
 
 test('React watchlist supports EPSS and CVSS sorting and responsive rendering', () => {
@@ -35,6 +36,6 @@ test('React watchlist supports EPSS and CVSS sorting and responsive rendering', 
   for (const marker of [
     'watchSort', 'EPSS: High to low', 'EPSS: Low to high',
     'CVSS: High to low', 'CVSS: Low to high',
-    'watchPageSize', 'watchPage', 'legacy-mobile-menu'
+    'watchPageSize', 'watchPage', '@media(max-width:950px)'
   ]) assert.ok(frontend.includes(marker), 'Missing React watchlist behavior: ' + marker);
 });

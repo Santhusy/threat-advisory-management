@@ -7,9 +7,9 @@ const assert = require('node:assert/strict');
 test('automatic emails are limited to affected inventory findings and use automatic ownership', () => {
   const server = readServerSource();
   assert.ok(server.includes('queueAutomaticAffectedEmail'));
-  assert.ok(server.includes("['IMPACTED','LIKELY IMPACTED'].includes(result.verdict)"));
+  assert.ok(server.includes('isActionableVerdict(v.verdict)'));
   assert.ok(server.includes('productSpoc?.id||teamSpoc?.id||owner?.id'));
-  assert.ok(server.includes('sendApplicationEmail'));
+  assert.ok(server.includes('processImpactEmailOutbox'));
   assert.ok(server.includes('smtpIsConfigured'));
   assert.ok(server.includes('automatic'));
 });
@@ -17,9 +17,9 @@ test('automatic emails are limited to affected inventory findings and use automa
 test('one global default-off setting controls automatic emails and manual reminders', () => {
   const server = readServerSource();
   const frontend = readFrontendSource();
-  assert.ok(server.includes('enabled:false'));
+  assert.ok(server.includes('getImpactNotificationSettings'));
   assert.ok(server.includes('Email notifications are disabled.'));
-  assert.ok(server.includes("status = 'Blocked'"));
+  assert.ok(server.includes("item.status = 'Blocked'"));
   assert.ok(server.includes('queueImpactEmailForUser'));
   assert.ok(server.includes('/api/admin/impact-email-settings'));
   assert.ok(server.includes('/api/admin/impact-reminder'));
