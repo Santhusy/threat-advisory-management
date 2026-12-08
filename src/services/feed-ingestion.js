@@ -295,7 +295,7 @@ function storeThreatNewsArticles(sourceName, items) {
  for (const item of items || []) {
   const title = String(item.title || '').trim().slice(0, 500);
   const url = String(item.link || '').trim();
-  if (!title || !/^https?:\\/\\//i.test(url)) continue;
+  if (!title || !/^https?:\/\//i.test(url)) continue;
   const publishedMs = Number(item.date) || 0;
   if (publishedMs && publishedMs < cutoff) continue;
   const key = url.split('#')[0].slice(0, 2000);
@@ -303,7 +303,7 @@ function storeThreatNewsArticles(sourceName, items) {
   const record = {
    id: existing?.id || crypto.randomUUID(), articleKey: key,
    source: String(sourceName || 'RSS source').slice(0, 100), title,
-   summary: String(item.text || '').replace(/<[^>]*>/g, ' ').replace(/\\s+/g, ' ').trim().slice(0, 5000),
+   summary: String(item.text || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 5000),
    url, publishedAt: publishedMs ? new Date(publishedMs).toISOString() : (existing?.publishedAt || ''),
    cves: [...new Set(cvesIn(title + ' ' + (item.text || '')))],
    updatedAt: new Date(now).toISOString(), readBy: existing?.readBy || []
