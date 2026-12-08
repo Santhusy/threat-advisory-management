@@ -7,7 +7,7 @@ const fs = require('node:fs');
 test('React Reports renders security posture, inventory health and vulnerability trend views', () => {
   const modules = fs.readFileSync('frontend/src/ModulePages.jsx', 'utf8');
   const start = modules.indexOf('function ReportsPage({ user })');
-  const end = modules.indexOf('\\nfunction AdministrationPage', start);
+  const end = modules.indexOf('\nfunction AdministrationPage', start);
   assert.ok(start >= 0 && end > start, 'React Reports page must be defined');
   const reports = modules.slice(start, end);
   for (const marker of [
