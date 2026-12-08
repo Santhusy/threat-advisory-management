@@ -1,12 +1,5 @@
 'use strict';
 
-function handleInventoryTemplateRoute({ req, res, u, download, csvBuffer }) {
-  if (req.method !== 'GET' || u.pathname !== '/api/inventory-template') return false;
-  const rows = [{ Component: 'nginx', Version: '1.24.0', UsedFor: 'Web server', Environment: 'Production' }];
-  download(res, 'product-inventory-template.csv', csvBuffer(rows), 'text/csv; charset=utf-8');
-  return true;
-}
-
 function buildInventoryImpactRefreshPayload({ snapshot, db, user, teamScopedResults, isCrossTeamUser, userTeamSet, norm }) {
   const components = new Set((snapshot?.components || []).map(norm).filter(Boolean));
   const product = norm(snapshot?.product || '');
@@ -58,4 +51,4 @@ function handleInventoryStatusRoutes({ req, res, u, a, send, impactScanStatusSna
   return false;
 }
 
-module.exports = { handleInventoryTemplateRoute, handleInventoryStatusRoutes, redactImpactScanStatus, buildInventoryImpactRefreshPayload };
+module.exports = { handleInventoryStatusRoutes, redactImpactScanStatus, buildInventoryImpactRefreshPayload };
