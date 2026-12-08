@@ -2,7 +2,7 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
 export default defineConfig({
-  base: "/react/",
+  base: "/",
   plugins: [react()],
   server: {
     proxy: {
@@ -11,7 +11,7 @@ export default defineConfig({
     }
   },
   build: {
-    outDir: "../public/react",
+    outDir: "../public",
     emptyOutDir: true,
     sourcemap: false,
     rollupOptions: {

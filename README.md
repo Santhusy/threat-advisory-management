@@ -13,12 +13,9 @@ The application source of truth is now tracked under `src/`:
 - `src/integrations/` — advisory and vulnerability-feed parsers.
 - `src/routes/` — API handlers for authentication, feeds/source configuration, reports, advisories, inventory, remediation notifications and audit events.
 - `src/services/` — isolated feed ingestion and refresh scheduling, team access, advisory prioritization, impact scanning and scheduling, and reporting services. Services receive application state through injected dependencies.
-- `src/public/index.html` — page markup and navigation structure.
-- `src/public/css/app.css` — application styles.
-- `src/public/js/` — ordered browser scripts for the existing workspace.
-- `frontend/` — the phased React frontend, built to `public/react/` and served at `/react/`.
+- `frontend/` — the single React frontend, built to generated `public/` and served at `/`.
 
-The root `server.js` is a small compatibility entry point. The build copies tracked frontend assets into `public/` for the server's static-file handler. If a hosting provider skips the build step, the server falls back to serving the tracked assets directly from `src/public/`.
+The root `server.js` is a small compatibility entry point. The build produces the React static assets in `public/`, which the server serves from the site root. Run the configured build step before starting the server; no second static frontend is bundled.
 
 ## Build and test locally
 
@@ -31,7 +28,7 @@ npm test
 npm start
 ```
 
-The build copies from `src/`, validates the server and browser JavaScript, installs runtime dependencies and runs the regression suite. It no longer extracts the embedded application ZIP or runs the historical patch chain.
+The build installs backend and frontend dependencies, builds the React application, validates backend JavaScript and runs the regression suite. It does not extract an embedded application archive or run a historical patch chain.
 
 ## Prisma Postgres storage
 
@@ -49,15 +46,15 @@ The application still keeps a compatibility copy of the workspace in process mem
 
 See [POSTGRESQL_MIGRATION.md](POSTGRESQL_MIGRATION.md) for the migration, verification and rollback checklist.
 
-## React frontend migration
+## React frontend
 
-The React frontend is the default application at `/` (also available at `/react/`). The previous workspace remains available at `/legacy/` as a rollback path. It now includes dashboard, Product Management, Product Inventory (including bulk CSV import), Threat Intelligence, paginated Impact Results, Remediation (including audit history and reminders), Reports, and Administration. The dashboard uses the bounded `/api/dashboard-summary` response rather than downloading the full workspace. The legacy UI at `/legacy/` remains available as the rollback path. No database reset or external data migration is performed by the frontend rebuild.
+The React application is the only frontend and is served at `/` (with `/react/` retained as a compatibility alias). It includes Dashboard, Product Management with Product Inventory and bulk CSV import, Threat Intelligence, paginated Impact Results, Remediation with audit history and reminders, Reports, and Administration. The dashboard uses the bounded `/api/dashboard-summary` response rather than downloading the full workspace. The duplicate static HTML/CSS/JavaScript workspace has been removed. This frontend cleanup does not reset or migrate the database or delete production records.
 
 ## Change guidelines
 
 1. Make application changes in `src/`; do not edit generated files under `public/`.
 2. Keep server modules focused. Place domain rules, authentication, HTTP helpers and integrations in their respective folders.
-3. Keep browser scripts in `src/public/js/` and CSS in `src/public/css/`. Preserve the script order in `src/public/index.html` because the classic scripts share global application state.
+3. Keep React application code and styles in `frontend/src/`. Keep static React assets (such as the product logo) in `frontend/public/`; Vite copies them into generated `public/` during the production build.
 4. Add regression tests for behaviour changes and module boundaries.
 5. Keep `package.json` as the canonical version and dependency manifest. Use the committed lockfile for repeatable installs.
 6. Keep secrets, credentials, local user data, `.env` files, `node_modules/` and runtime `data/` out of Git.

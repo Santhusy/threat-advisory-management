@@ -3,14 +3,12 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$ROOT"
-echo "Building Threavise from tracked application source..."
-echo "Build mode: modular source tree"
-echo "Source of truth: src/"
-echo "Server module restoration validation"
-echo "Dependency lockfile validation"
+
+echo "Building Threavise backend and React frontend..."
 
 required_files=(
   "server.js"
+  "package.json"
   "package-lock.json"
   "src/server.js"
   "src/domain/versioning.js"
@@ -19,6 +17,7 @@ required_files=(
   "src/http/public-directory.js"
   "src/auth/passwords.js"
   "src/auth/user-serializer.js"
+  "src/auth/cookies.js"
   "src/integrations/advisory-parsers.js"
   "src/routes/authentication.js"
   "src/routes/reports.js"
@@ -31,19 +30,19 @@ required_files=(
   "src/services/feed-refresh-scheduler.js"
   "src/services/impact-scanner.js"
   "src/services/impact-scan-scheduler.js"
+  "src/services/inventory-impact-worker.js"
   "src/services/reporting.js"
   "src/services/team-access.js"
   "src/storage/postgres-state-store.js"
-  "src/public/index.html"
   "frontend/package.json"
   "frontend/index.html"
   "frontend/vite.config.js"
+  "frontend/public/threavise-logo.webp"
   "frontend/src/main.jsx"
   "frontend/src/App.jsx"
   "frontend/src/ModulePages.jsx"
   "frontend/src/api.js"
   "frontend/src/styles.css"
-  "src/public/css/app.css"
 )
 
 for file in "${required_files[@]}"; do
@@ -53,17 +52,10 @@ for file in "${required_files[@]}"; do
   fi
 done
 
-if [[ ! -d src/public/js ]] || ! find src/public/js -maxdepth 1 -type f -name '*.js' -print -quit | grep -q .; then
-  echo "Missing external frontend JavaScript assets under src/public/js."
-  exit 1
-fi
-
-mkdir -p public
-cp -a src/public/. public/
+# The public directory is generated exclusively from the React application.
+rm -rf public
 
 npm ci --omit=dev --no-audit --no-fund
-
-# Build the new React frontend into the generated public directory.
 npm install --prefix frontend --include=dev --no-audit --no-fund
 npm run build --prefix frontend
 
