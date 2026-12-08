@@ -29,7 +29,7 @@ test('React Reports includes security posture and inventory health metrics', () 
     'Verified patched findings', 'CISA KEV', 'High EPSS', 'Data completeness',
     'Potential duplicates', 'Missing inventory information', 'Component support lifecycle', 'EOL passed', 'EOL due ≤90d', 'Missing CPE/PURL',
     'End of support passed', 'Support due within 90 days', 'Lifecycle date missing', 'Missing CPE / PURL',
-    'Not updated in 90 days', 'Remediation SLA position', 'Finding age profile', 'SLA overdue', 'SLA due soon', 'SLA paused', 'Pending exceptions', 'Download CSV', 'Export Excel', 'Print / Save PDF'
+    'Not updated in 90 days', 'Finding age profile', 'Download CSV', 'Export Excel', 'Print / Save PDF'
   ]) assert.ok(reports.includes(marker), 'Missing report content: ' + marker);
   assert.ok(reportingService.includes('reportsMetricSnapshot'));
   assert.ok(reportingService.includes('missingInventoryFields'));
@@ -46,7 +46,7 @@ test('Vulnerability trends support monthly, quarterly, yearly and custom date ra
   for (const marker of [
     'Monthly', 'Quarterly', 'Yearly', 'Custom date range',
     'Last 12 months', 'Period-wise trend details',
-    'postureHistory', 'inventoryHistory', 'Identified vs. verified patched', 'slaOverdue', 'slaDueSoon', 'SLA overdue', 'SLA due soon'
+    'postureHistory', 'inventoryHistory', 'Identified vs. verified patched'
   ]) assert.ok(reports.includes(marker), 'Missing trend feature: ' + marker);
 });
 
@@ -129,24 +129,23 @@ test('inventory coverage reports CPE/PURL identifier gaps, ownership gaps and li
 });
 
 
-test('report snapshots include remediation SLA, exception and finding-age metrics', () => {
+test('report snapshots retain finding-age metrics without SLA tracking', () => {
   const now = Date.now();
   const db = {
     advisories: [],
     results: [
-      { id: 'overdue', cve: 'CVE-2026-1111', verdict: 'Impacted', status: 'Open', slaDueAt: new Date(now - 86400000).toISOString(), identifiedAt: new Date(now - 100 * 86400000).toISOString() },
-      { id: 'soon', cve: 'CVE-2026-2222', verdict: 'Impacted', status: 'Acknowledged', slaDueAt: new Date(now + 3600000).toISOString(), identifiedAt: new Date(now - 45 * 86400000).toISOString() },
-      { id: 'paused', cve: 'CVE-2026-3333', verdict: 'Impacted', status: 'In Progress', slaDueAt: new Date(now - 86400000).toISOString(), slaException: { status: 'Approved', expiresAt: new Date(now + 86400000).toISOString() } },
-      { id: 'pending', cve: 'CVE-2026-4444', verdict: 'Impacted', status: 'Open', slaDueAt: new Date(now + 10 * 86400000).toISOString(), slaException: { status: 'Pending', expiresAt: new Date(now + 86400000).toISOString() } }
+      { id: 'older', cve: 'CVE-2026-1111', verdict: 'Impacted', status: 'Open', identifiedAt: new Date(now - 100 * 86400000).toISOString() },
+      { id: 'recent', cve: 'CVE-2026-2222', verdict: 'Impacted', status: 'Acknowledged', identifiedAt: new Date(now - 45 * 86400000).toISOString() },
+      { id: 'in-progress', cve: 'CVE-2026-3333', verdict: 'Impacted', status: 'In Progress' },
+      { id: 'open', cve: 'CVE-2026-4444', verdict: 'Impacted', status: 'Open' }
     ],
     inventory: [], onPremInventory: []
   };
   const metrics = createReportingService({ getDb: () => db, saveDb: () => {} }).reportsMetricSnapshot();
-  assert.equal(metrics.slaOverdue, 1);
-  assert.equal(metrics.slaDueSoon, 1);
-  assert.equal(metrics.slaPaused, 1);
-  assert.equal(metrics.pendingExceptions, 1);
-  assert.equal(metrics.approvedExceptions, 1);
+  assert.equal('slaOverdue' in metrics, false);
+  assert.equal('slaDueSoon' in metrics, false);
+  assert.equal('pendingExceptions' in metrics, false);
+  assert.equal('approvedExceptions' in metrics, false);
   assert.equal(metrics.agingOver30Days, 2);
   assert.equal(metrics.agingOver60Days, 1);
   assert.equal(metrics.agingOver90Days, 1);
