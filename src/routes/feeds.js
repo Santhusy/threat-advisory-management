@@ -1,6 +1,6 @@
 'use strict';
 
-const { correlateThreatArticle } = require('../services/threat-intelligence');
+const { correlateThreatArticle, extractThreatArticleIndicators } = require('../services/threat-intelligence');
 
 function redactFeedRefreshStatus(status, user) {
   if (['admin', 'superadmin'].includes(String(user?.role || '').toLowerCase())) return status;
@@ -162,6 +162,7 @@ async function handleFeedRoutes(context = {}) {
     const search = String(u.searchParams.get('q') || '').trim().toLowerCase().slice(0, 200);
     const source = String(u.searchParams.get('source') || '').trim().toLowerCase();
     const severity = String(u.searchParams.get('severity') || '').trim().toLowerCase();
+    const technique = String(u.searchParams.get('technique') || '').trim().toUpperCase().slice(0, 12);
     const exploitedOnly = u.searchParams.get('exploited') === 'true';
     const correlatedOnly = u.searchParams.get('correlated') === 'true';
     const rawDays = u.searchParams.get('days');
@@ -170,13 +171,14 @@ async function handleFeedRoutes(context = {}) {
     const page = Math.max(1, Number(u.searchParams.get('page')) || 1);
     const pageSize = Math.max(10, Math.min(100, Number(u.searchParams.get('pageSize')) || 25));
     const cutoff = days ? Date.now() - days * 86400000 : 0;
-    const enriched = articles.map(item => ({...item, ...correlateThreatArticle(item, db)}));
+    const enriched = articles.map(item => ({...item, ...extractThreatArticleIndicators(item), ...correlateThreatArticle(item, db)}));
     const filtered = enriched.filter(item => {
       if (source && String(item.source || '').toLowerCase() !== source) return false;
       const published = Date.parse(item.publishedAt || item.updatedAt || '') || 0;
       if (cutoff && published && published < cutoff) return false;
       if (search && ![item.title, item.summary, item.source, ...(item.cves || [])].join(' ').toLowerCase().includes(search)) return false;
       if (severity && !item.correlations.some(match => String(match.severity || '').toLowerCase() === severity)) return false;
+      if (technique && !(item.attackTechniques || []).includes(technique)) return false;
       if (exploitedOnly && !item.knownExploited) return false;
       if (correlatedOnly && !item.correlatedCveCount) return false;
       return true;
@@ -193,6 +195,8 @@ async function handleFeedRoutes(context = {}) {
       intelligence: {
         correlatedArticles: articleCorrelations.length,
         articlesWithKnownExploits: enriched.filter(item => item.knownExploited).length,
+        articlesWithAttackTechniques: enriched.filter(item => item.attackTechniques.length).length,
+        distinctAttackTechniques: [...new Set(enriched.flatMap(item => item.attackTechniques))].length,
         linkedAdvisories: articleCorrelations.reduce((sum, item) => sum + item.matchedAdvisoryCount, 0),
         linkedFindings: articleCorrelations.reduce((sum, item) => sum + item.matchedFindingCount, 0)
       }
