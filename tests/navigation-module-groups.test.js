@@ -54,3 +54,24 @@ test('Analyst Assistant is removed from navigation and React page routing', asyn
   assert.equal(server.includes('/api/analyst-assistant/'), false);
   assert.equal(server.includes('createAnalystAssistantService'), false);
 });
+
+
+test('user navigation is compact and Validation Pending is no longer an action status', () => {
+  const frontend = readFrontendSource();
+  for (const marker of [
+    'const RESULT_STATUSES = ["Open", "Acknowledged", "In Progress", "Patch Applied", "Not Affected"',
+    '.legacy-workspace{grid-template-columns:252px minmax(0,1fr)}',
+    '.legacy-primary-nav{gap:3px;margin-top:12px}',
+    '.legacy-primary-nav .nav-item{min-height:39px',
+    '.legacy-workspace.sidebar-collapsed{grid-template-columns:64px'
+  ]) assert.ok(frontend.includes(marker), 'Missing compact navigation or status configuration: ' + marker);
+  assert.equal(frontend.includes('"Patch Applied", "Validation Pending"'), false);
+  assert.equal(frontend.includes('["Open", "Acknowledged", "In Progress", "Patch Applied", "Validation Pending"]'), false);
+});
+
+test('legacy Validation Pending records are normalized to Patch Applied and cannot be re-submitted as a separate status', () => {
+  const server = readServerSource();
+  assert.ok(server.includes("b.status==='Patched'||b.status==='Validation Pending')b.status='Patch Applied'"));
+  assert.ok(server.includes("if(r.status==='Patch Applied'&&inventoryReportVersion)"));
+  assert.ok(server.includes("['Patched', 'Validation Pending'].includes(row.status)"));
+});
