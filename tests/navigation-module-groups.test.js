@@ -38,3 +38,11 @@ test('React page routing uses module components instead of legacy DOM page contr
     'case "teams": return admin ? <AdministrationPage user={user} initialTab="teams" />'
   ]) assert.ok(app.includes(marker), 'Missing React module route: ' + marker);
 });
+
+test('Analyst Assistant is removed from navigation and React page routing', async () => {
+  const modulePages = readFrontendSource('ModulePages.jsx');
+  assert.equal(app.includes('id: "assistant"'), false);
+  assert.equal(app.includes('Analyst Assistant'), false);
+  assert.equal(modulePages.includes('AnalystAssistantPage'), false);
+  assert.equal(modulePages.includes('/api/analyst-assistant/'), false);
+});
