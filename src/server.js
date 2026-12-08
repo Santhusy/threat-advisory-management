@@ -645,32 +645,58 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
   }
   if(req.method==='GET'&&u.pathname==='/api/dashboard-summary'){
    const dashboard=teamScopedDashboardData(a.user);
+   // The dashboard is a personal work queue: only findings explicitly assigned to the signed-in user count here.
+   const signedInUserId=String(a.user?.id||'');
+   const assignedResults=(Array.isArray(dashboard.results)?dashboard.results:[]).filter(row=>String(row.assignedTo||'')===signedInUserId);
+   dashboard.results=assignedResults;
+   const assignedCves=new Set(assignedResults.map(row=>String(row.cve||row.advisoryId||'').trim().toUpperCase()).filter(Boolean));
+   const assignedComponents=new Set(assignedResults.map(row=>norm(row.component||'')).filter(Boolean));
+   dashboard.advisories=(Array.isArray(dashboard.advisories)?dashboard.advisories:[]).filter(row=>{
+    const cve=String(row.cve||row.advisoryId||row.id||'').trim().toUpperCase();
+    return (cve&&assignedCves.has(cve))||assignedComponents.has(norm(row.component||''));
+   });
    const advisories=Array.isArray(dashboard.advisories)?dashboard.advisories:[];
    const results=Array.isArray(dashboard.results)?dashboard.results:[];
-   const inventory=Array.isArray(dashboard.inventory)?dashboard.inventory:[];
-   const onPremInventory=Array.isArray(dashboard.onPremInventory)?dashboard.onPremInventory:[];
+   const assignedInventoryIds=new Set(results.map(row=>String(row.inventoryItemId||'')).filter(Boolean));
+   const inventory=(Array.isArray(dashboard.inventory)?dashboard.inventory:[]).filter(row=>
+    String(row.spocId||'')===signedInUserId||assignedInventoryIds.has(String(row.id||''))
+   );
+   const onPremInventory=(Array.isArray(dashboard.onPremInventory)?dashboard.onPremInventory:[]).filter(row=>
+    String(row.spocId||'')===signedInUserId||assignedInventoryIds.has(String(row.id||''))
+   );
    const teams=Array.isArray(dashboard.teams)?dashboard.teams:[];
    const teamById=new Map(teams.map(team=>[String(team.id),team.name||'Unassigned']));
    const remediation=dashboard.remediationSummary||{};
    // Dashboard impact metrics represent affected inventory components, not CVE rows.
    // Keep CVE-level records intact in Recent Findings and remediation history.
    const componentKey=row=>{
-    const inventoryId=String(row.inventoryItemId||'').trim();
-    if(inventoryId)return 'inventory:'+inventoryId;
     const productId=String(row.productId||row.productMasterId||'').trim();
     const product=productId||norm(row.product||'');
     const component=norm(row.componentId||row.component||'');
-    return component?'component:'+product+'|'+component:'result:'+String(row.id||'');
+    if(component)return 'component:'+product+'|'+component;
+    const inventoryId=String(row.inventoryItemId||'').trim();
+    return inventoryId?'inventory:'+inventoryId:'result:'+String(row.id||'');
    };
    const uniqueComponentCount=rows=>new Set(rows.map(componentKey)).size;
-   const recentResults=[...results].filter(row=>
+   // Present one row per product/component, while retaining all CVEs linked to that component.
+   const recentGroups=new Map();
+   [...results].filter(row=>
     ['IMPACTED','LIKELY IMPACTED','VERIFY MATCH'].includes(String(row.verdict||'').toUpperCase())||row.status==='Verified Patched'
-   ).sort((left,right)=>Date.parse(right.updatedAt||0)-Date.parse(left.updatedAt||0)).slice(0,30).map(row=>({
-    id:row.id,cve:row.cve||row.advisoryId||'',advisoryId:row.advisoryId||'',
-    component:row.component||'',product:row.product||'',verdict:row.verdict||'',
-    status:row.status||'Open',updatedAt:row.updatedAt||'',teamId:row.teamId||'',
-    teamName:teamById.get(String(row.teamId||''))||'Unassigned',notes:row.notes||''
-   }));
+   ).sort((left,right)=>Date.parse(right.updatedAt||0)-Date.parse(left.updatedAt||0)).forEach(row=>{
+    const productKey=String(row.productId||row.productMasterId||norm(row.product||''));
+    const componentKey=norm(row.componentId||row.component||'');
+    const key=productKey+'|'+componentKey;
+    const cve=String(row.cve||row.advisoryId||'').trim().toUpperCase();
+    const existing=recentGroups.get(key);
+    if(existing){if(cve&&!existing.cves.includes(cve))existing.cves.push(cve);return;}
+    recentGroups.set(key,{
+     id:row.id,cve, cves:cve?[cve]:[],advisoryId:row.advisoryId||'',
+     component:row.component||'',product:row.product||'',verdict:row.verdict||'',
+     status:row.status||'Open',updatedAt:row.updatedAt||'',teamId:row.teamId||'',
+     teamName:teamById.get(String(row.teamId||''))||'Unassigned',notes:row.notes||''
+    });
+   });
+   const recentResults=[...recentGroups.values()].slice(0,30);
 
    const groupMap=new Map();
    for(const row of results){
@@ -758,8 +784,8 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
    };
    return send(res,200,{
     summary:{
-     advisories:advisories.length,
-     critical:advisories.filter(row=>String(row.severity||'').toLowerCase()==='critical'||String(row.priority||'').toLowerCase()==='critical'||(numeric(row.cvss)&&Number(row.cvss)>=9)).length,
+     advisories:new Set(results.map(row=>String(row.cve||row.advisoryId||'').trim().toUpperCase()).filter(Boolean)).size,
+     critical:new Set(advisories.filter(row=>String(row.severity||'').toLowerCase()==='critical'||String(row.priority||'').toLowerCase()==='critical'||(numeric(row.cvss)&&Number(row.cvss)>=9)).map(row=>String(row.cve||row.advisoryId||row.id||'').toUpperCase())).size,
      inventoryComponents:Number(inventory.length+onPremInventory.length),
      impacted:uniqueComponentCount(results.filter(row=>String(row.verdict||'').toUpperCase()==='IMPACTED')),
      needsReview:uniqueComponentCount(results.filter(row=>['LIKELY IMPACTED','VERIFY MATCH'].includes(String(row.verdict||'').toUpperCase()))),

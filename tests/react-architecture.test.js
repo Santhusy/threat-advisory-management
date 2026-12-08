@@ -84,7 +84,7 @@ test('React dashboard uses a bounded summary endpoint, not the full workspace re
   assert.ok(app.includes('}, 60000)'));
   assert.ok(app.includes('document.visibilityState'));
   assert.ok(server.includes("u.pathname==='/api/dashboard-summary'"));
-  assert.ok(server.includes('.slice(0,30).map(row=>({'));
+  assert.ok(server.includes('const recentGroups=new Map()'));
   assert.ok(server.includes("teamStatusSummary"));
   assert.ok(server.includes("watchlistCounts"));
   assert.ok(server.includes("watchlist:highRisk.slice(0,500)"));
