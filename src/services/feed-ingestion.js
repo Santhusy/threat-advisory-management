@@ -120,6 +120,35 @@ const URLS={
  nvd:'https://services.nvd.nist.gov/rest/json/cves/2.0',
  euvd:'https://euvdservices.enisa.europa.eu/api/'
 };
+async function fetchEpssBatch(batch, label='EPSS'){
+ const url=URLS.epss+'?cve='+encodeURIComponent(batch.join(','));
+ let lastError=null;
+ for(let attempt=0;attempt<4;attempt++){
+  try{
+   const response=await fetch(url,{headers:{'user-agent':'ThreatAdvisoryManagement/5.0','accept':'application/json'},signal:AbortSignal.timeout(60000)});
+   if(!response.ok){
+    const retryable=response.status===429||response.status>=500;
+    const retryAfter=Number(response.headers?.get?.('retry-after'))||0;
+    if(!retryable||attempt===3)throw Error('FIRST EPSS API returned HTTP '+response.status);
+    const wait=Math.min(60000,Math.max(retryAfter*1000,[5000,10000,20000,40000][attempt]));
+    if(typeof setFeedRefreshPhase==='function')setFeedRefreshPhase(label+': HTTP '+response.status+'; retrying in '+Math.ceil(wait/1000)+'s ('+(attempt+1)+'/3)');
+    await new Promise(resolve=>setTimeout(resolve,wait));
+    continue;
+   }
+   const payload=await response.json();
+   if(payload.status&&String(payload.status).toLowerCase()!=='ok')throw Error('FIRST EPSS API returned status '+payload.status);
+   return payload;
+  }catch(error){
+   lastError=error;
+   const retryable=error?.name==='AbortError'||error?.name==='TimeoutError'||/timeout|aborted|fetch failed|ECONNRESET|ETIMEDOUT|socket|network/i.test(String(error?.message||error));
+   if(!retryable||attempt===3)break;
+   const wait=[3000,8000,15000][attempt];
+   if(typeof setFeedRefreshPhase==='function')setFeedRefreshPhase(label+': request timed out or disconnected; retrying in '+Math.ceil(wait/1000)+'s ('+(attempt+1)+'/3)');
+   await new Promise(resolve=>setTimeout(resolve,wait));
+  }
+ }
+ throw Error('FIRST EPSS lookup failed after 4 attempts: '+String(lastError?.message||lastError||'unknown error'));
+}
 /* epss-local-batch-lookup-v1 */
 async function syncEpssScores(force=true){
  if(settings.sourceEnabled?.epss===false)throw Error('FIRST EPSS is disabled in Source Catalog. Enable it before refreshing.');
@@ -128,12 +157,9 @@ async function syncEpssScores(force=true){
  const cves=Array.from(new Set([...(db.advisories||[]),...(db.results||[])].map(x=>String(x.cve||'').trim().toUpperCase()).filter(x=>/^CVE-\d{4}-\d{4,7}$/.test(x))));
  if(!cves.length)return {skipped:true,reason:'No tracked CVEs are available for EPSS lookup.',updated:0,scoreDate:settings.epssScoreDate||null};
  const scoreMap=new Map();let scoreDate='';
- for(let offset=0;offset<cves.length;offset+=70){
-  const batch=cves.slice(offset,offset+70),url=URLS.epss+'?cve='+encodeURIComponent(batch.join(','));
-  const response=await fetch(url,{headers:{'user-agent':'ThreatAdvisoryManagement/5.0','accept':'application/json'},signal:AbortSignal.timeout(30000)});
-  if(!response.ok)throw Error('FIRST EPSS API returned HTTP '+response.status);
-  const payload=await response.json();
-  if(payload.status&&String(payload.status).toLowerCase()!=='ok')throw Error('FIRST EPSS API returned status '+payload.status);
+ for(let offset=0;offset<cves.length;offset+=25){
+  const batch=cves.slice(offset,offset+25);
+  const payload=await fetchEpssBatch(batch,'FIRST EPSS synchronization');
   const rows=Array.isArray(payload.data)?payload.data:(Array.isArray(payload.results)?payload.results:[]);
   for(const row of rows){
    const cve=String(row.cve||'').trim().toUpperCase(),epss=Number(row.epss),percentile=Number(row.percentile);
@@ -392,7 +418,7 @@ async function runAllFeeds(forceSources=false){const runStartedAt=Date.now(),log
  // NVD enrichment supplements missing CVE Program metrics/configurations; batches capped at 100.
  const missing=ids.filter(id=>!cveRecords.get(id)&&!nvdRecords.has(id));if(settings.sourceEnabled?.nvd!==false)log.push(`NVD enrichment: ${nvdRecords.size} full records available from paginated discovery; ${missing.length} CVE Program records have no NVD record in the selected publication window`);else log.push('NVD discovery/enrichment skipped: disabled in workbook-aligned configuration');
  setFeedRefreshPhase('Preparing EPSS lookups');
- let epssMap=new Map();if(settings.sourceEnabled?.epss!==false){for(const a of db.advisories){if(a.cve&&a.epss!==''&&a.epss!==undefined)epssMap.set(String(a.cve).toUpperCase(),Number(a.epss))}if(!ids.length)markSource('epss','Successful','No newly discovered CVEs; existing scores retained',epssMap.size);else{for(let i=0;i<ids.length;i+=100){try{const j=await fetchJson(URLS.epss+'?cve='+encodeURIComponent(ids.slice(i,i+100).join(',')));for(const x of j.data||[])epssMap.set(String(x.cve).toUpperCase(),Number(x.epss));markSource('epss','Successful','API lookup for newly discovered CVEs; use Refresh EPSS for full database synchronization',epssMap.size)}catch(e){log.push('EPSS LOOKUP ERROR: '+e.message);markSource('epss','Failed',e.message,0);break}}}}else markSource('epss','Disabled','Disabled in source configuration',0);
+ let epssMap=new Map();if(settings.sourceEnabled?.epss!==false){for(const a of db.advisories){if(a.cve&&a.epss!==''&&a.epss!==undefined)epssMap.set(String(a.cve).toUpperCase(),Number(a.epss))}if(!ids.length)markSource('epss','Successful','No newly discovered CVEs; existing scores retained',epssMap.size);else{let epssFailures=[];for(let i=0;i<ids.length;i+=25){const batch=ids.slice(i,i+25);try{const payload=await fetchEpssBatch(batch,'EPSS lookup '+Math.min(i+batch.length,ids.length)+' / '+ids.length);for(const x of payload.data||payload.results||[]){const cve=String(x.cve||'').toUpperCase(),score=Number(x.epss);if(batch.includes(cve)&&Number.isFinite(score)&&score>=0&&score<=1)epssMap.set(cve,score)}markSource('epss','Successful','API lookup for newly discovered CVEs; use Refresh EPSS for full database synchronization',epssMap.size)}catch(e){epssFailures.push(e.message);log.push('EPSS LOOKUP ERROR for batch '+(Math.floor(i/25)+1)+': '+e.message)}}if(epssFailures.length)markSource('epss','Failed',epssFailures.join(' | '),epssMap.size)}}else markSource('epss','Disabled','Disabled in source configuration',0);
  let processedCves=0;
  for(const id of ids){processedCves++;if(processedCves===1||processedCves%100===0||processedCves===ids.length)setFeedRefreshPhase(`Applying vulnerability intelligence: ${processedCves}/${ids.length}`);const kev=kevMap.get(id),news=newsMap.get(id)||[],euvd=euvdSet.has(id);let r=cveRecords.get(id)||nvdRecords.get(id);const nr=nvdRecords.get(id);if(r&&nr){if((r.cvss===''||r.cvss===undefined)&&nr.cvss!=='')r.cvss=nr.cvss;if(!r.components.length&&nr.components.length)r.components=nr.components;if(!r.description)r.description=nr.description}if(!r){const existing=db.advisories.find(a=>String(a.cve||'').toUpperCase()===id);if(existing)r={cve:id,components:existing.feedComponents||[],cvss:existing.cvss,severity:existing.severity,url:existing.url,description:existing.description,published:existing.publishedDate};else if(kev)r={cve:id,components:kev.product?[{vendor:kev.vendorProject||'',product:kev.product,name:kev.product,affected:'',fixed:''}]:[],cvss:'',severity:'',url:kev.notes||('https://www.cisa.gov/known-exploited-vulnerabilities-catalog'),description:kev.shortDescription||kev.notes||'Known exploited vulnerability',published:kev.dateAdded||'',references:[{url:'https://www.cisa.gov/known-exploited-vulnerabilities-catalog',name:'CISA KEV',tags:[]}]};else continue}
  const dec=trackRecord(r,!!kev,euvd);const rec=normalizeRecord(r);rec.priority=priorityFor({...rec,kev:kev?'Yes':'No',epss:epssMap.get(id)??''});rec.exploitationSignal=exploitationSignal({...rec,kev:kev?'Yes':'No',epss:epssMap.get(id)??''});rec.priorityReason=dec.why;rec.priorityWatch=dec.watch;rec.kev=kev?'Yes':'No';rec.euvd=euvd?'Yes':'No';rec.discoverySources=[...new Set([...(candidateSources.get(id)||[]),rec.source,...news.map(x=>x.source),...(kev?['CISA KEV']:[]),...(euvd?['ENISA EUVD']:[])].filter(Boolean))];const old=db.advisories.find(a=>String(a.cve||'').toUpperCase()===id);if(old)updated++;else added++;upsertAdvisory(rec,epssMap.get(id),kev,news,rec.source)}
