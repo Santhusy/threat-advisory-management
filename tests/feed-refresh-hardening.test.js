@@ -1,6 +1,6 @@
 'use strict';
 
-const { readFrontendSource, readServerSource, readServiceSource } = require('./helpers/application-source');
+const { readFrontendSource, readServerSource, readServiceSource, readRouteSource } = require('./helpers/application-source');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
@@ -49,7 +49,7 @@ test('React Impact Scanner starts the backend scan and renders operation status'
 });
 
 test('feed refresh API fallback interval matches the 15-minute scheduler minimum', () => {
-  const routes = readServiceSource('../routes/feeds.js');
+  const routes = readRouteSource('feeds.js');
   assert.ok(routes.includes('Number(settings.refreshMinutes) || 15'));
   assert.equal(routes.includes('Number(settings.refreshMinutes) || 10'), false);
   assert.equal(routes.includes('Number(settings.refreshMinutes) || 60'), false);
