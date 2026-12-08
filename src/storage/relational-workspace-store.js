@@ -405,7 +405,8 @@ function createRelationalWorkspaceStore() {
       const verdicts = [...new Set(findings.map(row => String(row.verdict || 'Unknown')))];
       return {
         ...representative,
-        id: 'component-group:' + key,
+        id: representative.id,
+        groupKey: key,
         cves,
         findings,
         findingCount: findings.length,
@@ -429,7 +430,8 @@ function createRelationalWorkspaceStore() {
         const left = metric(a, sort), right = metric(b, sort);
         comparison = (left ?? (direction === 'asc' ? Infinity : -Infinity)) - (right ?? (direction === 'asc' ? Infinity : -Infinity));
       } else if (sort === 'status') {
-        comparison = String(a.status).localeCompare(String(b.status), undefined, {sensitivity:'base'});
+        const normalizeStatus = value => ['Patched','Validation Pending'].includes(String(value || '')) ? 'Patch Applied' : String(value || 'Open');
+        comparison = normalizeStatus(a.status).localeCompare(normalizeStatus(b.status), undefined, {sensitivity:'base'});
       } else {
         comparison = new Date(a.updatedAt || 0).getTime() - new Date(b.updatedAt || 0).getTime();
       }
