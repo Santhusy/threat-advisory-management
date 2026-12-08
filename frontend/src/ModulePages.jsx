@@ -287,6 +287,10 @@ function InventoryPage({ user }) {
   const [upload, setUpload] = useState({ productId: "", file: null });
   const [uploadBusy, setUploadBusy] = useState(false);
   const [uploadKey, setUploadKey] = useState(0);
+  const [sbomUpload, setSbomUpload] = useState({ productId: "", file: null });
+  const [sbomPreview, setSbomPreview] = useState(null);
+  const [sbomBusy, setSbomBusy] = useState(false);
+  const [sbomKey, setSbomKey] = useState(0);
   const writable = canEdit(user);
 
   const load = useCallback(async () => {
@@ -372,6 +376,31 @@ function InventoryPage({ user }) {
     } catch (requestError) { setError(shortError(requestError)); }
     finally { setUploadBusy(false); }
   }
+  async function previewSbom(event) {
+    event.preventDefault(); setError(""); setNotice(""); setSbomPreview(null);
+    if (!sbomUpload.productId) { setError("Select a product before previewing the SBOM."); return; }
+    if (!sbomUpload.file) { setError("Choose a CycloneDX or SPDX JSON file."); return; }
+    if (sbomUpload.file.size > 10 * 1024 * 1024) { setError("The SBOM is larger than the 10 MB upload limit. Split it into smaller files."); return; }
+    setSbomBusy(true);
+    try {
+      const document = JSON.parse(await sbomUpload.file.text());
+      const preview = await api("/api/sbom/preview", { method: "POST", body: { document } });
+      setSbomPreview(preview);
+    } catch (requestError) { setError(shortError(requestError)); }
+    finally { setSbomBusy(false); }
+  }
+  async function importSbom() {
+    const product = data.products.find(item => item.id === sbomUpload.productId);
+    if (!product || !sbomUpload.file || !sbomPreview) return;
+    setSbomBusy(true); setError("");
+    try {
+      const document = JSON.parse(await sbomUpload.file.text());
+      const result = await api("/api/sbom/import", { method: "POST", body: { document, product: product.name, teamId: product.teamId, environment: "Production", scope: "product" } });
+      setNotice("SBOM imported: " + Number(result.imported || 0) + " new component(s), " + Number(result.duplicatesSkipped || 0) + " duplicate(s) skipped. Impact analysis has been queued.");
+      setSbomUpload({ productId: "", file: null }); setSbomPreview(null); setSbomKey(value => value + 1); await load();
+    } catch (requestError) { setError(shortError(requestError)); }
+    finally { setSbomBusy(false); }
+  }
   async function downloadTemplate() {
     try {
       const response = await fetch("/api/inventory-template", { headers: { authorization: "Bearer " + window.localStorage.getItem("tas_token") } });
@@ -393,6 +422,14 @@ function InventoryPage({ user }) {
           <Field label="CSV file"><input key={uploadKey} type="file" accept=".csv,text/csv" onChange={e => setUpload({ ...upload, file: e.target.files?.[0] || null })} /></Field>
           <div className="field-wide inline-upload-actions"><span className="table-sub">Expected columns: Component, Version, UsedFor, Environment · Maximum 10 MB per upload</span><div><button className="secondary-button" type="button" onClick={downloadTemplate}>Download CSV template</button><button className="primary-button" type="submit" disabled={uploadBusy}>{uploadBusy ? "Uploading…" : "Upload and analyze"}</button></div></div>
         </form>
+      </Card>}
+      {writable && <Card title="SBOM import" description="Preview CycloneDX or SPDX JSON, then import identified components into the selected product. Existing product, team and component records are preserved; duplicate component identities are skipped.">
+        <form className="module-form" onSubmit={previewSbom}>
+          <Field label="Product"><select required value={sbomUpload.productId} onChange={e => { setSbomUpload({ ...sbomUpload, productId: e.target.value }); setSbomPreview(null); }}><option value="">Select product</option>{data.products.filter(item => item.status !== "Inactive").map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field>
+          <Field label="SBOM JSON file"><input key={sbomKey} type="file" accept=".json,application/json" onChange={e => { setSbomUpload({ ...sbomUpload, file: e.target.files?.[0] || null }); setSbomPreview(null); }} /></Field>
+          <div className="field-wide inline-upload-actions"><span className="table-sub">Supported: CycloneDX JSON and SPDX JSON · Maximum 10 MB · Preview before import</span><div><button className="secondary-button" type="submit" disabled={sbomBusy}>{sbomBusy ? "Reading…" : "Preview SBOM"}</button>{sbomPreview && <button className="primary-button" type="button" onClick={importSbom} disabled={sbomBusy}>Import and analyze</button>}</div></div>
+        </form>
+        {sbomPreview && <div className="sbom-preview"><strong>{sbomPreview.format} · {sbomPreview.metadata?.name || "Unnamed SBOM"}</strong><span>{sbomPreview.uniqueComponentCount} unique components · {sbomPreview.sourceComponentCount} source entries</span><DataTable columns={[{ key: "component", label: "Component" }, { key: "version", label: "Version" }, { key: "purl", label: "PURL" }, { key: "cpe", label: "CPE" }]} rows={sbomPreview.components || []} empty="No components found." /></div>}
       </Card>}
       <Card title="Inventory records" description={data.total.toLocaleString() + " component(s) · database pagination · 50 per page"}
         actions={<form className="inline-search" onSubmit={e => { e.preventDefault(); setPage(1); setSearch(searchInput.trim()); }}><select aria-label="Filter team" value={teamFilter} onChange={e => { setPage(1); setTeamFilter(e.target.value); }}><option value="">All teams</option>{data.teams.map(team => <option key={team.id} value={team.id}>{team.name}</option>)}</select><select aria-label="Filter product" value={productFilter} onChange={e => { setPage(1); setProductFilter(e.target.value); }}><option value="">All products</option>{data.products.map(product => <option key={product.id} value={product.id}>{product.name}</option>)}</select><input aria-label="Search inventory" placeholder="Search product or component" value={searchInput} onChange={e => setSearchInput(e.target.value)} /><button type="submit" className="secondary-button">Search</button></form>}>
