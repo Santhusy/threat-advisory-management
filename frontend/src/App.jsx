@@ -24,6 +24,10 @@ const EMPTY_SUMMARY = {
   verifiedPatched: 0
 };
 
+const SESSION_IDLE_TIMEOUT_MS = 5 * 60 * 1000;
+const SESSION_ACTIVITY_HEARTBEAT_MS = 10 * 1000;
+const LAST_ACTIVITY_KEY = "tas_last_activity";
+
 function isElevated(user) {
   return ["admin", "superadmin"].includes(String(user?.role || "").toLowerCase());
 }
@@ -105,14 +109,23 @@ export default function App() {
         setGoogleSsoEnabled(!!authConfig.googleSsoEnabled);
 
         if (window.localStorage.getItem("tas_token")) {
-          try {
-            const identity = await api("/api/me");
-            if (!cancelled) setUser(identity.user);
-          } catch (error) {
-            if (error instanceof ApiError && error.status === 401) {
-              clearToken();
-            } else if (!cancelled) {
-              setBootError(error.message || "Unable to validate the saved session.");
+          const lastActivityAt = Number(window.localStorage.getItem(LAST_ACTIVITY_KEY)) || 0;
+          if (lastActivityAt && Date.now() - lastActivityAt >= SESSION_IDLE_TIMEOUT_MS) {
+            clearToken();
+            window.localStorage.removeItem(LAST_ACTIVITY_KEY);
+            if (!cancelled) setBootError("Your session expired after 5 minutes of inactivity. Please sign in again.");
+          } else {
+            if (!lastActivityAt) window.localStorage.setItem(LAST_ACTIVITY_KEY, String(Date.now()));
+            try {
+              const identity = await api("/api/me");
+              if (!cancelled) setUser(identity.user);
+            } catch (error) {
+              if (error instanceof ApiError && error.status === 401) {
+                clearToken();
+                window.localStorage.removeItem(LAST_ACTIVITY_KEY);
+              } else if (!cancelled) {
+                setBootError(error.message || "Unable to validate the saved session.");
+              }
             }
           }
         }
@@ -133,20 +146,114 @@ export default function App() {
       throw new Error("The server did not return a valid session and user profile.");
     }
     saveToken(result.token);
+    window.localStorage.setItem(LAST_ACTIVITY_KEY, String(Date.now()));
     setUser(result.user);
     setBootError("");
   }, [setupRequired]);
 
-  const handleLogout = useCallback(async () => {
+  const handleLogout = useCallback(async (reason = "") => {
     try {
       if (window.localStorage.getItem("tas_token")) await api("/api/logout", { method: "POST", body: {} });
     } catch {
       // Local sign-out must still work if the server is temporarily unavailable.
     }
     clearToken();
+    window.localStorage.removeItem(LAST_ACTIVITY_KEY);
     setUser(null);
     setActivePage("dashboard");
+    setBootError(reason);
   }, []);
+
+  useEffect(() => {
+    if (!user?.id) return undefined;
+
+    let lastActivityAt = Number(window.localStorage.getItem(LAST_ACTIVITY_KEY)) || Date.now();
+    let lastStorageWriteAt = 0;
+    let lastHeartbeatAt = 0;
+    let idleTimer = null;
+    let logoutStarted = false;
+
+    const latestActivity = () => {
+      const sharedActivityAt = Number(window.localStorage.getItem(LAST_ACTIVITY_KEY));
+      if (Number.isFinite(sharedActivityAt) && sharedActivityAt > lastActivityAt) {
+        lastActivityAt = sharedActivityAt;
+      }
+      return lastActivityAt;
+    };
+
+    const logoutForInactivity = () => {
+      if (logoutStarted) return;
+      logoutStarted = true;
+      void handleLogout("You were signed out automatically after 5 minutes of inactivity.");
+    };
+
+    const scheduleIdleCheck = () => {
+      if (idleTimer !== null) window.clearTimeout(idleTimer);
+      const remaining = SESSION_IDLE_TIMEOUT_MS - (Date.now() - latestActivity());
+      if (remaining <= 0) {
+        logoutForInactivity();
+        return;
+      }
+      idleTimer = window.setTimeout(scheduleIdleCheck, remaining);
+    };
+
+    const sendActivityHeartbeat = now => {
+      if (now - lastHeartbeatAt < SESSION_ACTIVITY_HEARTBEAT_MS) return;
+      lastHeartbeatAt = now;
+      api("/api/session/activity", { method: "POST", body: {} }).catch(error => {
+        if (error instanceof ApiError && error.status === 401) logoutForInactivity();
+      });
+    };
+
+    const recordUserActivity = () => {
+      if (logoutStarted) return;
+      const now = Date.now();
+      const previousActivityAt = latestActivity();
+      if (now - previousActivityAt >= SESSION_IDLE_TIMEOUT_MS) {
+        logoutForInactivity();
+        return;
+      }
+
+      lastActivityAt = now;
+      if (now - lastStorageWriteAt >= 1000) {
+        window.localStorage.setItem(LAST_ACTIVITY_KEY, String(now));
+        lastStorageWriteAt = now;
+      }
+      scheduleIdleCheck();
+      sendActivityHeartbeat(now);
+    };
+
+    const handleStorageActivity = event => {
+      if (event.key !== LAST_ACTIVITY_KEY || !event.newValue) return;
+      const sharedActivityAt = Number(event.newValue);
+      if (!Number.isFinite(sharedActivityAt) || sharedActivityAt <= lastActivityAt) return;
+      lastActivityAt = sharedActivityAt;
+      scheduleIdleCheck();
+    };
+
+    const checkOnReturn = () => {
+      if (document.visibilityState === "visible") scheduleIdleCheck();
+    };
+
+    const activityEvents = ["pointerdown", "pointermove", "keydown", "touchstart", "wheel", "scroll"];
+    for (const eventName of activityEvents) {
+      window.addEventListener(eventName, recordUserActivity, { passive: true });
+    }
+    window.addEventListener("storage", handleStorageActivity);
+    window.addEventListener("focus", recordUserActivity);
+    document.addEventListener("visibilitychange", checkOnReturn);
+    scheduleIdleCheck();
+
+    return () => {
+      if (idleTimer !== null) window.clearTimeout(idleTimer);
+      for (const eventName of activityEvents) {
+        window.removeEventListener(eventName, recordUserActivity, { passive: true });
+      }
+      window.removeEventListener("storage", handleStorageActivity);
+      window.removeEventListener("focus", recordUserActivity);
+      document.removeEventListener("visibilitychange", checkOnReturn);
+    };
+  }, [user?.id, handleLogout]);
 
   if (booting) return <FullPageState title="Loading Threavise" detail="Checking your secure session…" />;
   if (!user) {
