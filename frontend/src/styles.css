@@ -754,3 +754,10 @@ html[data-theme="dark"] .latest-findings-tools .legacy-link-button:hover{
   .latest-findings-tools .legacy-link-button{width:100%}
   .latest-findings-tools .legacy-updated-label{width:100%;margin:0;padding:0}
 }
+
+
+/* Multi-team membership picker in Administration. */
+.team-membership-picker{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px 12px;padding:12px;border:1px solid var(--border-color,#d9dee8);border-radius:10px;background:var(--surface-muted,#f7f8fb);min-height:44px}
+.team-membership-picker .inline-check{margin:0;min-width:0;display:flex;align-items:center;gap:8px}
+.team-membership-picker input[type="checkbox"]{flex:0 0 auto}
+.field-hint{display:block;margin-top:6px;color:var(--text-muted,#718096);font-size:12px;line-height:1.45}
