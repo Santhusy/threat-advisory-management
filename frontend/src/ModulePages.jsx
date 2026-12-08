@@ -1262,6 +1262,28 @@ function ReportsPage({ user }) {
     return Number.isFinite(stamp) && nowMs - stamp > 90 * 86400000;
   }).length;
   const inventoryWithoutDate = inventory.filter(row => !Number.isFinite(Date.parse(row.versionUpdatedAt || row.updatedAt || row.createdAt || ""))).length;
+  const lifecycleDate = row => {
+    const raw = row.endOfLifeDate || row.eolDate || row.endOfSupportDate || row.supportEndDate || row.end_of_life || row.end_of_support;
+    const stamp = Date.parse(raw || "");
+    return Number.isFinite(stamp) ? stamp : null;
+  };
+  const lifecycleRows = inventory.map(row => {
+    const stamp = lifecycleDate(row);
+    const state = stamp === null ? "Unknown" : stamp < Date.parse(dateInput(new Date()) + "T00:00:00") ? "End of support passed" :
+      stamp <= Date.now() + 90 * 86400000 ? "Due within 90 days" : "Supported";
+    return { product: row.product || row.productId || "—", component: row.component || "—", version: row.version || "—",
+      lifecycleDate: stamp === null ? "Not provided" : dateLabel(new Date(stamp).toISOString()), state };
+  });
+  const lifecycleCounts = {
+    expired: lifecycleRows.filter(row => row.state === "End of support passed").length,
+    upcoming: lifecycleRows.filter(row => row.state === "Due within 90 days").length,
+    supported: lifecycleRows.filter(row => row.state === "Supported").length,
+    unknown: lifecycleRows.filter(row => row.state === "Unknown").length
+  };
+  const missingCpe = inventory.filter(row => !(row.cpe || row.cpes || row.cpeCriteria)).length;
+  const missingPurl = inventory.filter(row => !(row.purl || row.packageUrl || row.packageURL)).length;
+  const missingIdentifiers = inventory.filter(row => !(row.cpe || row.cpes || row.cpeCriteria) && !(row.purl || row.packageUrl || row.packageURL)).length;
+  const missingSpoc = inventory.filter(row => !(row.spocId || row.owner || row.ownerId)).length;
 
   const today = dateInput(new Date());
   const dateRange = (() => {
@@ -1370,7 +1392,7 @@ function ReportsPage({ user }) {
     ? [
       ["Inventory Health Metric", "Value"], ["Total inventory records", inventory.length], ["Complete records", complete],
       ["Incomplete records", incomplete], ["Data completeness", completeness + "%"], ["Potential duplicate records", duplicateGroups.reduce((sum, item) => sum + item.records - 1, 0)],
-      ["Not updated in 90 days", staleInventory], ["Missing update date", inventoryWithoutDate], [""], ["Missing field", "Records"], ...missingFields,
+      ["Not updated in 90 days", staleInventory], ["Missing update date", inventoryWithoutDate], ["Missing CPE", missingCpe], ["Missing PURL", missingPurl], ["Missing both CPE and PURL", missingIdentifiers], ["Missing SPOC / owner", missingSpoc], ["End of support passed", lifecycleCounts.expired], ["End of support due within 90 days", lifecycleCounts.upcoming], ["Lifecycle date not provided", lifecycleCounts.unknown], [""], ["Missing field", "Records"], ...missingFields,
       [""], ["Team", "Inventory records"], ...teamInventoryCounts, [""], ["Period", "Total", "Complete", "Incomplete", "Completeness", "Potential duplicates", "Snapshot date"],
       ...inventoryHistory.map(item => [item.period, item.total, item.complete, item.incomplete, item.completeness, item.duplicates, item.snapshotDate]),
       [""], ["Product", "Component", "Version", "Environment", "Team", "Updated"],
@@ -1452,6 +1474,11 @@ function ReportsPage({ user }) {
             <MetricCardModule title="Potential duplicates" value={duplicateGroups.reduce((sum, item) => sum + item.records - 1, 0).toLocaleString()} detail="Complete identity matches; candidates for review" />
             <MetricCardModule title="Not updated >90 days" value={staleInventory.toLocaleString()} detail="Based on stored inventory timestamps" />
             <MetricCardModule title="No update date" value={inventoryWithoutDate.toLocaleString()} detail="No usable update or creation timestamp" />
+            <MetricCardModule title="End of support passed" value={lifecycleCounts.expired.toLocaleString()} detail="Based only on lifecycle dates recorded in inventory" />
+            <MetricCardModule title="Support due within 90 days" value={lifecycleCounts.upcoming.toLocaleString()} detail="Requires lifecycle dates to be maintained" />
+            <MetricCardModule title="Lifecycle date missing" value={lifecycleCounts.unknown.toLocaleString()} detail="No EOL or end-of-support date recorded" />
+            <MetricCardModule title="Missing CPE / PURL" value={missingIdentifiers.toLocaleString()} detail="Components without a machine-readable identifier" />
+            <MetricCardModule title="Missing SPOC / owner" value={missingSpoc.toLocaleString()} detail="Inventory ownership is not assigned" />
           </div>
           <div className="reports-grid">
             <Card title="Missing inventory information" description="Number of inventory records missing each required field.">
@@ -1461,7 +1488,10 @@ function ReportsPage({ user }) {
               <DataTable columns={[{ key: "team", label: "Team" }, { key: "count", label: "Records" }]} rows={teamInventoryCounts.map(item => ({ team: item[0], count: item[1] }))} />
             </Card>
           </div>
-          <Card title="Potential duplicate groups" description="Matching product, component, version, environment and team. These are review candidates, not automatic duplicate decisions.">
+          <Card title="Component support lifecycle" description="Lifecycle is evaluated only when an EOL or end-of-support date is recorded. Unknown means the inventory record has no usable lifecycle date.">
+            <DataTable columns={[{ key: "product", label: "Product" }, { key: "component", label: "Component" }, { key: "version", label: "Version" }, { key: "lifecycleDate", label: "Lifecycle date" }, { key: "state", label: "Support status" }]} rows={lifecycleRows.slice(0, 100)} empty="No inventory records are available." />
+          </Card>
+                    <Card title="Potential duplicate groups" description="Matching product, component, version, environment and team. These are review candidates, not automatic duplicate decisions.">
             <DataTable columns={[{ key: "product", label: "Product" }, { key: "component", label: "Component" }, { key: "version", label: "Version" }, { key: "environment", label: "Environment" }, { key: "records", label: "Records" }]} rows={duplicateGroups} empty="No complete duplicate identity groups were detected." />
           </Card>
           <Card title="Period-wise inventory health" description="Last recorded snapshot in each selected period. Historical values are unavailable where no snapshot was saved.">
