@@ -23,3 +23,15 @@ test('React remediation views display assignment, patch and status history', () 
   assert.ok(frontend.includes('Not recorded for this event'));
   assert.ok(frontend.includes('/api/remediation/history?resultId='));
 });
+
+test('React remediation history ignores stale finding responses and close races', () => {
+  const frontend = readFrontendSource();
+  const start = frontend.indexOf('function RemediationPage(');
+  const end = frontend.indexOf('function ReportsPage(', start);
+  const page = frontend.slice(start, end);
+  assert.match(page, /const historyRequestSequence = useRef\(0\)/);
+  assert.match(page, /const requestId = \+\+historyRequestSequence\.current/);
+  assert.match(page, /if \(requestId === historyRequestSequence\.current\) setHistoryItems/);
+  assert.match(page, /if \(requestId === historyRequestSequence\.current\) setHistoryBusy\(false\)/);
+  assert.match(page, /function closeHistory\(\)[\s\S]*historyRequestSequence\.current \+= 1/);
+});
