@@ -7,6 +7,7 @@ const NAV_ITEMS = [
   { id: "products", label: "Product Management", icon: "▣" },
   { id: "results", label: "Impact Results", icon: "⚑" },
   { id: "news", label: "Threat Intelligence News", icon: "▤" },
+  { id: "assistant", label: "Analyst Assistant", icon: "✦" },
   { id: "feeds", label: "Threat Feeds", icon: "↻", admin: true },
   { id: "sources", label: "Source Catalog", icon: "◎", admin: true },
   { id: "notifications", label: "Notifications & Reminders", icon: "✉", admin: true },

@@ -80,6 +80,7 @@ export default function ModulePage({ pageId, user }) {
     case "sources": return admin ? <ThreatIntelligencePage user={user} section="sources" /> : <EmptyRows>Administrator access is required for Source Catalog.</EmptyRows>;
     case "priority": return admin ? <ThreatIntelligencePage user={user} section="priority" /> : <EmptyRows>Administrator access is required for Risk Prioritization.</EmptyRows>;
     case "news": return <ThreatIntelligenceNewsPage />;
+    case "assistant": return <AnalystAssistantPage user={user} />;
     case "results": return <ImpactResultsPage user={user} />;
     case "remediation": return <RemediationPage user={user} section="remediation" />;
     case "notifications": return admin ? <RemediationPage user={user} section="notifications" /> : <EmptyRows>Administrator access is required for Notifications &amp; Reminders.</EmptyRows>;
@@ -842,6 +843,63 @@ function ThreatIntelligenceNewsPage() {
       </article>)}
     </div> : <div className="news-empty">No articles found for these filters. Check that RSS sources are enabled and run a threat feed refresh.</div>}
     <div className="news-pagination"><span>Page {page} · {total.toLocaleString()} articles</span><div><button className="secondary-button" type="button" disabled={page <= 1} onClick={() => setPage(value => value - 1)}>Previous</button><button className="secondary-button" type="button" disabled={page * 25 >= total} onClick={() => setPage(value => value + 1)}>Next</button></div></div>
+  </section>;
+}
+
+
+function AnalystAssistantPage({ user }) {
+  const [question, setQuestion] = useState("");
+  const [status, setStatus] = useState(null);
+  const [answer, setAnswer] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let active = true;
+    api("/api/analyst-assistant/status").then(value => { if (active) setStatus(value); })
+      .catch(requestError => { if (active) setError(shortError(requestError)); });
+    return () => { active = false; };
+  }, []);
+  async function ask(event) {
+    event.preventDefault(); setError(""); setAnswer(null);
+    if (question.trim().length < 3) { setError("Enter a question of at least 3 characters."); return; }
+    setLoading(true);
+    try { setAnswer(await api("/api/analyst-assistant/query", { method: "POST", body: { question: question.trim() } })); }
+    catch (requestError) { setError(shortError(requestError)); }
+    finally { setLoading(false); }
+  }
+  return <section className="analyst-assistant-page">
+    <PageHeading eyebrow="SECURITY ANALYST WORKSPACE" title="Analyst Assistant" description="Ask questions about vulnerabilities, impact findings and inventory visible to your team. Responses are grounded in saved Threavise records." />
+    <ModuleError error={error} retry={() => setError("")} />
+    <div className="assistant-mode-card">
+      <div><strong>{status?.mode || "Checking assistant mode…"}</strong><p>{status?.externalProcessing ? "Selected evidence may be sent to the configured AI provider because an administrator explicitly enabled external data sharing." : "Local evidence search is active. No workspace data is sent to an external AI provider."}</p></div>
+      <StatusTag value={status?.externalProcessing ? "External AI enabled" : "Local only"} />
+    </div>
+    <Card title="Ask a security question" description="Examples: What is the status of CVE-2026-1234? Which tracked findings are overdue? Do we have inventory matching a named component?">
+      <form className="module-form" onSubmit={ask}>
+        <Field label="Question" wide><textarea rows={4} maxLength={1200} value={question} onChange={event => setQuestion(event.target.value)} placeholder="Ask about a CVE, product, component, impact finding or remediation status…" /></Field>
+        <div className="field-wide assistant-actions"><span className="table-sub">{question.length}/1,200 characters · Results are restricted to your permitted team data</span><button className="primary-button" type="submit" disabled={loading || question.trim().length < 3}>{loading ? "Analyzing…" : "Analyze"}</button></div>
+      </form>
+    </Card>
+    {loading && <ModuleLoading label="Reviewing tracked advisories, findings and inventory…" />}
+    {answer && <div className="assistant-response">
+      <Card title="Analysis" description={answer.mode + " · " + (answer.provider || "Local")}>
+        {answer.warning && <div className="error-banner">{answer.warning}</div>}
+        <p className="assistant-answer-text">{answer.answer}</p>
+        {answer.findings?.length > 0 && <><h3>Recommended analyst checks</h3><ul>{answer.findings.map((item, index) => <li key={index}>{item}</li>)}</ul></>}
+      </Card>
+      <div className="reports-grid">
+        <Card title="Matching advisories" description={(answer.evidence?.advisories || []).length + " team-visible advisory record(s)"}>
+          <DataTable columns={[{ key: "cve", label: "CVE / ID" }, { key: "title", label: "Title" }, { key: "severity", label: "Severity" }, { key: "cvss", label: "CVSS" }, { key: "source", label: "Source" }]} rows={answer.evidence?.advisories || []} empty="No matching advisories." />
+        </Card>
+        <Card title="Impact findings" description={(answer.evidence?.findings || []).length + " team-visible finding(s)"}>
+          <DataTable columns={[{ key: "cve", label: "CVE" }, { key: "product", label: "Product" }, { key: "component", label: "Component" }, { key: "version", label: "Version" }, { key: "verdict", label: "Verdict" }, { key: "status", label: "Status" }]} rows={answer.evidence?.findings || []} empty="No matching impact findings." />
+        </Card>
+      </div>
+      <Card title="Matching inventory" description={(answer.evidence?.inventory || []).length + " team-visible inventory component(s)"}>
+        <DataTable columns={[{ key: "product", label: "Product" }, { key: "component", label: "Component" }, { key: "version", label: "Version" }, { key: "environment", label: "Environment" }, { key: "purl", label: "PURL" }, { key: "cpe", label: "CPE" }]} rows={answer.evidence?.inventory || []} empty="No matching inventory components." />
+      </Card>
+    </div>}
+    <div className="reports-data-note">The assistant does not change inventory, assign findings, approve exceptions or update remediation status. Treat the evidence tables as the source of truth and verify version/range matches before taking action.</div>
   </section>;
 }
 
