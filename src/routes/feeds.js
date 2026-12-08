@@ -262,6 +262,8 @@ async function handleFeedRoutes(context = {}) {
             result.log.push('EPSS synchronization warning: ' + settings.epssLastError);
           }
           settings.lastFeedRun = new Date().toISOString();
+          settings.lastFeedRunStatus = 'Successful';
+          settings.lastFeedRunError = '';
           settings.nextFeedRun = settings.autoRefresh
             ? new Date(Date.now() + Math.max(15, Number(settings.refreshMinutes) || 15) * 60000).toISOString()
             : null;
@@ -274,6 +276,8 @@ async function handleFeedRoutes(context = {}) {
           console.log('Manual threat-feed refresh completed:', JSON.stringify(feedRefreshState.snapshot().lastResult));
         } catch (error) {
           failure = error;
+          settings.lastFeedRunStatus = 'Failed';
+          settings.lastFeedRunError = String(error.message || error).slice(0, 1000);
           console.error('Manual threat-feed refresh failed:', error.message || error);
         } finally {
           try {

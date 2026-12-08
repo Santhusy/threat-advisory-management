@@ -79,7 +79,7 @@ test('React Threat Feeds uses the 15-minute default and API fallback', () => {
 
 test('daily EPSS synchronization waits while an impact scan is queued or running', () => {
   const scheduler = readServiceSource('feed-refresh-scheduler.js');
-  assert.ok(scheduler.includes('const impactScanScheduler = getImpactScanScheduler?.()'));
-  assert.ok(scheduler.includes('impactScanStatus.running || impactScanStatus.queued'));
-  assert.ok(scheduler.includes('impactScanScheduler?.isActive?.()'));
+  assert.ok(scheduler.includes('const impact = getImpactScanScheduler?.()'));
+  assert.ok(scheduler.includes('impactStatus.running || impactStatus.queued'));
+  assert.ok(scheduler.includes('impact?.isActive?.()'));
 });

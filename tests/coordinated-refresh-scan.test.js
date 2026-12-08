@@ -63,13 +63,12 @@ test('feed refresh has priority and scan scheduling resumes only after feed comp
   assert.ok(server.includes('if(impactScanScheduler)impactScanScheduler.schedule()'));
   assert.ok(server.includes('impactScanScheduler.isActive()'));
   assert.ok(server.includes('impactScanScheduler.status().running'));
-  assert.ok(feedScheduler.includes('impactScanScheduler.isActive()'));
-  assert.ok(feedScheduler.includes('let feedRetryTimer = null;'));
-  assert.ok(feedScheduler.includes('if (!feedRetryTimer)'));
-  assert.ok(feedScheduler.includes('feedRetryTimer = null;'));
-  assert.ok(feedScheduler.includes('configureAutoRefresh();'));
-  assert.equal(feedScheduler.includes('feedTimer = setTimeoutImpl(configureAutoRefresh, 60000)'), false);
-  assert.ok(feedScheduler.includes('impactScanScheduler.status().running'));
+  assert.ok(feedScheduler.includes('impact?.isActive?.()'));
+  assert.ok(feedScheduler.includes('const BUSY_RETRY_MS = 60 * 1000;'));
+  assert.ok(feedScheduler.includes('scheduleFeedRefresh(BUSY_RETRY_MS)'));
+  assert.ok(feedScheduler.includes('return runScheduledRefresh();'));
+  assert.ok(feedScheduler.includes('scheduleFeedRefresh(failure ? FAILURE_RETRY_MS : refreshIntervalMs())'));
+  assert.ok(feedScheduler.includes('impactStatus.running || impactStatus.queued'));
 });
 
 test('incremental follow-up scans merge uploads and retain a visible job until queued components finish', () => {
