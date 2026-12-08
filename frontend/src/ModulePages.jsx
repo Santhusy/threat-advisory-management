@@ -79,6 +79,7 @@ export default function ModulePage({ pageId, user }) {
     case "feeds": return admin ? <ThreatIntelligencePage user={user} section="feeds" /> : <EmptyRows>Administrator access is required for Threat Intelligence.</EmptyRows>;
     case "sources": return admin ? <ThreatIntelligencePage user={user} section="sources" /> : <EmptyRows>Administrator access is required for Source Catalog.</EmptyRows>;
     case "priority": return admin ? <ThreatIntelligencePage user={user} section="priority" /> : <EmptyRows>Administrator access is required for Risk Prioritization.</EmptyRows>;
+    case "news": return <ThreatIntelligenceNewsPage />;
     case "results": return <ImpactResultsPage user={user} />;
     case "remediation": return <RemediationPage user={user} section="remediation" />;
     case "notifications": return admin ? <RemediationPage user={user} section="notifications" /> : <EmptyRows>Administrator access is required for Notifications &amp; Reminders.</EmptyRows>;
