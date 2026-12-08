@@ -85,3 +85,17 @@ test('dashboard impact KPIs and team summaries count unique components while ret
   assert.ok(frontend.includes('Latest impact findings'));
   assert.ok(frontend.includes('CVE</th><th>Component</th>'));
 });
+
+
+test('dashboard summary is restricted to the signed-in user and latest findings are unique by component', () => {
+  const server = readServerSource();
+  const app = readFrontendSource();
+  assert.ok(server.includes("String(row.assignedTo||'')===signedInUserId"));
+  assert.ok(server.includes('const recentGroups=new Map()'));
+  assert.ok(server.includes('const key=productKey+\'|\'+componentKey'));
+  assert.ok(server.includes('cves:cve?[cve]:[]'));
+  assert.ok(server.includes("new Set(results.map(row=>String(row.cve||row.advisoryId||'').trim().toUpperCase()).filter(Boolean)).size"));
+  assert.ok(app.includes('Assigned CVEs'));
+  assert.ok(app.includes('{latestFindings.length} component(s)'));
+  assert.ok(app.includes('row.cves.length - 1'));
+});
