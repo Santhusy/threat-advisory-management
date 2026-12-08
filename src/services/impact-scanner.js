@@ -103,7 +103,7 @@ function cpeIdentity(value) {
   for (const character of input.slice('cpe:2.3:'.length)) {
     if (character === ':' && !escaped) { fields.push(field); field = ''; continue; }
     field += character;
-    if (character === '\\\\' && !escaped) escaped = true;
+    if (character.charCodeAt(0) === 92 && !escaped) escaped = true;
     else escaped = false;
   }
   fields.push(field);
