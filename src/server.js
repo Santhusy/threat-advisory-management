@@ -17,6 +17,7 @@ const { createAdvisoryRules } = require('./services/advisory-rules');
 const { createImpactScanner } = require('./services/impact-scanner');
 const { createImpactScanScheduler } = require('./services/impact-scan-scheduler');
 const { createInventoryImpactWorker } = require('./services/inventory-impact-worker');
+const { archiveInventoryFindings } = require('./services/inventory-removal');
 const { createReportingService } = require('./services/reporting');
 const { createFeedIngestionService } = require('./services/feed-ingestion');
 const { createFeedRefreshScheduler } = require('./services/feed-refresh-scheduler');
@@ -429,7 +430,7 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
 
 
   if(req.method==='POST'&&u.pathname==='/api/onprem-inventory'){if(!requireRole(a,res,['admin','analyst']))return;const b=await body(req);if(!b.product?.trim()||!b.component?.trim())return send(res,400,{error:'Product and component are required.'});const t=teams.find(x=>x.id===b.teamId);if(b.teamId&&!t)return send(res,400,{error:'Invalid team.'});const item={id:crypto.randomUUID(),product:String(b.product).trim(),component:String(b.component).trim(),version:String(b.version||'').trim(),usedFor:String(b.usedFor||'').trim(),environment:String(b.environment||'On-premises').trim(),owner:String(b.owner||'').trim(),teamId:b.teamId||'',scope:'onprem'};db.onPremInventory.push(item);const analysisJobs=await persistInventoryAndQueueImpact([item],'onprem-inventory-add');return send(res,201,{ok:true,item,analysisQueued:true,analysisJobs})}
-  if(req.method==='DELETE'&&u.pathname.startsWith('/api/onprem-inventory/')){if(!requireRole(a,res,['admin','analyst']))return;const id=u.pathname.split('/').pop(),removed=db.onPremInventory.find(x=>x.id===id);if(!removed)return send(res,404,{error:'Inventory item not found.'});db.onPremInventory=db.onPremInventory.filter(x=>x.id!==id);saveDb();if(postgresStateStore.enabled){await postgresStateStore.flush();await postgresStateStore.deleteInventoryItems([id])}return send(res,200,{ok:true,scanRequired:true})}
+  if(req.method==='DELETE'&&u.pathname.startsWith('/api/onprem-inventory/')){if(!requireRole(a,res,['admin','analyst']))return;const id=u.pathname.split('/').pop(),removed=db.onPremInventory.find(x=>x.id===id);if(!removed)return send(res,404,{error:'Inventory item not found.'});archiveInventoryFindings(db,removed,appendRemediationAudit);db.onPremInventory=db.onPremInventory.filter(x=>x.id!==id);saveDb();if(postgresStateStore.enabled){await postgresStateStore.flush();await postgresStateStore.deleteInventoryItems([id])}return send(res,200,{ok:true,scanRequired:true})}
   if(req.method==='POST'&&u.pathname==='/api/notification-queue/generate'){if(!requireRole(a,res,['admin','analyst']))return;const results=scan();const pending=(db.notificationQueue||[]).filter(x=>x.status==='Pending review').length;saveDb();return send(res,200,{ok:true,scanned:results.length,pending,created:(db.notificationQueue||[]).filter(x=>x.createdAt&&Date.now()-new Date(x.createdAt).getTime()<5000).length})}
   if(req.method==='GET'&&u.pathname==='/api/notification-queue'){if(!requireRole(a,res,['admin']))return;return send(res,200,{items:db.notificationQueue||[]})}
   if(req.method==='POST'&&u.pathname.startsWith('/api/notification-queue/')){if(!requireRole(a,res,['admin']))return;const id=u.pathname.split('/').pop(),b=await body(req),item=(db.notificationQueue||[]).find(x=>x.id===id);if(!item)return send(res,404,{error:'Notification draft not found'});if(!['approve','hold','reject'].includes(b.action))return send(res,400,{error:'Invalid review action'});item.status=b.action==='approve'?'Approved - awaiting email setup':b.action==='hold'?'On hold':'Rejected';item.reviewedBy=a.user.displayName||a.user.username;item.reviewedAt=new Date().toISOString();if(b.subject!==undefined)item.subject=String(b.subject).slice(0,250);if(b.body!==undefined)item.body=String(b.body).slice(0,12000);if(b.recipients!==undefined)item.recipients=Array.isArray(b.recipients)?b.recipients.filter(x=>/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x)):item.recipients;saveDb();return send(res,200,{ok:true,item})}
@@ -552,7 +553,7 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
    if(!requireRole(a,res,['admin','analyst']))return;
    const id=u.pathname.split('/').pop(),removed=db.inventory.find(x=>x.id===id);
    if(!removed)return send(res,404,{error:'Inventory component not found.'});
-   db.inventory=db.inventory.filter(x=>x.id!==id);saveDb();if(postgresStateStore.enabled){await postgresStateStore.flush();await postgresStateStore.deleteInventoryItems([id])}return send(res,200,{ok:true,scanRequired:true});
+   archiveInventoryFindings(db,removed,appendRemediationAudit);db.inventory=db.inventory.filter(x=>x.id!==id);saveDb();if(postgresStateStore.enabled){await postgresStateStore.flush();await postgresStateStore.deleteInventoryItems([id])}return send(res,200,{ok:true,scanRequired:true});
   }
   if(req.method==='GET'&&u.pathname==='/api/admin/remediation-sla-policy'){
    if(!requireRole(a,res,['admin']))return;
@@ -739,6 +740,7 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
    const candidates=[];
    const preferred=(value,fallback)=>value!==undefined&&value!==null&&value!==''?value:fallback;
    results.forEach(row=>{
+    if(String(row.verdict||'').toUpperCase()==='INVENTORY REMOVED')return;
     const key=watchKey(row),advisory=key?advisoryByKey.get(key):null;
     if(key&&advisory)matchedAdvisories.add(key);
     const merged=advisory?{...advisory,...row}: {...row};
