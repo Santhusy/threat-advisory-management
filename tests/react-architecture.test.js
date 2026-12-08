@@ -8,7 +8,7 @@ const path = require('node:path');
 const root = process.cwd();
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 
-test('React frontend is a separate production build served at /react/', () => {
+test('React is built as the single production frontend served at /', () => {
   const frontendPackage = JSON.parse(read('frontend/package.json'));
   const viteConfig = read('frontend/vite.config.js');
   const server = read('src/server.js');
@@ -17,22 +17,25 @@ test('React frontend is a separate production build served at /react/', () => {
   assert.equal(frontendPackage.dependencies.react, '19.3.1');
   assert.equal(frontendPackage.dependencies['react-dom'], '19.3.1');
   assert.equal(frontendPackage.devDependencies.vite, '6.4.6');
-  assert.ok(viteConfig.includes('base: "/react/"'));
-  assert.ok(viteConfig.includes('outDir: "../public/react"'));
-  assert.ok(server.includes("u.pathname==='/react'||u.pathname==='/react/'"));
-  assert.ok(server.includes("'/react/index.html'"));
+  assert.ok(viteConfig.includes('base: "/"'));
+  assert.ok(viteConfig.includes('outDir: "../public"'));
+  assert.ok(server.includes("u.pathname==='/'||u.pathname==='/react'||u.pathname==='/react/'"));
+  assert.ok(server.includes("const staticPath=reactEntryRequest?'/index.html':u.pathname"));
   assert.ok(build.includes('npm install --prefix frontend --include=dev'));
   assert.ok(build.includes('npm run build --prefix frontend'));
+  assert.ok(build.includes('rm -rf public'));
 });
 
-test('AIC-compatible Node deployments run the React production build and root route falls back safely', () => {
+test('Node deployments serve only built React assets and redirect the removed legacy route', () => {
   const packageJson = JSON.parse(read('package.json'));
   const server = read('src/server.js');
 
   assert.equal(packageJson.scripts.build, 'bash build.sh');
   assert.ok(server.includes("const reactEntryRequest=u.pathname==='/'||u.pathname==='/react'||u.pathname==='/react/'"));
-  assert.ok(server.includes('if(reactEntryRequest&&!fs.existsSync(file))'));
-  assert.ok(server.includes("const legacyEntry=path.join(PUBLIC,'index.html')"));
+  assert.ok(server.includes("if(u.pathname==='/legacy'||u.pathname==='/legacy/')"));
+  assert.ok(server.includes("location:'/'"));
+  assert.equal(server.includes('legacyEntry'), false);
+  assert.equal(fs.existsSync(path.join(root, 'src/public')), false);
 });
 
 test('React Impact Results first-load rendering does not dereference an unopened edit form', () => {
@@ -64,9 +67,8 @@ test('React Impact Results restores legacy finding fields, actions, filters and 
   assert.ok(styles.includes('.impact-detail-dialog'));
 });
 
-test('React shared modules use legacy Threavise workspace visual styling', () => {
+test('React modules share the Threavise workspace design system', () => {
   const styles = read('frontend/src/styles.css');
-  assert.ok(styles.includes('Shared workspace styling: align React modules with the established legacy UI.'));
   assert.ok(styles.includes('font-family:"Segoe UI",Arial,sans-serif;'));
   assert.ok(styles.includes('linear-gradient(180deg,#101b31 0%,#172744 100%)'));
   assert.ok(styles.includes('.content-card,.metric-card'));
@@ -101,39 +103,40 @@ test('dashboard summary is scoped through the existing team access service', () 
   assert.ok(teamAccess.includes('function teamScopedDashboardData(user)'));
 });
 
-test('Prisma Postgres is documented as the database provider without Neon-specific assumptions', () => {
+test('Prisma Postgres remains the configured provider and PostgreSQL driver', () => {
   const readme = read('README.md');
+  const env = read('.env.example');
   const store = read('src/storage/postgres-state-store.js');
 
-  assert.ok(readme.includes('Prisma Postgres'));
-  assert.ok(readme.includes('direct PostgreSQL connection string'));
-  assert.ok(readme.includes('Remove or replace any previous Neon connection string'));
-  assert.equal(/Neon/i.test(store), false);
-  assert.ok(store.includes("|| 'postgres'"));
+  assert.ok(readme.includes('Prisma Postgres as its managed PostgreSQL database provider'));
+  assert.ok(env.includes('Prisma Postgres connection string'));
+  assert.ok(store.includes('process.env.DATABASE_URL'));
+  assert.ok(store.includes("require('postgres')"));
+  assert.equal(/Neon/i.test(readme + env + read('POSTGRESQL_MIGRATION.md')), false);
 });
 
-test('React is the default workspace and the legacy interface remains available', () => {
+test('React is the only frontend; old URLs resolve to the same application', () => {
   const app = read('frontend/src/App.jsx');
   const modules = read('frontend/src/ModulePages.jsx');
   const frontendReadme = read('frontend/README.md');
   const server = read('src/server.js');
 
-  assert.ok(app.includes('href="/legacy/"'));
+  assert.equal(app.includes('href="/legacy/"'), false);
   assert.ok(app.includes('href="/auth/google?returnTo=/"'));
   assert.ok(server.includes("u.pathname==='/'||u.pathname==='/react'||u.pathname==='/react/'"));
-  assert.ok(server.includes("u.pathname==='/legacy'||u.pathname==='/legacy/'"));
+  assert.ok(server.includes("if(u.pathname==='/legacy'||u.pathname==='/legacy/')"));
+  assert.ok(server.includes("location:'/'"));
   assert.ok(app.includes('<ModulePage pageId={activePage} user={user} />'));
-  for (const page of ['ProductsPage', 'InventoryPage', 'ThreatIntelligencePage', 'ImpactResultsPage', 'RemediationPage', 'ReportsPage', 'AdministrationPage']) assert.ok(modules.includes('function ' + page));
+  for (const page of ['ProductsPage', 'InventoryPage', 'ThreatIntelligencePage', 'ImpactResultsPage', 'RemediationPage', 'ReportsPage', 'AdministrationPage']) {
+    assert.ok(modules.includes('function ' + page));
+  }
   assert.ok(modules.includes('/api/remediation/history'));
   assert.ok(server.includes("u.pathname==='/api/remediation/history'"));
   assert.ok(app.includes('/api/password/forgot'));
   assert.ok(app.includes('/api/password/reset'));
-  assert.ok(server.includes("requestedReturn==='/legacy/'?'/legacy/':requestedReturn==='/react/'?'/react/':'/'"));
-  assert.ok(server.includes("stateRecord?.returnTo==='/legacy/'?'/legacy/':stateRecord?.returnTo==='/react/'?'/react/':'/'"));
-  assert.ok(frontendReadme.includes('previous interface remains available at `/legacy/`'));
-  assert.ok(frontendReadme.includes('No database reset or data migration'));
+  assert.ok(frontendReadme.includes('only supported Threavise browser frontend'));
+  assert.ok(frontendReadme.includes('No database reset, migration or data modification'));
 });
-
 
 test('React restores standalone legacy workspace modules and access boundaries', () => {
   const app = read('frontend/src/App.jsx');
