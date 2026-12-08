@@ -18,7 +18,7 @@ test('Threat Feeds keeps the persisted last-run timestamp synchronized after ref
 
   assert.match(page, /if \(!isFeeds\) return undefined;/);
   assert.match(page, /api\("\/api\/feeds\/status"\)/);
-  assert.match(page, /admin \? api\("\/api\/schedule"\)/);
+  assert.match(page, /admin \? api\("\/api\/schedule"(?:,\s*\{[^}]*\})?\)/);
   assert.match(page, /window\.setInterval\(refreshFeedState, 15000\)/);
   assert.match(page, /lastRun: latestSchedule\.lastRun \|\| null/);
   assert.match(page, /value=\{dateLabel\(schedule\.lastRun \|\| status\.lastCompletedAt\)\}/);
