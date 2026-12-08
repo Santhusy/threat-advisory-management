@@ -227,7 +227,8 @@ test('inventory component changes are queued for automatic asynchronous impact a
 test('frontend markup loads its stylesheet and JavaScript as external assets', () => {
   assert.ok(markup.includes('<link rel="stylesheet" href="/css/app.css">'));
   const scriptPaths = [...markup.matchAll(/<script\b[^>]*src="(\/js\/[^"]+\.js)"[^>]*><\/script>/g)].map(match => match[1]);
-  assert.equal(scriptPaths.length, 18, 'All active feature scripts should remain as ordered external scripts');
+  assert.equal(scriptPaths.length, 19, 'All active feature scripts should remain as ordered external scripts');
+  assert.ok(scriptPaths.includes('/js/14-session-idle-timeout.js'), 'Legacy idle timeout monitor must remain an ordered external script');
   assert.ok(scriptPaths.includes('/js/13-threavise-reports.js'), 'Reports client must remain an ordered external script');
   assert.equal(scriptPaths.includes('/js/13-threavise-personalized-welcome.js'), false, 'Removed welcome-only script must not be loaded');
   assert.deepEqual(scriptPaths.slice(0, 6), [
