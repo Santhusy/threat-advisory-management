@@ -12,8 +12,8 @@ function normalizePurl(value) {
 }
 
 function normalizeCpe(value) {
-  const cpe = clean(value, 2000);
-  return /^cpe:2\\.3:/i.test(cpe) || cpe.toLowerCase().startsWith('cpe:/') ? cpe : '';
+  const cpe = clean(value, 2000).toLowerCase();
+  return cpe.startsWith('cpe:2.3:') || cpe.startsWith('cpe:/') ? cpe : '';
 }
 
 function parseSbomDocument(document) {
