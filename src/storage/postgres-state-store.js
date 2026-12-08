@@ -168,7 +168,7 @@ function createPostgresStateStore(options = {}) {
       '08000', '08001', '08003', '08006',
       'ECONNRESET', 'ECONNREFUSED', 'ECONNABORTED',
       'ETIMEDOUT', 'EPIPE', 'EHOSTUNREACH', 'ENETUNREACH',
-      'ERR_SOCKET_CLOSED'
+      'ERR_SOCKET_CLOSED', 'CONNECTION_CLOSED', 'CONNECT_TIMEOUT'
     ]);
     // postgres.js can surface a dropped/closed socket from its queued writer
     // as this TypeError rather than a Node socket error code.
