@@ -1,5 +1,4 @@
-const SESSION_IDLE_TIMEOUT_MS=5*60*1000,SESSION_ACTIVITY_HEARTBEAT_MS=10*1000,LAST_ACTIVITY_KEY='tas_last_activity';
-let token=localStorage.getItem('tas_token')||'',db={},me=null,teams=[],users=[],notifications=[];let authBootstrapInProgress=false,sessionActivityMonitorCleanup=null;let roles=['analyst','viewer'],statuses=['Open','Acknowledged','In Progress','Patch Applied','Validation Pending','Verified Patched','Not Affected','Accepted risk','False positive','N/A'];
+let token=localStorage.getItem('tas_token')||'',db={},me=null,teams=[],users=[],notifications=[];let authBootstrapInProgress=false;let roles=['analyst','viewer'],statuses=['Open','Acknowledged','In Progress','Patch Applied','Validation Pending','Verified Patched','Not Affected','Accepted risk','False positive','N/A'];
 function esc(value){return String(value??'').replace(/[&<>\"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',"'":'&#39;'}[ch]));}
 async function api(url,body,method,timeoutMs=0){
  const controller=Number(timeoutMs)>0&&typeof AbortController!=='undefined'?new AbortController():null;
@@ -53,7 +52,7 @@ function showAuth(setup){
    const result=await response.json();
    if(!response.ok)throw Error(result.error||'Sign-in failed.');
    if(!result.token||!result.user?.id)throw Error('The server accepted the request but did not return a valid session and user profile.');
-   token=result.token;localStorage.setItem('tas_token',token);localStorage.setItem(LAST_ACTIVITY_KEY,String(Date.now()));sessionStorage.setItem('threaviseWelcomePending','1');
+   token=result.token;localStorage.setItem('tas_token',token);sessionStorage.setItem('threaviseWelcomePending','1');
    showAuthenticatedShell(result.user);
    window.dispatchEvent(new Event('threavise:login'));
    authBootstrapInProgress=true;
@@ -126,16 +125,8 @@ async function start(){
    const result=await exchange.json();
    if(!exchange.ok)throw Error(result.error||'Google sign-in failed.');
    token=result.token;profile=result.user;
-   localStorage.setItem('tas_token',token);localStorage.setItem(LAST_ACTIVITY_KEY,String(Date.now()));sessionStorage.setItem('threaviseWelcomePending','1');
+   localStorage.setItem('tas_token',token);sessionStorage.setItem('threaviseWelcomePending','1');
    history.replaceState({},'',location.pathname);
-  }
-  if(token){
-   const lastActivityAt=Number(localStorage.getItem(LAST_ACTIVITY_KEY))||0;
-   if(lastActivityAt&&Date.now()-lastActivityAt>=SESSION_IDLE_TIMEOUT_MS){
-    await logout(false,'Your session expired after 5 minutes of inactivity. Please sign in again.');
-    return;
-   }
-   if(!lastActivityAt)localStorage.setItem(LAST_ACTIVITY_KEY,String(Date.now()));
   }
   const setupResponse=await fetch('/api/setup-status');
   if(!setupResponse.ok)throw Error('Unable to contact the application server. Please retry.');
@@ -155,6 +146,7 @@ async function start(){
   }
   if(!profile?.id)throw Error('The session is valid but the server did not return a user profile.');
   showAuthenticatedShell(profile);
+  window.dispatchEvent(new Event('threavise:login'));
   await boot(profile);
  }catch(error){
   console.error('Application startup failed:',error);
@@ -172,67 +164,9 @@ function showDashboardBootError(error){
  if(!notice){notice=document.createElement('div');notice.id='dashboardBootError';notice.className='notice';notice.setAttribute('role','alert');dashboard.prepend(notice)}
  notice.textContent='You are signed in, but part of the dashboard could not finish rendering: '+String(error&&error.message||error||'Unknown rendering error');
 }
-function startSessionActivityMonitor(){
- if(sessionActivityMonitorCleanup||!token)return;
- let lastActivityAt=Number(localStorage.getItem(LAST_ACTIVITY_KEY))||Date.now(),lastStorageWriteAt=0,lastHeartbeatAt=0,idleTimer=null,logoutStarted=false;
- const latestActivity=()=>{
-  const shared=Number(localStorage.getItem(LAST_ACTIVITY_KEY));
-  if(Number.isFinite(shared)&&shared>lastActivityAt)lastActivityAt=shared;
-  return lastActivityAt;
- };
- const logoutForInactivity=()=>{
-  if(logoutStarted)return;
-  logoutStarted=true;
-  void logout(true,'You were signed out automatically after 5 minutes of inactivity.');
- };
- const scheduleIdleCheck=()=>{
-  if(idleTimer!==null)window.clearTimeout(idleTimer);
-  const remaining=SESSION_IDLE_TIMEOUT_MS-(Date.now()-latestActivity());
-  if(remaining<=0){logoutForInactivity();return}
-  idleTimer=window.setTimeout(scheduleIdleCheck,remaining);
- };
- const sendActivityHeartbeat=now=>{
-  if(now-lastHeartbeatAt<SESSION_ACTIVITY_HEARTBEAT_MS)return;
-  lastHeartbeatAt=now;
-  api('/api/session/activity',{},'POST').catch(error=>{
-   if(error&&error.status===401)logoutForInactivity();
-  });
- };
- const recordUserActivity=()=>{
-  if(logoutStarted)return;
-  const now=Date.now(),previous=latestActivity();
-  if(now-previous>=SESSION_IDLE_TIMEOUT_MS){logoutForInactivity();return}
-  lastActivityAt=now;
-  if(now-lastStorageWriteAt>=1000){localStorage.setItem(LAST_ACTIVITY_KEY,String(now));lastStorageWriteAt=now}
-  scheduleIdleCheck();
-  sendActivityHeartbeat(now);
- };
- const handleStorageActivity=event=>{
-  if(event.key!==LAST_ACTIVITY_KEY||!event.newValue)return;
-  const shared=Number(event.newValue);
-  if(!Number.isFinite(shared)||shared<=lastActivityAt)return;
-  lastActivityAt=shared;
-  scheduleIdleCheck();
- };
- const checkOnReturn=()=>{if(document.visibilityState==='visible')scheduleIdleCheck()};
- const activityEvents=['pointerdown','pointermove','keydown','touchstart','wheel','scroll'];
- for(const eventName of activityEvents)window.addEventListener(eventName,recordUserActivity,{passive:true});
- window.addEventListener('storage',handleStorageActivity);
- window.addEventListener('focus',recordUserActivity);
- document.addEventListener('visibilitychange',checkOnReturn);
- scheduleIdleCheck();
- sessionActivityMonitorCleanup=()=>{
-  if(idleTimer!==null)window.clearTimeout(idleTimer);
-  for(const eventName of activityEvents)window.removeEventListener(eventName,recordUserActivity,{passive:true});
-  window.removeEventListener('storage',handleStorageActivity);
-  window.removeEventListener('focus',recordUserActivity);
-  document.removeEventListener('visibilitychange',checkOnReturn);
- };
-}
 function showAuthenticatedShell(user){
  if(user&&user.id)me=user;
  if(!me||!me.id)throw Error('A valid authenticated user profile is required.');
- startSessionActivityMonitor();
  document.getElementById('auth').classList.add('hidden');
  document.getElementById('app').classList.remove('hidden');
  document.getElementById('who').textContent=me.displayName||me.username||'Signed in';
@@ -294,12 +228,7 @@ async function boot(profile){
 
 
 function canEdit(){return !!me&&['superadmin','admin','analyst'].includes(me.role)}
-async function logout(call=true,reason=''){
- if(sessionActivityMonitorCleanup){sessionActivityMonitorCleanup();sessionActivityMonitorCleanup=null}
- if(call&&token){try{await api('/api/logout',{})}catch{}}
- token='';me=null;localStorage.removeItem('tas_token');localStorage.removeItem(LAST_ACTIVITY_KEY);showAuth(false);
- if(reason){const error=document.getElementById('authError');if(error){error.textContent=reason;error.classList.remove('hidden')}}
-}
+async function logout(call=true){if(call&&token){try{await api('/api/logout',{})}catch{}}token='';me=null;localStorage.removeItem('tas_token');localStorage.removeItem('tas_last_activity');showAuth(false);window.dispatchEvent(new Event('threavise:logout'))}
 function showModuleTab(parent,tab){const root=document.getElementById(parent);if(!root)return;root.querySelectorAll('[data-module-panel]').forEach(panel=>{panel.hidden=panel.dataset.modulePanel!==tab});root.querySelectorAll('[data-module-tab]').forEach(button=>{const active=button.dataset.moduleTab===tab;button.classList.toggle('active',active);button.setAttribute('aria-selected',String(active))});if(parent==='products'){if(tab==='products')void renderProducts();else if(tab==='inventory')void loadInventoryData()}}
 function page(p){
  document.querySelectorAll('.page').forEach(x=>x.classList.toggle('active',x.id===p));
