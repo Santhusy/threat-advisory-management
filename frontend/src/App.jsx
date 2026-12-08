@@ -171,17 +171,21 @@ export default function App() {
     setBootError("");
   }, [setupRequired]);
 
-  const handleLogout = useCallback(async (reason = "") => {
-    try {
-      if (window.localStorage.getItem("tas_token")) await api("/api/logout", { method: "POST", body: {} });
-    } catch {
-      // Local sign-out must still work if the server is temporarily unavailable.
-    }
+  const handleLogout = useCallback((reason = "") => {
+    const hadSession = !!window.localStorage.getItem("tas_token");
     clearToken();
     window.localStorage.removeItem(LAST_ACTIVITY_KEY);
     setUser(null);
     setActivePage("dashboard");
+    setMobileNavOpen(false);
+    setNotificationOpen(false);
+    setNotifications([]);
     setBootError(reason);
+
+    // Return to the login screen immediately; server-side invalidation is best-effort.
+    if (hadSession) {
+      void api("/api/logout", { method: "POST", body: {} }).catch(() => {});
+    }
   }, []);
 
   useEffect(() => {
@@ -555,6 +559,7 @@ function DashboardPage({ user, onNavigate }) {
   const latestProducts = [...new Set(latestFindingBase.map(row => String(row.product || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
   const latestStatuses = [...new Set(latestFindingBase.map(row => String(row.status || "Open").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
   const latestVerdicts = [...new Set(latestFindingBase.map(row => String(row.verdict || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  const teamName = id => teams.find(team => String(team.id) === String(id || ""))?.name || "Unassigned";
   const latestFindings = latestFindingBase.filter(row =>
     (!latestTeamFilter || String(row.teamId || "") === latestTeamFilter) &&
     (!latestProductFilter || String(row.product || "") === latestProductFilter) &&
@@ -575,7 +580,6 @@ function DashboardPage({ user, onNavigate }) {
     return direction === "asc" ? comparison : -comparison;
   });
   const metric = value => Number(value || 0).toLocaleString();
-  const teamName = id => teams.find(team => String(team.id) === String(id || ""))?.name || "Unassigned";
   const watchFrom = watchRows.length ? safePage * watchPageSize + 1 : 0;
   const watchTo = Math.min(watchRows.length, (safePage + 1) * watchPageSize);
 
