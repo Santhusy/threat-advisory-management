@@ -91,7 +91,7 @@ export default function ModulePage({ pageId, user }) {
     case "teams": return admin ? <AdministrationPage user={user} initialTab="teams" /> : <EmptyRows>Administrator access is required for Team Management.</EmptyRows>;
     case "users": return admin ? <AdministrationPage user={user} initialTab="users" /> : <EmptyRows>Administrator access is required for User Management.</EmptyRows>;
     case "configurations": return superAdmin ? <AdministrationPage user={user} initialTab="settings" /> : <EmptyRows>Super Admin access is required for Configurations.</EmptyRows>;
-    case "reports": return admin ? <ReportsPage user={user} /> : <EmptyRows>Administrator access is required for Reports.</EmptyRows>;
+    case "reports": return admin ? <ReportsPage user={user} /> : <TeamReportsPage user={user} />;
     case "system-health": return admin ? <SystemHealthPage /> : <EmptyRows>Administrator access is required for System Health.</EmptyRows>;
     default: return <EmptyRows>This module is not available.</EmptyRows>;
   }
@@ -1312,6 +1312,94 @@ function RemediationPage({ user, section = "remediation" }) {
   );
 }
 
+
+function TeamReportsPage({ user }) {
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [teamId, setTeamId] = useState("");
+  const [productFilter, setProductFilter] = useState("");
+  const [environmentFilter, setEnvironmentFilter] = useState("");
+  const [search, setSearch] = useState("");
+
+  const load = useCallback(async () => {
+    setLoading(true); setError("");
+    try {
+      const query = teamId ? "?teamId=" + encodeURIComponent(teamId) : "";
+      setData(await api("/api/reports/team-data" + query));
+    } catch (requestError) { setError(shortError(requestError)); }
+    finally { setLoading(false); }
+  }, [teamId]);
+  useEffect(() => { load(); }, [load]);
+
+  const teams = data?.teams || [];
+  const inventory = data?.inventory || [];
+  const products = data?.products || [];
+  const visibleRows = inventory.filter(row =>
+    (!productFilter || String(row.productId || row.productMasterId || row.product || "") === productFilter) &&
+    (!environmentFilter || String(row.environment || "") === environmentFilter) &&
+    (!search || [row.product, row.component, row.version, row.environment].join(" ").toLowerCase().includes(search.toLowerCase()))
+  );
+  const productName = row => products.find(item => String(item.id) === String(row.productId || row.productMasterId || ""))?.name || row.product || "Unassigned product";
+  const productCounts = [...visibleRows.reduce((counts, row) => {
+    const name = productName(row);
+    counts.set(name, (counts.get(name) || 0) + 1);
+    return counts;
+  }, new Map()).entries()].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count);
+  const environments = [...new Set(inventory.map(row => String(row.environment || "").trim()).filter(Boolean))].sort();
+  const completenessFields = ["product", "component", "version", "environment", "teamId"];
+  const complete = visibleRows.filter(row => completenessFields.every(key => String(row[key] || (key === "product" ? row.productId : "") || "").trim())).length;
+  const missing = visibleRows.length - complete;
+  const exportCsv = () => {
+    const columns = ["team", "product", "component", "version", "environment", "updated"];
+    const values = visibleRows.map(row => [
+      teams.find(team => String(team.id) === String(row.teamId))?.name || "—",
+      productName(row), row.component || "", row.version || "", row.environment || "", row.versionUpdatedAt || row.updatedAt || row.createdAt || ""
+    ]);
+    const csv = [columns, ...values].map(line => line.map(value => '"' + String(value ?? "").replace(/"/g, '""') + '"').join(",")).join("\r\n");
+    const url = URL.createObjectURL(new Blob(["\\uFEFF" + csv], { type: "text/csv;charset=utf-8" }));
+    const anchor = document.createElement("a"); anchor.href = url; anchor.download = "threavise-team-inventory-report.csv"; anchor.click(); URL.revokeObjectURL(url);
+  };
+
+  return <section className="team-reports-page">
+    <PageHeading eyebrow="TEAM REPORTING" title="Team Inventory Report"
+      description="A read-only view of product inventory assigned to your team. Advisory feeds and external threat intelligence are not included."
+      actions={<><button className="secondary-button" type="button" onClick={load} disabled={loading}>↻ Refresh</button><button className="primary-button" type="button" onClick={exportCsv} disabled={!visibleRows.length}>Download CSV</button></>} />
+    <ModuleError error={error} retry={load} />
+    <div className="team-report-scope"><span className="team-report-scope-dot" /> <strong>Team-scoped access</strong><span>{teams.length ? teams.map(team => team.name).join(" · ") : "No team assigned"}</span></div>
+    {loading ? <ModuleLoading label="Preparing team inventory report…" /> : <>
+      <div className="metric-grid module-metrics team-report-metrics">
+        <MetricCardModule title="Inventory components" value={visibleRows.length.toLocaleString()} detail="Components assigned to the selected team" />
+        <MetricCardModule title="Products represented" value={new Set(visibleRows.map(productName)).size.toLocaleString()} detail="Distinct products in this inventory" />
+        <MetricCardModule title="Complete records" value={complete.toLocaleString()} detail="All required inventory fields are present" />
+        <MetricCardModule title="Incomplete records" value={missing.toLocaleString()} detail="At least one required field is missing" />
+      </div>
+      <div className="team-report-filters">
+        <label>Product<select value={productFilter} onChange={event => setProductFilter(event.target.value)}><option value="">All products</option>{products.map(product => <option key={product.id} value={product.id}>{product.name}</option>)}</select></label>
+        <label>Environment<select value={environmentFilter} onChange={event => setEnvironmentFilter(event.target.value)}><option value="">All environments</option>{environments.map(value => <option key={value}>{value}</option>)}</select></label>
+        <label className="team-report-search">Search inventory<input value={search} onChange={event => setSearch(event.target.value)} placeholder="Product, component or version…" /></label>
+      </div>
+      <div className="reports-grid">
+        <Card title="Inventory by product" description="Component counts grouped by product.">
+          <div className="team-report-bars">{productCounts.length ? productCounts.map(item => <div className="team-report-bar-row" key={item.name}><span>{item.name}</span><i><b style={{ width: (item.count / Math.max(1, ...productCounts.map(value => value.count)) * 100) + "%" }} /></i><strong>{item.count}</strong></div>) : <EmptyRows>No inventory is assigned to this team.</EmptyRows>}</div>
+        </Card>
+        <Card title="Inventory by environment" description="Current component distribution across environments.">
+          <DataTable columns={[{ key: "environment", label: "Environment" }, { key: "count", label: "Components" }]} rows={[...visibleRows.reduce((counts, row) => { const name = row.environment || "Unspecified"; counts.set(name, (counts.get(name) || 0) + 1); return counts; }, new Map()).entries()].map(([environment, count]) => ({ environment, count }))} empty="No environment data is available." />
+        </Card>
+      </div>
+      <Card title="Team inventory register" description={"Showing " + visibleRows.length.toLocaleString() + " component record(s). This report is read-only."}>
+        <DataTable columns={[
+          { key: "product", label: "Product", render: row => productName(row) },
+          { key: "component", label: "Component" }, { key: "version", label: "Version" },
+          { key: "environment", label: "Environment" },
+          { key: "team", label: "Team", render: row => teams.find(team => String(team.id) === String(row.teamId))?.name || "—" },
+          { key: "updated", label: "Last updated", render: row => dateLabel(row.versionUpdatedAt || row.updatedAt || row.createdAt) }
+        ]} rows={visibleRows} empty="No inventory components match these filters." />
+      </Card>
+    </>}
+  </section>;
+}
+
 function ReportsPage({ user }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -1993,7 +2081,7 @@ function AdministrationPage({ user, initialTab = "users" }) {
           { key: "role", label: "Role", render: row => <StatusTag value={row.role} /> },
           { key: "teams", label: "Teams", render: row => (row.teamIds || []).map(id => teams.find(team => team.id === id)?.name || id).join(", ") || "—" },
           { key: "active", label: "Status", render: row => <StatusTag value={row.active === false ? "Disabled" : "Active"} /> },
-          { key: "actions", label: "Actions", render: row => <div className="table-actions"><button className="text-button" type="button" onClick={() => editUser(row)}>Edit</button><button className="text-button danger-text" type="button" onClick={() => removeUser(row)}>Remove</button></div> }
+          { key: "actions", label: "Actions", render: row => <div className="table-actions"><button className="text-button" type="button" onClick={() => editUser(row)}>Edit</button>{String(row.role || "").toLowerCase() !== "superadmin" && <button className="text-button danger-text" type="button" onClick={() => removeUser(row)}>Remove</button>}</div> }
         ]} rows={users} empty="No users found." />}
       </Card>}
       {tab === "teams" && <Card title="Teams" description="Assign team membership to users and product ownership to teams."
