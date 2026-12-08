@@ -29,12 +29,14 @@ test('React Reports includes security posture and inventory health metrics', () 
     'Verified patched findings', 'CISA KEV', 'High EPSS', 'Data completeness',
     'Potential duplicates', 'Missing inventory information', 'Component support lifecycle', 'EOL passed', 'EOL due ≤90d', 'Missing CPE/PURL',
     'End of support passed', 'Support due within 90 days', 'Lifecycle date missing', 'Missing CPE / PURL',
-    'Not updated in 90 days', 'Components with hashes', 'Stored hashes', 'Remediation SLA position', 'Finding age profile', 'SLA overdue', 'SLA due soon', 'SLA paused', 'Pending exceptions', 'Download CSV', 'Export Excel', 'Print / Save PDF'
+    'Not updated in 90 days', 'Remediation SLA position', 'Finding age profile', 'SLA overdue', 'SLA due soon', 'SLA paused', 'Pending exceptions', 'Download CSV', 'Export Excel', 'Print / Save PDF'
   ]) assert.ok(reports.includes(marker), 'Missing report content: ' + marker);
   assert.ok(reportingService.includes('reportsMetricSnapshot'));
   assert.ok(reportingService.includes('missingInventoryFields'));
   assert.ok(reportingService.includes('staleInventory'));
   assert.ok(reportingService.includes('inventoryWithoutUpdateDate'));
+  assert.equal(frontend.includes('SBOM inventory coverage'), false);
+  assert.equal(frontend.includes('SBOM-covered components'), false);
 });
 
 test('Vulnerability trends support monthly, quarterly, yearly and custom date ranges', () => {
