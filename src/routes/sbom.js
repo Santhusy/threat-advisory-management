@@ -51,7 +51,7 @@ async function handleSbomRoutes(context = {}) {
       const row = {
         id: crypto.randomUUID(), productId: productId || '', product, component: component.component, version: component.version,
         componentVendor: component.componentVendor, componentAliases: component.componentAliases,
-        purl: component.purl, cpe: component.cpe, environment, teamId,
+        purl: component.purl, cpe: component.cpe, hashes: component.hashes || [], environment, teamId,
         scope: scope === 'onprem' ? 'onprem' : 'product',
         sbomId, sbomFormat: parsed.format, sbomType: component.sbomType,
         licenses: component.licenses,
@@ -69,6 +69,8 @@ async function handleSbomRoutes(context = {}) {
       specVersion: parsed.metadata.specVersion, fingerprint: parsed.fingerprint,
       sourceComponentCount: parsed.sourceComponentCount, uniqueComponentCount: parsed.uniqueComponentCount,
       importedCount: imported.length, duplicateCount: duplicates.length, product, teamId, scope,
+      componentsWithHashes: parsed.components.filter(component => component.hashes?.length).length,
+      hashCount: parsed.components.reduce((sum, component) => sum + (component.hashes?.length || 0), 0),
       importedBy: user.id, importedAt: new Date().toISOString()
     };
     db.sbomDocuments.unshift(documentRecord);
