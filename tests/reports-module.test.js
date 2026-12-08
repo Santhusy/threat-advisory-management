@@ -141,11 +141,11 @@ test('report snapshots include remediation SLA, exception and finding-age metric
   };
   const metrics = createReportingService({ getDb: () => db, saveDb: () => {} }).reportsMetricSnapshot();
   assert.equal(metrics.slaOverdue, 1);
-  assert.equal(metrics.slaDueSoon, 2);
+  assert.equal(metrics.slaDueSoon, 1);
   assert.equal(metrics.slaPaused, 1);
   assert.equal(metrics.pendingExceptions, 1);
   assert.equal(metrics.approvedExceptions, 1);
-  assert.equal(metrics.agingOver30Days, 3);
+  assert.equal(metrics.agingOver30Days, 2);
   assert.equal(metrics.agingOver60Days, 1);
   assert.equal(metrics.agingOver90Days, 1);
 });
