@@ -3,7 +3,7 @@ import { api } from "./api.js";
 
 const ELEVATED = ["admin", "superadmin"];
 const EDIT_ROLES = ["admin", "superadmin", "analyst"];
-const RESULT_STATUSES = ["Open", "Acknowledged", "In Progress", "Patch Applied", "Patched", "Validation Pending", "Not Affected", "Accepted risk", "False positive", "N/A"];
+const RESULT_STATUSES = ["Open", "Acknowledged", "In Progress", "Patch Applied", "Validation Pending", "Not Affected", "Accepted risk", "False positive", "N/A"];
 
 function elevated(user) {
   return ELEVATED.includes(String(user?.role || "").toLowerCase());
@@ -91,7 +91,7 @@ export default function ModulePage({ pageId, user }) {
     case "teams": return admin ? <AdministrationPage user={user} initialTab="teams" /> : <EmptyRows>Administrator access is required for Team Management.</EmptyRows>;
     case "users": return admin ? <AdministrationPage user={user} initialTab="users" /> : <EmptyRows>Administrator access is required for User Management.</EmptyRows>;
     case "configurations": return superAdmin ? <AdministrationPage user={user} initialTab="settings" /> : <EmptyRows>Super Admin access is required for Configurations.</EmptyRows>;
-    case "reports": return admin ? <ReportsPage user={user} /> : <EmptyRows>Administrator access is required for Reports.</EmptyRows>;
+    case "reports": return <ReportsPage user={user} />;
     case "system-health": return admin ? <SystemHealthPage /> : <EmptyRows>Administrator access is required for System Health.</EmptyRows>;
     default: return <EmptyRows>This module is not available.</EmptyRows>;
   }
@@ -910,14 +910,14 @@ function ImpactResultsPage({ user }) {
       try {
         const response = await api("/api/impact-results?" + qs, { signal: controller.signal });
         if (controller.signal.aborted || requestId !== requestSequence.current) return;
-        const items = Array.isArray(response?.items) ? response.items : [];
+        const items = Array.isArray(response?.items) ? response.items.map(row => ({ ...row, status: row.status === "Patched" ? "Patch Applied" : row.status })) : [];
         const total = Number.isFinite(Number(response?.total)) ? Number(response.total) : items.length;
         setResult({ ...response, items, total, page: Number(response?.page) || page, pageSize: Number(response?.pageSize) || pageSize });
         setDrafts(current => {
           const next = { ...current };
           for (const row of items) {
             if (!next[row.id]) next[row.id] = {
-              status: row.status || "Open",
+              status: row.status === "Patched" ? "Patch Applied" : row.status || "Open",
               patchedVersion: row.patchedVersion || "",
               notes: row.notes || ""
             };
@@ -951,7 +951,7 @@ function ImpactResultsPage({ user }) {
 
   async function saveRow(row) {
     const draft = drafts[row.id] || { status: row.status || "Open", patchedVersion: row.patchedVersion || "", notes: row.notes || "" };
-    if (["Patch Applied", "Patched", "Validation Pending"].includes(draft.status) && !String(draft.patchedVersion || "").trim()) {
+    if (["Patch Applied", "Validation Pending"].includes(draft.status) && !String(draft.patchedVersion || "").trim()) {
       setError("Enter the patched version before submitting this remediation status.");
       return;
     }
@@ -1993,7 +1993,7 @@ function AdministrationPage({ user, initialTab = "users" }) {
           { key: "role", label: "Role", render: row => <StatusTag value={row.role} /> },
           { key: "teams", label: "Teams", render: row => (row.teamIds || []).map(id => teams.find(team => team.id === id)?.name || id).join(", ") || "—" },
           { key: "active", label: "Status", render: row => <StatusTag value={row.active === false ? "Disabled" : "Active"} /> },
-          { key: "actions", label: "Actions", render: row => <div className="table-actions"><button className="text-button" type="button" onClick={() => editUser(row)}>Edit</button><button className="text-button danger-text" type="button" onClick={() => removeUser(row)}>Remove</button></div> }
+          { key: "actions", label: "Actions", render: row => <div className="table-actions"><button className="text-button" type="button" onClick={() => editUser(row)}>Edit</button>{String(row.role || "").toLowerCase() !== "superadmin" && row.id !== user.id && <button className="text-button danger-text" type="button" onClick={() => removeUser(row)}>Remove</button>}</div> }
         ]} rows={users} empty="No users found." />}
       </Card>}
       {tab === "teams" && <Card title="Teams" description="Assign team membership to users and product ownership to teams."
