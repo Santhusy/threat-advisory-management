@@ -1610,8 +1610,6 @@ function ReportsPage({ user }) {
       open: snapshot ? metrics.openFindings ?? "Not available" : "Not available",
       critical: snapshot ? metrics.criticalFindings ?? "Not available" : "Not available",
       high: snapshot ? metrics.highFindings ?? "Not available" : "Not available",
-      slaOverdue: snapshot ? metrics.slaOverdue ?? "Not available" : "Not available",
-      slaDueSoon: snapshot ? metrics.slaDueSoon ?? "Not available" : "Not available",
       snapshotDate: snapshot?.date || "Not available"
     };
   });
@@ -1630,7 +1628,7 @@ function ReportsPage({ user }) {
       ...inventory.map(row => [row.product || row.productId, row.component, row.version, row.environment, teams.find(team => team.id === row.teamId)?.name || row.teamId, row.updatedAt || row.versionUpdatedAt])
     ]
     : report === "trends"
-      ? [["Period", "New findings recorded", "Verified patched events", "Open backlog", "Critical", "High", "SLA overdue", "SLA due soon", "Snapshot date"],
+      ? [["Period", "New findings recorded", "Verified patched events", "Open backlog", "Critical", "High", "Snapshot date"],
         ...trendHistory.map(item => [item.period, item.identified, item.patched, item.open, item.critical, item.high, item.snapshotDate])]
       : [
         ["Security Posture Metric", "Value"], ["Identified / affected", identified.length], ["Tracked affected + patched", rows.length],
@@ -1638,7 +1636,7 @@ function ReportsPage({ user }) {
         ["Verified patched findings", rows.filter(row => String(row.status || "").toLowerCase() === "verified patched").length],
         ["CISA KEV findings", kevCount], ["High EPSS findings (>=0.10)", highEpss], ["Findings older than 30 days", agingSummary[0][1]], ["Findings older than 60 days", agingSummary[1][1]], ["Findings older than 90 days", agingSummary[2][1]], [""], ["Severity", "Findings"], ...severityRows,
         [""], ["Team", "Findings"], ...teamCounts, [""], ["Product", "Findings"], ...productCounts,
-        [""], ["Period", "Tracked", "Identified", "Critical", "High", "Open", "Verified patched", "KEV", "High EPSS", "SLA overdue", "SLA due soon", "Snapshot date"],
+        [""], ["Period", "Tracked", "Identified", "Critical", "High", "Open", "Verified patched", "KEV", "High EPSS", "Snapshot date"],
         ...postureHistory.map(item => [item.period, item.total, item.identified, item.critical, item.high, item.open, item.patched, item.kev, item.epss, item.snapshotDate]),
         [""], ["CVE", "Product", "Component", "Severity", "CVSS", "EPSS", "Verdict", "Status"],
         ...rows.map(row => [row.cve || row.advisoryId, row.product, row.component, severityOf(row), row.cvss ?? advisoryFor(row).cvss, row.epss ?? advisoryFor(row).epss, row.verdict, row.status])
@@ -1785,7 +1783,7 @@ function ReportsPage({ user }) {
             <DataTable columns={[{ key: "period", label: "Period" }, { key: "open", label: "Open backlog" }, { key: "critical", label: "Critical" }, { key: "high", label: "High" }, { key: "snapshotDate", label: "Snapshot date" }]} rows={trendHistory} />
           </Card>
           <Card title="Period-wise trend details" description={"Audit event counts and saved snapshot metrics · " + dateRange.from + " to " + dateRange.to}>
-            <DataTable columns={[{ key: "period", label: "Period" }, { key: "identified", label: "New findings" }, { key: "patched", label: "Verified patched" }, { key: "open", label: "Open backlog" }, { key: "critical", label: "Critical" }, { key: "high", label: "High" }, { key: "slaOverdue", label: "SLA overdue" }, { key: "slaDueSoon", label: "SLA due soon" }, { key: "snapshotDate", label: "Snapshot date" }]} rows={trendHistory} />
+            <DataTable columns={[{ key: "period", label: "Period" }, { key: "identified", label: "New findings" }, { key: "patched", label: "Verified patched" }, { key: "open", label: "Open backlog" }, { key: "critical", label: "Critical" }, { key: "high", label: "High" }, { key: "snapshotDate", label: "Snapshot date" }]} rows={trendHistory} />
           </Card>
         </> : <>
           <div className="metric-grid module-metrics">
