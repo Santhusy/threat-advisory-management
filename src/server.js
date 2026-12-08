@@ -11,7 +11,6 @@ const { handleReportsRoute } = require('./routes/reports');
 const { handleAdvisoryRoute } = require('./routes/advisory');
 const { handleInventoryTemplateRoute, handleInventoryStatusRoutes, buildInventoryImpactRefreshPayload } = require('./routes/inventory');
 const { createRemediationAudit, handleRemediationNotificationRoutes } = require('./routes/remediation');
-const { DEFAULT_SLA_POLICY, validateSlaPolicy, getRemediationSla, createSlaEscalationKey, shouldEscalate } = require('./services/remediation-sla');
 const { createTeamAccessService } = require('./services/team-access');
 const { createAdvisoryRules } = require('./services/advisory-rules');
 const { createImpactScanner } = require('./services/impact-scanner');
@@ -547,50 +546,6 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
    if(!removed)return send(res,404,{error:'Inventory component not found.'});
    archiveInventoryFindings(db,removed,appendRemediationAudit);db.inventory=db.inventory.filter(x=>x.id!==id);saveDb();if(postgresStateStore.enabled){await postgresStateStore.flush();await postgresStateStore.deleteInventoryItems([id])}return send(res,200,{ok:true,scanRequired:true});
   }
-  if(req.method==='GET'&&u.pathname==='/api/admin/remediation-sla-policy'){
-   if(!requireRole(a,res,['admin']))return;
-   return send(res,200,{policy:{...DEFAULT_SLA_POLICY,...(db.remediationSlaPolicy||{})}});
-  }
-  if(req.method==='POST'&&u.pathname==='/api/admin/remediation-sla-policy'){
-   if(!requireRole(a,res,['admin']))return;
-   const b=await body(req),validated=validateSlaPolicy(b.policy||b);
-   if(!validated.ok)return send(res,400,{error:validated.error});
-   db.remediationSlaPolicy=validated.policy;saveDb();
-   return send(res,200,{ok:true,policy:db.remediationSlaPolicy});
-  }
-  if(req.method==='POST'&&u.pathname==='/api/remediation/exception'){
-   if(!requireRole(a,res,['admin','analyst']))return;
-   const b=await body(req),resultId=String(b.resultId||''),reason=String(b.reason||'').trim(),expiresAt=String(b.expiresAt||'');
-   const finding=(db.results||[]).find(item=>String(item.id||'')===resultId);
-   if(!finding||(!isCrossTeamUser(a.user)&&!userTeamSet(a.user).has(String(finding.teamId||''))))return send(res,404,{error:'Finding not found.'});
-   const expiry=Date.parse(expiresAt);
-   if(reason.length<10)return send(res,400,{error:'Provide a clear exception reason of at least 10 characters.'});
-   if(!Number.isFinite(expiry)||expiry<=Date.now()||expiry>Date.now()+365*86400000)return send(res,400,{error:'Exception expiry must be a future date within 365 days.'});
-   if(finding.slaException?.status==='Approved'&&Date.parse(finding.slaException.expiresAt||'')>Date.now())return send(res,409,{error:'An active approved exception already exists for this finding.'});
-   finding.slaException={status:'Pending',reason,expiresAt:new Date(expiry).toISOString(),requestedBy:a.user.displayName||a.user.username||'User',requestedById:a.user.id||'',requestedAt:new Date().toISOString()};
-   appendRemediationAudit(finding,'SLA exception requested',{changedBy:a.user.displayName||a.user.username,changedById:a.user.id,reason,source:'Remediation SLA'});
-   saveDb();return send(res,200,{ok:true,exception:finding.slaException});
-  }
-  if(req.method==='POST'&&u.pathname.startsWith('/api/admin/remediation-exceptions/')){
-   if(!requireRole(a,res,['admin']))return;
-   const resultId=u.pathname.split('/').pop(),b=await body(req),finding=(db.results||[]).find(item=>String(item.id||'')===resultId);
-   if(!finding)return send(res,404,{error:'Finding not found.'});
-   if(!finding.slaException||finding.slaException.status!=='Pending')return send(res,409,{error:'There is no pending SLA exception request for this finding.'});
-   if(!['approve','reject'].includes(String(b.decision||'')))return send(res,400,{error:'Decision must be approve or reject.'});
-   const decisionReason=String(b.reason||'').trim();
-   if(decisionReason.length<5)return send(res,400,{error:'Provide an approval or rejection reason.'});
-   if(b.decision==='approve'&&Date.parse(finding.slaException.expiresAt||'')<=Date.now())return send(res,409,{error:'The requested exception has expired. Ask the owner to submit a new request.'});
-   finding.slaException={...finding.slaException,status:b.decision==='approve'?'Approved':'Rejected',decisionReason,decidedBy:a.user.displayName||a.user.username||'Admin',decidedById:a.user.id||'',decidedAt:new Date().toISOString()};
-   appendRemediationAudit(finding,b.decision==='approve'?'SLA exception approved':'SLA exception rejected',{changedBy:a.user.displayName||a.user.username,changedById:a.user.id,reason:decisionReason,source:'Remediation SLA'});
-   saveDb();return send(res,200,{ok:true,exception:finding.slaException});
-  }
-  if(req.method==='GET'&&u.pathname==='/api/remediation/sla-summary'){
-   const policy={...DEFAULT_SLA_POLICY,...(db.remediationSlaPolicy||{})};
-   const rows=teamScopedResults(a.user).map(item=>({id:item.id,...getRemediationSla(item,{policy})}));
-   const summary={total:rows.length,onTrack:0,dueSoon:0,overdue:0,paused:0,completed:0,unconfigured:0};
-   for(const row of rows){const key=({ 'On Track':'onTrack','Due Soon':'dueSoon','Overdue':'overdue','Paused':'paused','Completed':'completed','Unconfigured':'unconfigured'})[row.state];if(key)summary[key]++;}
-   return send(res,200,{summary,items:rows});
-  }
   if(req.method==='GET'&&u.pathname==='/api/impact-results'){
    const elevated=isCrossTeamUser(a.user),allowed=userTeamSet(a.user);
    const requestedTeam=String(u.searchParams.get('teamId')||'');
@@ -609,9 +564,7 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
    };
    if(postgresStateStore.enabled){
     const result=await postgresStateStore.listImpactResults(queryOptions);
-    const policy={...DEFAULT_SLA_POLICY,...(db.remediationSlaPolicy||{})};
-    const items=(result.items||[]).map(item=>({...item,sla:getRemediationSla(item,{policy})}));
-    return send(res,200,{...result,items,updatedAt:db.updatedAt||null});
+    return send(res,200,{...result,updatedAt:db.updatedAt||null});
    }
    const filtered=teamScopedResults(a.user).filter(row=>
     (!requestedTeam||String(row.teamId||'')===requestedTeam)&&
@@ -620,8 +573,7 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
     (!queryOptions.search||[row.cve,row.component,row.product,row.matched].join(' ').toLowerCase().includes(queryOptions.search.toLowerCase()))
    );
    const page=Math.max(1,queryOptions.page),pageSize=Math.min(200,Math.max(1,queryOptions.pageSize));
-   const policy={...DEFAULT_SLA_POLICY,...(db.remediationSlaPolicy||{})};
-   const items=filtered.slice((page-1)*pageSize,page*pageSize).map(item=>({...item,sla:getRemediationSla(item,{policy})}));
+   const items=filtered.slice((page-1)*pageSize,page*pageSize);
    return send(res,200,{items,total:filtered.length,page,pageSize,updatedAt:db.updatedAt||null});
   }
   if(req.method==='GET'&&u.pathname==='/api/inventory-impact-refresh'){
