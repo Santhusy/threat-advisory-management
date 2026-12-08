@@ -682,7 +682,7 @@ function DashboardPage({ user, onNavigate }) {
             <button className="legacy-link-button" type="button" onClick={() => { setLatestTeamFilter(""); setLatestProductFilter(""); setLatestStatusFilter(""); setLatestVerdictFilter(""); setLatestSort("updated-desc"); }}>Clear filters</button>
             <span className="legacy-updated-label">{latestFindings.length} component(s)</span>
           </div>
-          {latestFindings.length ? <div className="table-scroll"><table className="legacy-table"><thead><tr><th>CVE</th><th>Component</th><th>Product</th><th>Verdict</th><th>Team</th><th>Action status</th><th>Latest comment</th><th>Updated</th><th>Audit history</th></tr></thead><tbody>
+          {latestFindings.length ? <div className="table-scroll"><table className="legacy-table"><thead><tr><th>Component</th><th>Product</th><th>Verdict</th><th>Team</th><th>Action status</th><th>Latest comment</th><th>Updated</th><th>Audit history</th></tr></thead><tbody>
             {latestFindings.map(row => {
               const expanded = expandedFindingId === row.id;
               const history = historyByFinding[row.id] || [];
@@ -692,7 +692,7 @@ function DashboardPage({ user, onNavigate }) {
                   <td><StatusPill value={row.status || "Open"} /></td><td>{row.notes || "—"}</td><td>{formatDate(row.updatedAt)}</td>
                   <td><button className="legacy-link-button" type="button" aria-expanded={expanded} onClick={() => toggleFindingHistory(row)}>{expanded ? "Hide history" : "View history"}</button></td>
                 </tr>
-                {expanded && <tr key={row.id + "-audit"} className="legacy-history-row"><td colSpan={9}>
+                {expanded && <tr key={row.id + "-audit"} className="legacy-history-row"><td colSpan={8}>
                   <section className="legacy-history-expanded" aria-label={"Audit history for " + (row.cve || row.advisoryId || row.id)}>
                     <div className="legacy-history-heading"><div><strong>Remediation audit history · {row.cve || row.advisoryId || row.id}</strong><p>Ownership, status, comments and patch changes recorded for this finding.</p></div>
                       <span className="legacy-history-current">Current status <StatusPill value={row.status || "Open"} /></span>
