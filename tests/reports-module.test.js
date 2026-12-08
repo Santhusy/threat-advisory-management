@@ -104,3 +104,23 @@ test('report snapshot calculation handles populated CVE, severity, EPSS and inve
   assert.equal(result.completeInventory, 2);
   assert.equal(result.incompleteInventory, 1);
 });
+
+test('inventory coverage reports CPE/PURL identifier gaps, ownership gaps and lifecycle dates without inventing lifecycle data', () => {
+  const today = new Date().toISOString().slice(0, 10);
+  const future = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
+  const later = new Date(Date.now() + 180 * 86400000).toISOString().slice(0, 10);
+  const db = { advisories: [], results: [], inventory: [
+    { id: 'past', product: 'A', component: 'lib-a', version: '1.0', environment: 'Prod', teamId: 't1', cpe: 'cpe:2.3:a:vendor:lib-a:*:*:*:*:*:*:*:*', endOfLifeDate: '2020-01-01' },
+    { id: 'soon', product: 'A', component: 'lib-b', version: '2.0', environment: 'Prod', teamId: 't1', purl: 'pkg:npm/lib-b@2.0', endOfSupportDate: future, spocId: 'u1' },
+    { id: 'later', product: 'B', component: 'lib-c', version: '3.0', environment: 'Test', teamId: 't2', cpe: 'cpe:2.3:a:vendor:lib-c:*:*:*:*:*:*:*:*', endOfLifeDate: later }
+  ], onPremInventory: [] };
+  const result = createReportingService({ getDb: () => db, saveDb: () => {} }).reportsMetricSnapshot();
+  assert.equal(result.eolExpired, 1);
+  assert.equal(result.eolUpcoming, 1);
+  assert.equal(result.eolScheduled, 1);
+  assert.equal(result.eolUnknown, 0);
+  assert.equal(result.missingIdentifiers, 0);
+  assert.equal(result.missingCpe, 1);
+  assert.equal(result.missingPurl, 1);
+  assert.equal(result.missingSpoc, 2);
+});
