@@ -87,8 +87,91 @@ export default function ModulePage({ pageId, user }) {
     case "users": return admin ? <AdministrationPage user={user} initialTab="users" /> : <EmptyRows>Administrator access is required for User Management.</EmptyRows>;
     case "configurations": return superAdmin ? <AdministrationPage user={user} initialTab="settings" /> : <EmptyRows>Super Admin access is required for Configurations.</EmptyRows>;
     case "reports": return admin ? <ReportsPage user={user} /> : <EmptyRows>Administrator access is required for Reports.</EmptyRows>;
+    case "system-health": return admin ? <SystemHealthPage /> : <EmptyRows>Administrator access is required for System Health.</EmptyRows>;
     default: return <EmptyRows>This module is not available.</EmptyRows>;
   }
+}
+
+
+function SystemHealthPage() {
+  const [health, setHealth] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState("");
+
+  const load = useCallback(async (quiet = false) => {
+    if (quiet) setRefreshing(true); else setLoading(true);
+    setError("");
+    try { setHealth(await api("/api/admin/system-health")); }
+    catch (requestError) { setError(shortError(requestError)); }
+    finally { setLoading(false); setRefreshing(false); }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    let inFlight = false;
+    const refresh = async () => {
+      if (!active || inFlight || document.visibilityState !== "visible") return;
+      inFlight = true;
+      try {
+        const result = await api("/api/admin/system-health");
+        if (active) { setHealth(result); setError(""); }
+      } catch (requestError) {
+        if (active) setError(shortError(requestError));
+      } finally { inFlight = false; if (active) setLoading(false); }
+    };
+    void refresh();
+    const timer = window.setInterval(refresh, 30000);
+    const onVisibility = () => { if (document.visibilityState === "visible") void refresh(); };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => { active = false; window.clearInterval(timer); document.removeEventListener("visibilitychange", onVisibility); };
+  }, []);
+
+  const status = value => value === true || value === "healthy" ? "Healthy" : value === false || value === "unhealthy" ? "Attention required" : value || "Unknown";
+  const tone = value => value === true || value === "healthy" ? "success" : value === false || value === "unhealthy" ? "danger" : "neutral";
+  const checks = health ? [
+    { name: "Application process", value: status(health.application?.status), detail: health.application?.uptimeSeconds != null ? "Uptime " + Math.floor(health.application.uptimeSeconds / 60) + " minutes" : "Process status" },
+    { name: "Database", value: status(health.database?.connected), detail: health.database?.lastQueryDurationMs != null ? "Last query " + health.database.lastQueryDurationMs + " ms" : health.database?.error || health.database?.mode || "Database connection" },
+    { name: "Persistence queue", value: health.database?.pendingWrites ? "Pending writes" : "No pending writes", detail: health.database?.lastPersistedAt ? "Last persisted " + dateLabel(health.database.lastPersistedAt) : "Persistence timestamp unavailable" },
+    { name: "Feed scheduler", value: status(health.feeds?.schedulerEnabled), detail: "Last feed run " + dateLabel(health.feeds?.lastRun) },
+    { name: "Impact scan", value: health.impactScan?.status || "Unknown", detail: health.impactScan?.lastError || "Last completed " + dateLabel(health.impactScan?.lastCompletedAt) },
+    { name: "Inventory worker", value: health.inventoryWorker?.active ? "Processing" : "Idle", detail: health.inventoryWorker?.activeJobId ? "Active job " + health.inventoryWorker.activeJobId : "No active job" }
+  ] : [];
+
+  return <section className="legacy-module-page">
+    <PageHeading eyebrow="PLATFORM OPERATIONS" title="System Health" description="Operational status for the application, database, feeds and background processing."
+      actions={<button className="primary-button" type="button" onClick={() => load(true)} disabled={refreshing}>{refreshing ? "Refreshing…" : "Refresh now"}</button>} />
+    <ModuleError error={error} retry={() => load(false)} />
+    {loading && !health ? <ModuleLoading label="Checking platform health…" /> : <>
+      {health && <div className="legacy-kpi-grid">
+        <article className="legacy-kpi-card"><label>Application version</label><strong>{health.application?.version || "Not set"}</strong></article>
+        <article className="legacy-kpi-card"><label>Commit</label><strong title={health.application?.commit || ""}>{health.application?.commit?.slice(0, 8) || "Not set"}</strong></article>
+        <article className="legacy-kpi-card"><label>Feed sources</label><strong>{Number(health.feeds?.sourceCount || 0).toLocaleString()}</strong></article>
+        <article className="legacy-kpi-card"><label>Feed refresh</label><strong>{health.feeds?.running ? "Running" : health.feeds?.lastRun ? "Completed" : "Not run"}</strong></article>
+        <article className="legacy-kpi-card"><label>Database reconnects</label><strong>{Number(health.database?.reconnectCount || 0).toLocaleString()}</strong></article>
+        <article className="legacy-kpi-card"><label>Pending DB writes</label><strong>{Number(health.database?.pendingDocuments || 0).toLocaleString()}</strong></article>
+      </div>}
+      <Card title="Service checks" description="Automatically refreshed every 30 seconds while this page is visible.">
+        {checks.length ? <DataTable columns={[
+          { key: "name", label: "Service" },
+          { key: "value", label: "Status", render: row => <StatusTag value={row.value} /> },
+          { key: "detail", label: "Details" }
+        ]} rows={checks} rowKey="name" /> : <EmptyRows>Health information is not available.</EmptyRows>}
+      </Card>
+      <Card title="Feed activity" description="Latest recorded feed refresh activity.">
+        <DataTable columns={[
+          { key: "source", label: "Source" }, { key: "time", label: "Last run", render: row => dateLabel(row.time) },
+          { key: "added", label: "Added" }, { key: "updated", label: "Updated" }, { key: "removed", label: "Removed" }
+        ]} rows={health?.feeds?.history || []} empty="No feed history is available." />
+      </Card>
+      <Card title="Recent operational errors" description="Errors currently exposed by existing scheduler and persistence status.">
+        {health?.errors?.length ? <DataTable columns={[
+          { key: "area", label: "Area" }, { key: "message", label: "Error" }, { key: "time", label: "Recorded" }
+        ]} rows={health.errors} /> : <EmptyRows>No recent errors are currently reported by the monitored services.</EmptyRows>}
+      </Card>
+      <p className="module-muted">Deployment time is shown only when the hosting environment supplies a deployment timestamp. Health checks are diagnostic and do not modify application data.</p>
+    </>}
+  </section>;
 }
 
 function ProductManagementPage({ user, initialTab }) {
