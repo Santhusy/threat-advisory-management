@@ -663,6 +663,8 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
     return component?'component:'+product+'|'+component:'result:'+String(row.id||'');
    };
    const uniqueComponentCount=rows=>new Set(rows.map(componentKey)).size;
+   const currentInventoryIds=new Set([...inventory,...onPremInventory]
+    .map(item=>String(item.id||'').trim()).filter(Boolean));
    const recentResults=[...results].filter(row=>
     ['IMPACTED','LIKELY IMPACTED','VERIFY MATCH'].includes(String(row.verdict||'').toUpperCase())||row.status==='Verified Patched'
    ).sort((left,right)=>Date.parse(right.updatedAt||0)-Date.parse(left.updatedAt||0)).slice(0,30).map(row=>({
@@ -765,13 +767,13 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
      needsReview:uniqueComponentCount(results.filter(row=>['LIKELY IMPACTED','VERIFY MATCH'].includes(String(row.verdict||'').toUpperCase()))),
      verifiedPatched:uniqueComponentCount(results.filter(row=>String(row.status||'').toLowerCase()==='verified patched')),
      awaitingVerification:uniqueComponentCount(results.filter(row=>['patch applied','validation pending'].includes(String(row.status||'').toLowerCase()))),
-     naComponents:new Set(results.filter(row=>String(row.status||'').trim().toUpperCase()==='N/A').map(row=>{
+     // Count only N/A findings linked to inventory records that still exist.
+     // Historical/orphaned results remain available in Impact Results but do not
+     // inflate the current-inventory dashboard KPI.
+     naComponents:new Set(results.filter(row=>{
       const inventoryId=String(row.inventoryItemId||'').trim();
-      if(inventoryId)return 'inventory:'+inventoryId;
-      const productId=String(row.productId||'').trim();
-      const componentId=String(row.componentId||row.component||'').trim().toLowerCase();
-      return productId||componentId?'component:'+(productId||String(row.product||'').trim().toLowerCase())+'|'+componentId:'result:'+String(row.id||'');
-     })).size
+      return inventoryId&&currentInventoryIds.has(inventoryId)&&String(row.status||'').trim().toUpperCase()==='N/A';
+     }).map(row=>'inventory:'+String(row.inventoryItemId).trim())).size
     },
     teams:teams.map(team=>({id:team.id,name:team.name||'Unassigned'})),
     teamStatusSummary,
