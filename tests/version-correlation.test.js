@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { verCmp, assess, wildcardMatch } = require('../src/domain/versioning');
-const { impactIdentityKeys } = require('../src/services/impact-scanner');
+const { impactIdentityKeys, impactIdentityMatch } = require('../src/services/impact-scanner');
 
 test('semantic version comparison handles numeric segments, prereleases and build metadata', () => {
   assert.equal(verCmp('v3.0.10', '3.0.9'), 1);
@@ -40,4 +40,11 @@ test('PURL identity extraction retains namespace and decoded scoped package alia
   assert.ok(keys.includes('@angular/core'));
   assert.ok(keys.includes('angular/core'));
   assert.ok(keys.includes('core'));
+});
+
+test('identity confidence distinguishes canonical identifiers from alias-only matches', () => {
+  assert.equal(impactIdentityMatch({ component: 'OpenSSL' }, { component: 'OpenSSL' }), 'Exact');
+  assert.equal(impactIdentityMatch({ vendor: 'Google', product: 'Chrome', component: 'Chrome', aliases: 'Google Chrome' }, { component: 'Google Chrome' }), 'Partial');
+  assert.equal(impactIdentityMatch({ purl: 'pkg:npm/lodash@4.17.20' }, { purl: 'pkg:npm/lodash@4.17.21' }), 'Exact');
+  assert.equal(impactIdentityMatch({ cpe: 'cpe:2.3:a:openssl:openssl:*:*:*:*:*:*:*:*' }, { cpe: 'cpe:2.3:a:openssl:openssl:*:*:*:*:*:*:*:*' }), 'Exact');
 });
