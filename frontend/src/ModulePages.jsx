@@ -1811,7 +1811,7 @@ function ReportsPage({ user }) {
             <DataTable columns={[{ key: "period", label: "Period" }, { key: "open", label: "Open backlog" }, { key: "critical", label: "Critical" }, { key: "high", label: "High" }, { key: "slaOverdue", label: "SLA overdue" }, { key: "slaDueSoon", label: "SLA due soon" }, { key: "snapshotDate", label: "Snapshot date" }]} rows={trendHistory} />
           </Card>
           <Card title="Period-wise trend details" description={"Audit event counts and saved snapshot metrics · " + dateRange.from + " to " + dateRange.to}>
-            <DataTable columns={[{ key: "period", label: "Period" }, { key: "identified", label: "New findings" }, { key: "patched", label: "Verified patched" }, { key: "open", label: "Open backlog" }, { key: "critical", label: "Critical" }, { key: "high", label: "High" }, { key: "snapshotDate", label: "Snapshot date" }]} rows={trendHistory} />
+            <DataTable columns={[{ key: "period", label: "Period" }, { key: "identified", label: "New findings" }, { key: "patched", label: "Verified patched" }, { key: "open", label: "Open backlog" }, { key: "critical", label: "Critical" }, { key: "high", label: "High" }, { key: "slaOverdue", label: "SLA overdue" }, { key: "slaDueSoon", label: "SLA due soon" }, { key: "snapshotDate", label: "Snapshot date" }]} rows={trendHistory} />
           </Card>
         </> : <>
           <div className="metric-grid module-metrics">
