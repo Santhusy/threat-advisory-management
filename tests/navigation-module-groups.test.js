@@ -39,6 +39,18 @@ test('React page routing uses module components instead of legacy DOM page contr
   ]) assert.ok(app.includes(marker), 'Missing React module route: ' + marker);
 });
 
+test('Product Inventory no longer exposes CSV bulk upload or SBOM import', () => {
+  const frontend = readFrontendSource();
+  const server = readServerSource();
+  assert.equal(frontend.includes('Bulk inventory upload'), false);
+  assert.equal(frontend.includes('Upload and analyze'), false);
+  assert.equal(frontend.includes('SBOM import'), false);
+  assert.equal(frontend.includes('Preview SBOM'), false);
+  assert.equal(frontend.includes('Import and analyze'), false);
+  assert.equal(server.includes("u.pathname==='/api/inventory-upload'"), false);
+  assert.equal(server.includes('parseCsv'), false);
+});
+
 test('Analyst Assistant is removed from navigation and React page routing', async () => {
   const frontend = readFrontendSource();
   const server = readServerSource();
