@@ -24,7 +24,6 @@ test('inventory changes are saved with durable per-component jobs', () => {
   assert.ok(server.includes('persistInventoryAndQueueImpact'));
   assert.ok(server.includes("persistInventoryAndQueueImpact(added,'inventory-add')"));
   assert.ok(server.includes("persistInventoryAndQueueImpact([item],'inventory-update')"));
-  assert.ok(server.includes("persistInventoryAndQueueImpact(added,'inventory-csv-upload')"));
   assert.ok(server.includes("persistDocumentAndEnqueueImpactJobs('workspace',db,jobs)"));
   assert.ok(store.includes('CREATE TABLE IF NOT EXISTS threavise_impact_jobs'));
   assert.ok(store.includes('FOR UPDATE SKIP LOCKED'));
@@ -40,15 +39,15 @@ test('feed refresh and inventory analysis remain independent and coordinate scan
   assert.ok(feedIngestion.includes("queueImpactScan({source:'feed-refresh'})"));
 });
 
-test('React Product Inventory uploads CSV and polls durable component analysis status', () => {
-  assert.ok(frontend.includes('async function uploadCsv(event)'));
-  assert.ok(frontend.includes('api("/api/inventory-upload"'));
-  assert.ok(frontend.includes('const csv = await upload.file.text()'));
-  assert.ok(frontend.includes('Impact analysis has been queued automatically.'));
+test('React Product Inventory supports manual component management and polls durable analysis status', () => {
+  assert.equal(frontend.includes('async function uploadCsv(event)'), false);
+  assert.equal(frontend.includes('Bulk inventory upload'), false);
+  assert.equal(frontend.includes('SBOM import'), false);
   assert.ok(frontend.includes('api("/api/inventory-analysis-status?ids="'));
   assert.ok(frontend.includes('analysisStatus'));
+  assert.ok(server.includes("persistInventoryAndQueueImpact(added,'inventory-add')"));
+  assert.ok(server.includes("persistInventoryAndQueueImpact([item],'inventory-update')"));
 });
-
 test('inventory scan jobs persist the due time and resume after restart', () => {
   assert.ok(scheduler.includes('settings.impactScanJobStatus=impactScanStatusSnapshot()'));
   assert.ok(scheduler.includes('restoredImpactScanJob'));
