@@ -117,7 +117,13 @@ function createPostgresStateStore(options = {}) {
   if (!connectionString) return createDisabledStore();
 
   const createClient = options.createClient || ((url, clientOptions) => {
-    const postgres = require('postgres');
+    // postgres@4 is ESM-only. Node.js 20.19+ exposes its default export to
+    // CommonJS require(); keep the factory compatible with injected test clients.
+    const postgresModule = require('postgres');
+    const postgres = postgresModule.default || postgresModule;
+    if (typeof postgres !== 'function') {
+      throw new TypeError('The postgres package did not expose a usable client factory.');
+    }
     return postgres(url, clientOptions);
   });
 
