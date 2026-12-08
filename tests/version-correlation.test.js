@@ -47,4 +47,5 @@ test('identity confidence distinguishes canonical identifiers from alias-only ma
   assert.equal(impactIdentityMatch({ vendor: 'Google', product: 'Chrome', component: 'Chrome', aliases: 'Google Chrome' }, { component: 'Google Chrome' }), 'Partial');
   assert.equal(impactIdentityMatch({ purl: 'pkg:npm/lodash@4.17.20' }, { purl: 'pkg:npm/lodash@4.17.21' }), 'Exact');
   assert.equal(impactIdentityMatch({ cpe: 'cpe:2.3:a:openssl:openssl:*:*:*:*:*:*:*:*' }, { cpe: 'cpe:2.3:a:openssl:openssl:*:*:*:*:*:*:*:*' }), 'Exact');
+  assert.equal(impactIdentityMatch({ cpe: 'cpe:2.3:a:openssl:openssl:3.0.0:*:*:*:*:*:*:*' }, { cpe: 'cpe:2.3:a:openssl:openssl:3.0.1:*:*:*:*:*:*:*' }), 'Exact');
 });
