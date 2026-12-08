@@ -1066,7 +1066,7 @@ function ImpactResultsPage({ user }) {
 
       <div className="impact-results-toolbar content-card">
         <div className="impact-results-toolbar-title">
-          <div><h2>Impact findings</h2><p>{total.toLocaleString()} finding(s) · CVSS, EPSS, CISA KEV and remediation tracking</p></div>
+          <div><h2>Impact findings</h2><p>{total.toLocaleString()} component group(s) · associated CVEs, CVSS, EPSS, CISA KEV and remediation tracking</p></div>
           <span className="impact-results-count">{total.toLocaleString()} total</span>
         </div>
         <div className="impact-results-filters">
@@ -1105,7 +1105,7 @@ function ImpactResultsPage({ user }) {
         </div>
       </div>
 
-      <Card title="Findings register" description={loading ? "Retrieving the latest team-scoped findings…" : "Showing " + from.toLocaleString() + "–" + to.toLocaleString() + " of " + total.toLocaleString() + " findings"}>
+      <Card title="Findings register" description={loading ? "Retrieving the latest team-scoped findings…" : "Showing " + from.toLocaleString() + "–" + to.toLocaleString() + " of " + total.toLocaleString() + " component groups"}>
         {loading ? <ModuleLoading label="Loading Impact Results…" /> : result.items.length ? (
           <div className="table-scroll impact-results-table-scroll">
             <table className="impact-results-table">
@@ -1163,7 +1163,7 @@ function ImpactResultsPage({ user }) {
           </div>
         ) : <EmptyRows>{query || verdict || teamId ? "No impact results match the selected filters." : "No impact results are available yet. Add product components to the inventory and run an impact scan."}</EmptyRows>}
         <div className="pagination-row impact-pagination">
-          <span>Showing {from.toLocaleString()}–{to.toLocaleString()} of {total.toLocaleString()} records · {pageSize} per page</span>
+          <span>Showing {from.toLocaleString()}–{to.toLocaleString()} of {total.toLocaleString()} component groups · {pageSize} per page</span>
           <div><button type="button" className="secondary-button" disabled={page <= 1 || loading} onClick={() => setPage(value => Math.max(1, value - 1))}>Previous</button>
             <span className="impact-page-number">Page {page} of {pageCount}</span>
             <button type="button" className="secondary-button" disabled={page >= pageCount || loading} onClick={() => setPage(value => Math.min(pageCount, value + 1))}>Next</button>
