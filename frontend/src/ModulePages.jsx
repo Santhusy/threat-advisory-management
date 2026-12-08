@@ -965,7 +965,7 @@ function ImpactResultsPage({ user }) {
                 <th>CVSS</th><th>EPSS</th><th>EPSS percentile</th><th>CISA KEV</th><th>Priority</th>
                 <th>Matched item</th><th>Version check</th><th>Verdict</th><th>Details</th>
                 <th>Assigned team</th><th>Assigned SPOC / assignee</th><th>Patch verification</th>
-                <th>Patched version</th><th>Action status</th><th>Comment / update</th><th>Save</th>
+                <th>Remediation SLA</th><th>Patched version</th><th>Action status</th><th>Comment / update</th><th>Save</th>
               </tr></thead>
               <tbody>{result.items.map(row => {
                 const draft = findingDraft(row);
@@ -982,6 +982,7 @@ function ImpactResultsPage({ user }) {
                     <td><button type="button" className="text-button" onClick={() => showDetails(row)}>View details</button></td>
                     <td>{teamLabel(row)}</td><td>{assigneeLabel(row)}</td>
                     <td><div>{row.patchVerificationStatus || "Not submitted"}</div><small className="impact-vendor-fixed">Vendor fixed: {row.fixed || "Unknown"}</small></td>
+                    <td><StatusTag value={row.sla?.state || "Unconfigured"} /><small className="impact-vendor-fixed">{row.sla?.dueAt ? "Due: " + dateLabel(row.sla.dueAt).split(",")[0] : "Due date unavailable"}</small></td>
                     <td><input className="impact-inline-input" aria-label={"Patched version for " + (row.cve || row.id)} disabled={!writable} value={draft.patchedVersion} onChange={event => updateDraft(row, "patchedVersion", event.target.value)} placeholder="Patched version" /></td>
                     <td><select className="impact-inline-select" aria-label={"Remediation status for " + (row.cve || row.id)} disabled={!writable} value={draft.status} onChange={event => updateDraft(row, "status", event.target.value)}>
                       {availableStatuses.map(status => <option key={status} value={status} disabled={status === "Verified Patched"}>{status}</option>)}
@@ -1016,6 +1017,7 @@ function ImpactResultsPage({ user }) {
               <div><span>Inventory version</span><strong>{selectedFinding.version || "Not provided"}</strong></div>
               <div><span>Team-reported patched version</span><strong>{selectedFinding.patchedVersion || "Not reported"}</strong></div>
               <div><span>Patch verification</span><strong>{selectedFinding.patchVerificationStatus || selectedFinding.status || "Not submitted"}</strong></div>
+              <div><span>Remediation SLA</span><strong>{selectedFinding.sla?.state || "Unconfigured"}{selectedFinding.sla?.dueAt ? " · Due " + dateLabel(selectedFinding.sla.dueAt) : ""}</strong></div>
               <div><span>Affected versions</span><strong>{selectedFinding.affected || "Not available"}</strong></div>
               <div><span>Fixed version</span><strong>{selectedFinding.fixed || "Not available"}</strong></div>
               <div><span>Exploitation status</span><strong>{kevLabel(selectedFinding.kev) === "Yes" ? "Listed in CISA KEV" : "No KEV listing recorded"}</strong></div>
