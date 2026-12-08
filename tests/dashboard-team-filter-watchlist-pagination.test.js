@@ -170,3 +170,18 @@ test('dashboard summary uses the shared elevated-role check for on-prem inventor
   assert.match(route, /const onPremInventory=[\s\S]*?filter\(row=>\s*isElevated\|\|/);
   assert.equal(route.includes('isSuperAdmin'), false);
 });
+
+test('dashboard latest findings sort helper is initialized before sorting and logout returns to login immediately', () => {
+  const app = readFrontendSource();
+  const helperIndex = app.indexOf('const teamName = id => teams.find');
+  const sortIndex = app.indexOf('const latestFindings = latestFindingBase.filter');
+  assert.ok(helperIndex >= 0 && sortIndex >= 0 && helperIndex < sortIndex,
+    'teamName must be initialized before the latest findings sort callback can execute');
+  const logoutIndex = app.indexOf('const handleLogout = useCallback((reason = "") =>');
+  const logoutEnd = app.indexOf('  }, []);', logoutIndex);
+  const logout = app.slice(logoutIndex, logoutEnd);
+  assert.ok(logout.indexOf('clearToken();') < logout.indexOf('api("/api/logout"'),
+    'local credentials must be cleared before the server logout request');
+  assert.ok(logout.indexOf('setUser(null);') < logout.indexOf('api("/api/logout"'),
+    'the login page must render without waiting for the server logout request');
+});
