@@ -14,7 +14,8 @@ function createFeedRefreshScheduler(dependencies = {}) {
     getImpactScanScheduler,
     setIntervalImpl = setInterval,
     clearIntervalImpl = clearInterval,
-    setTimeoutImpl = setTimeout
+    setTimeoutImpl = setTimeout,
+    clearTimeoutImpl = clearTimeout
   } = dependencies;
 
   if (typeof getSettings !== 'function' || typeof saveSettings !== 'function' ||
@@ -23,6 +24,7 @@ function createFeedRefreshScheduler(dependencies = {}) {
   }
 
   let feedTimer = null;
+  let feedRetryTimer = null;
   let dailyEpssTimer = null;
 
   function configureDailyEpssSync() {
@@ -84,7 +86,9 @@ function createFeedRefreshScheduler(dependencies = {}) {
 
   function configureAutoRefresh() {
     if (feedTimer) clearIntervalImpl(feedTimer);
+    if (feedRetryTimer) clearTimeoutImpl(feedRetryTimer);
     feedTimer = null;
+    feedRetryTimer = null;
     const settings = getSettings();
     settings.nextFeedRun = settings.autoRefresh
       ? new Date(Date.now() + Math.max(15, Number(settings.refreshMinutes) || 15) * 60000).toISOString()
@@ -97,7 +101,13 @@ function createFeedRefreshScheduler(dependencies = {}) {
       const impactScanScheduler = getImpactScanScheduler();
       if (isFeedRunBusy() || impactScanScheduler.status().running) return;
       if (impactScanScheduler.isActive()) {
-        feedTimer = setTimeoutImpl(configureAutoRefresh, 60000);
+        if (!feedRetryTimer) {
+          feedRetryTimer = setTimeoutImpl(() => {
+            feedRetryTimer = null;
+            configureAutoRefresh();
+          }, 60000);
+          if (feedRetryTimer?.unref) feedRetryTimer.unref();
+        }
         return;
       }
 

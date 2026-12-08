@@ -64,7 +64,11 @@ test('feed refresh has priority and scan scheduling resumes only after feed comp
   assert.ok(server.includes('impactScanScheduler.isActive()'));
   assert.ok(server.includes('impactScanScheduler.status().running'));
   assert.ok(feedScheduler.includes('impactScanScheduler.isActive()'));
-  assert.ok(feedScheduler.includes('setTimeoutImpl(configureAutoRefresh, 60000)'));
+  assert.ok(feedScheduler.includes('let feedRetryTimer = null;'));
+  assert.ok(feedScheduler.includes('if (!feedRetryTimer)'));
+  assert.ok(feedScheduler.includes('feedRetryTimer = null;'));
+  assert.ok(feedScheduler.includes('configureAutoRefresh();'));
+  assert.equal(feedScheduler.includes('feedTimer = setTimeoutImpl(configureAutoRefresh, 60000)'), false);
   assert.ok(feedScheduler.includes('impactScanScheduler.status().running'));
 });
 
