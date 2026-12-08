@@ -336,6 +336,37 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
   }))return;
   if(req.method==='POST'&&u.pathname==='/api/password/forgot'){if(!smtpIsConfigured())return send(res,503,{error:'Password recovery email is not configured. Contact a Super Admin.'});const b=await body(req),email=norm(b.email);if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return send(res,400,{error:'Enter a valid registered email address.'});const user=users.find(x=>norm(x.email)===email&&x.active!==false);if(!user)return send(res,200,{ok:true,message:'If the account exists, a recovery code will be sent.'});const old=passwordResetChallenges[email];if(old&&Date.now()-Number(old.lastSentAt||0)<60000)return send(res,429,{error:'Please wait one minute before requesting another OTP.'});const otp=String(crypto.randomInt(0,1000000)).padStart(6,'0');passwordResetChallenges[email]={digest:otpDigest(email,otp),expiresAt:Date.now()+600000,attempts:0,lastSentAt:Date.now()};persistPasswordResets();try{await sendApplicationEmail(email,'Threavise password reset','Your password reset code is '+otp+'. It expires in 10 minutes. If you did not request this, ignore this email.');return send(res,200,{ok:true,message:'If the account exists, a recovery code will be sent.'})}catch(error){delete passwordResetChallenges[email];persistPasswordResets();console.error('Password reset email delivery failed:',error.message);return send(res,502,{error:'Unable to send the recovery email. Contact a Super Admin.'})}}
   if(req.method==='POST'&&u.pathname==='/api/password/reset'){const b=await body(req),email=norm(b.email),entry=passwordResetChallenges[email],otp=String(b.otp||'').trim(),password=String(b.newPassword||'');if(!entry||Number(entry.expiresAt)<Date.now())return send(res,400,{error:'Recovery code is invalid or expired. Request a new code.'});if(Number(entry.attempts)>=5){delete passwordResetChallenges[email];persistPasswordResets();return send(res,429,{error:'Too many incorrect OTP attempts. Request a new code.'})}if(!/^[0-9]{6}$/.test(otp)||!crypto.timingSafeEqual(Buffer.from(entry.digest,'hex'),Buffer.from(otpDigest(email,otp),'hex'))){entry.attempts=Number(entry.attempts||0)+1;persistPasswordResets();return send(res,400,{error:'Incorrect recovery code.'})}if(password.length<10)return send(res,400,{error:'New password must be at least 10 characters.'});const user=users.find(x=>norm(x.email)===email&&x.active!==false);if(!user)return send(res,400,{error:'Account is not available.'});Object.assign(user,hash(password));write(USERS,users);delete passwordResetChallenges[email];persistPasswordResets();await revokeSessionsForUser(user.id);return send(res,200,{ok:true,message:'Password reset successfully. Sign in with your new password.'})}
+
+  if(req.method==='GET'&&u.pathname==='/api/admin/system-health'){
+   const healthUser=cachedSessionUser(req);
+   if(!healthUser)return sendHttp(res,401,{error:'Your session is unavailable. Sign in again.'},{'cache-control':'no-store'});
+   if(!['admin','superadmin'].includes(String(healthUser.role||'').toLowerCase()))return sendHttp(res,403,{error:'Administrator access is required.'},{'cache-control':'no-store'});
+   const storeStatus=postgresStateStore.getStatus();
+   let database={connected:false,mode:storeStatus.mode,pendingWrites:postgresStateStore.hasPendingWrites(),pendingDocuments:storeStatus.pendingDocuments||0,relationalPending:!!storeStatus.relationalPending,lastPersistedAt:storeStatus.lastPersistedAt||null,lastQueryDurationMs:storeStatus.lastQueryDurationMs??null,reconnectCount:storeStatus.reconnectCount||0,lastError:storeStatus.lastError||''};
+   if(!postgresStateStore.enabled)database.error='DATABASE_URL is not configured; JSON-file storage is active.';
+   else if(postgresStateStore.isInitialized()){
+    try{const probe=await postgresStateStore.checkHealth({timeoutMs:4000});database={...database,...probe,connected:!!probe.connected};}
+    catch(error){database.error=String(error.message||error);}
+   }
+   const impact=impactScanScheduler?.snapshot?.()||{};
+   const feed=feedRefreshSnapshot();
+   const feedHistory=(Array.isArray(db.feedLog)?db.feedLog:[]).slice(0,8).map(entry=>({source:String(entry.source||'Threat feed refresh'),time:entry.time||null,added:Number(entry.added)||0,updated:Number(entry.updated)||0,removed:Number(entry.removed)||0}));
+   const sources=[...(settings.customSources||[]),...(settings.rssFeeds||[])];
+   const errors=[];
+   if(database.error)errors.push({area:'Database',message:database.error,time:new Date().toISOString()});
+   if(feed.lastError)errors.push({area:'Threat feeds',message:String(feed.lastError).slice(0,500),time:feed.lastCompletedAt||null});
+   if(impact.lastError)errors.push({area:'Impact scan',message:String(impact.lastError).slice(0,500),time:impact.lastCompletedAt||null});
+   if(settings.epssLastStatus==='Failed'&&settings.epssLastError)errors.push({area:'EPSS synchronization',message:String(settings.epssLastError).slice(0,500),time:settings.epssLastSync||null});
+   return sendHttp(res,200,{
+    application:{status:'healthy',uptimeSeconds:Math.floor(process.uptime()),version:process.env.npm_package_version||'Not set',commit:process.env.RENDER_GIT_COMMIT||process.env.GITHUB_SHA||process.env.COMMIT_SHA||'',deployedAt:process.env.RENDER_DEPLOYED_AT||process.env.DEPLOYED_AT||null},
+    database,
+    feeds:{running:!!feed.running,lastRun:settings.lastFeedRun||feed.lastCompletedAt||null,nextRun:settings.nextFeedRun||null,schedulerEnabled:!!settings.autoRefresh,sourceCount:sources.length,history:feedHistory,epss:{status:settings.epssLastStatus||'Not run',lastSync:settings.epssLastSync||null,nextSync:settings.epssNextSync||null,error:settings.epssLastError||''}},
+    impactScan:{status:impact.status||'Idle',queued:!!impact.queued,running:!!impact.running,progress:Number(impact.progress)||0,lastCompletedAt:impact.lastCompletedAt||null,lastError:impact.lastError||''},
+    inventoryWorker:{active:!!inventoryImpactWorker?.isActive?.(),activeJobId:inventoryImpactWorker?.activeJobId?.()||''},
+    errors
+   },{'cache-control':'no-store'});
+  }
+
   if(req.method==='GET'&&u.pathname==='/api/admin/storage-health'){
    // This diagnostic must not depend on a fresh database session lookup:
    // its purpose is to report when the database connection itself is unavailable.

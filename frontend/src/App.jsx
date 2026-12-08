@@ -13,6 +13,7 @@ const NAV_ITEMS = [
   { id: "priority", label: "Risk Prioritization", icon: "⚑", admin: true },
   { id: "teams", label: "Team Management", icon: "◫", admin: true },
   { id: "reports", label: "Reports", icon: "▥", admin: true },
+  { id: "system-health", label: "System Health", icon: "◉", admin: true },
   { id: "configurations", label: "Configurations", icon: "⚙", superAdmin: true }
 ];
 
