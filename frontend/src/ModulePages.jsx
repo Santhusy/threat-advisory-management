@@ -910,7 +910,7 @@ function ImpactResultsPage({ user }) {
       try {
         const response = await api("/api/impact-results?" + qs, { signal: controller.signal });
         if (controller.signal.aborted || requestId !== requestSequence.current) return;
-        const items = Array.isArray(response?.items) ? response.items.map(row => ({ ...row, status: row.status === "Patched" ? "Patch Applied" : row.status })) : [];
+        const items = Array.isArray(response?.items) ? response.items.map(row => ({ ...row, status: ["Patched", "Validation Pending"].includes(row.status) ? "Patch Applied" : row.status })) : [];
         const total = Number.isFinite(Number(response?.total)) ? Number(response.total) : items.length;
         setResult({ ...response, items, total, page: Number(response?.page) || page, pageSize: Number(response?.pageSize) || pageSize });
         setDrafts(current => {
