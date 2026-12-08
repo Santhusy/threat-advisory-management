@@ -12,7 +12,7 @@ function createTeamAccessService({ getDb, getTeams, getSettings, norm, cleanUser
 
   function teamScopedResults(user) {
     const db = getDb();
-    if (isCrossTeamUser(user)) return (db.results || []).map(row => row.status === 'Patched' ? { ...row, status: 'Patch Applied' } : row);
+    if (isCrossTeamUser(user)) return (db.results || []).map(row => ['Patched', 'Validation Pending'].includes(row.status) ? { ...row, status: 'Patch Applied' } : row);
     const allowed = userTeamSet(user);
     return (db.results || []).filter(row => allowed.has(String(row.teamId || ''))).map(row => row.status === 'Patched' ? { ...row, status: 'Patch Applied' } : row);
   }
@@ -74,7 +74,6 @@ function createTeamAccessService({ getDb, getTeams, getSettings, norm, cleanUser
       total: results.length,
       patched: results.filter(row => row.status === 'Verified Patched').length,
       patchApplied: results.filter(row => row.status === 'Patch Applied').length,
-      validationPending: results.filter(row => row.status === 'Validation Pending').length,
       open: results.filter(row => ['Open', 'Acknowledged', 'In Progress'].includes(row.status || 'Open')).length
     };
 

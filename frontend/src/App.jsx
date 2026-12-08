@@ -492,7 +492,7 @@ function DashboardPage({ user, onNavigate }) {
   const grouped = Array.isArray(data?.teamStatusSummary) ? data.teamStatusSummary : [];
   const watchRows = Array.isArray(data?.watchlist) ? data.watchlist : [];
   const watchCounts = data?.watchlistCounts || {};
-  const statusOptions = [...new Set(["Open", "Acknowledged", "In Progress", "Patch Applied", "Validation Pending", "Verified Patched", "Not Affected", "Accepted risk", "False positive", "N/A", ...grouped.map(row => row.status).filter(Boolean)])];
+  const statusOptions = [...new Set(["Open", "Acknowledged", "In Progress", "Patch Applied", "Verified Patched", "Not Affected", "Accepted risk", "False positive", "N/A", ...grouped.map(row => row.status).filter(Boolean)])];
   const verdictOptions = [...new Set(["IMPACTED", "LIKELY IMPACTED", "VERIFY MATCH", "NOT AFFECTED", "NOT IMPACTED", ...grouped.map(row => row.verdict).filter(Boolean)])];
   const rows = grouped.filter(row => (!teamFilter || String(row.teamId || "") === teamFilter) && (!statusFilter || row.status === statusFilter) && (!verdictFilter || row.verdict === verdictFilter));
   const byTeam = new Map();
@@ -503,7 +503,7 @@ function DashboardPage({ user, onNavigate }) {
     if (["IMPACTED", "LIKELY IMPACTED", "VERIFY MATCH"].includes(String(row.verdict || "").toUpperCase())) {
       item.flagged += row.count;
       if (!["Verified Patched", "Not Affected", "False positive", "Accepted risk", "N/A"].includes(row.status)) item.open += row.count;
-      if (["Open", "Acknowledged", "In Progress", "Patch Applied", "Validation Pending"].includes(row.status || "Open")) item.impacted += row.count;
+      if (["Open", "Acknowledged", "In Progress", "Patch Applied"].includes(row.status || "Open")) item.impacted += row.count;
     }
     if (row.status === "Verified Patched") item.patched += row.count;
     byTeam.set(key, item);
