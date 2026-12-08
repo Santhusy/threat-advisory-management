@@ -37,6 +37,7 @@ test('PostgreSQL connection interruptions are retried without exposing credentia
   assert.ok(storeSource.includes('withConnectionRetry'));
   assert.ok(storeSource.includes("'57P01'"));
   assert.ok(storeSource.includes("'08006'"));
+  assert.ok(storeSource.includes("'CONNECTION_CLOSED'"));
   assert.ok(storeSource.includes("withConnectionRetry('get-session'"));
   assert.ok(storeSource.includes("withConnectionRetry('flush-storage'"));
   assert.ok(storeSource.includes("withConnectionRetry('claim-impact-job'"));
