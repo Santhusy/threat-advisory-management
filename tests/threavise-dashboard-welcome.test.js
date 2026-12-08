@@ -36,3 +36,13 @@ test('React navigation, module tabs and inventory controls remain available', ()
     'function ReportsPage', 'function AdministrationPage'
   ]) assert.ok(app.includes(marker), 'Missing React module element: ' + marker);
 });
+
+
+test('Dashboard removes System Health navigation and exposes accessible analytics filters', () => {
+  assert.equal(app.includes('id: "system-health"'), false);
+  assert.ok(app.includes('legacy-status-percent'));
+  assert.ok(app.includes('aria-pressed={statusFilter === row.status}'));
+  assert.ok(app.includes('aria-pressed={teamFilter === row.teamId}'));
+  assert.ok(styles.includes('.legacy-dashboard .legacy-chart-grid'));
+  assert.ok(styles.includes('html[data-theme="dark"] .legacy-dashboard .legacy-chart-grid'));
+});
