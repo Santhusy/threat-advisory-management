@@ -171,17 +171,23 @@ export default function App() {
     setBootError("");
   }, [setupRequired]);
 
-  const handleLogout = useCallback(async (reason = "") => {
-    try {
-      if (window.localStorage.getItem("tas_token")) await api("/api/logout", { method: "POST", body: {} });
-    } catch {
-      // Local sign-out must still work if the server is temporarily unavailable.
-    }
+  const handleLogout = useCallback((reason = "") => {
+    const hadSession = !!window.localStorage.getItem("tas_token");
+
+    // Clear local state first so React immediately renders the login screen.
     clearToken();
     window.localStorage.removeItem(LAST_ACTIVITY_KEY);
     setUser(null);
     setActivePage("dashboard");
+    setMobileNavOpen(false);
+    setNotificationOpen(false);
+    setNotifications([]);
     setBootError(reason);
+
+    // Server-side invalidation is best-effort and must not block the UI transition.
+    if (hadSession) {
+      void api("/api/logout", { method: "POST", body: {} }).catch(() => {});
+    }
   }, []);
 
   useEffect(() => {
