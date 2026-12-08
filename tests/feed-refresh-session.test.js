@@ -19,6 +19,20 @@ test('React API transport retains the session token on transient network and ser
   assert.ok(app.includes('api("/api/session/activity"'));
 });
 
+test('React refresh keeps the saved session on transient validation failures and defers expiry to the server', () => {
+  const app = fs.readFileSync('frontend/src/App.jsx', 'utf8');
+  const bootstrap = app.slice(app.indexOf('async function bootstrap()'), app.indexOf('    bootstrap();'));
+  assert.ok(bootstrap.includes('const identity = await api("/api/me")'));
+  assert.ok(bootstrap.includes('error.status === 401'));
+  assert.ok(bootstrap.includes('setBootFailure(true)'));
+  assert.ok(bootstrap.includes('setBootError(error.message || "Unable to validate the saved session.")'));
+  assert.equal(bootstrap.includes('Date.now() - lastActivityAt >= SESSION_IDLE_TIMEOUT_MS'), false);
+  assert.equal(bootstrap.includes('clearToken();'), true, 'only the explicit unauthorized-session branch clears the token');
+  assert.ok(app.includes('if (bootFailure) return <SessionRecoveryState detail={bootError} />'));
+  assert.ok(app.includes('Retry connection'));
+  assert.ok(app.includes('api("/api/session/activity"'));
+});
+
 test('React feed and inventory-analysis status use the API client and EPSS refresh remains locally bounded', () => {
   const frontend = readFrontendSource();
   const server = readServerSource();
