@@ -18,7 +18,8 @@ function normalizeCpe(value) {
 
 function normalizeHashes(values) {
   return (Array.isArray(values) ? values : []).map(item => {
-    const algorithm = clean(item?.alg || item?.algorithm, 30).toUpperCase();
+    const rawAlgorithm = clean(item?.alg || item?.algorithm, 30).toUpperCase();
+    const algorithm = ({ SHA1: 'SHA-1', SHA256: 'SHA-256', SHA384: 'SHA-384', SHA512: 'SHA-512' })[rawAlgorithm] || rawAlgorithm;
     const content = clean(item?.content || item?.checksumValue, 256).toLowerCase();
     if (!/^(MD5|SHA-1|SHA-256|SHA-384|SHA-512|SHA3-256|SHA3-384|SHA3-512)$/.test(algorithm)) return null;
     if (!/^[a-f0-9]{32,128}$/.test(content)) return null;
