@@ -144,7 +144,7 @@ async function auth(req){
  const u=users.find(x=>x.id===sid&&x.active!==false);
  return u?{user:u,token:t,sessionKey:key}:null;
 }
-async function requireAuth(req,res){try{const a=await auth(req);if(!a){send(res,401,{error:'Please sign in again.'});return null}return a}catch(error){console.error('Session validation failed:',error.message);send(res,503,{error:'Session validation is temporarily unavailable. Please retry.');return null}}
+async function requireAuth(req,res){try{const a=await auth(req);if(!a){send(res,401,{error:'Please sign in again.'});return null}return a}catch(error){console.error('Session validation failed:',error.message);send(res,503,{error:'Session validation is temporarily unavailable. Please retry.'});return null}}
 function cachedSessionUser(req){
  const tokenValue=cookieToken(req);
  if(!tokenValue)return null;
