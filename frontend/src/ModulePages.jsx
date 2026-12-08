@@ -3,7 +3,7 @@ import { api } from "./api.js";
 
 const ELEVATED = ["admin", "superadmin"];
 const EDIT_ROLES = ["admin", "superadmin", "analyst"];
-const RESULT_STATUSES = ["Open", "Acknowledged", "In Progress", "Patch Applied", "Validation Pending", "Not Affected", "Accepted risk", "False positive", "N/A"];
+const RESULT_STATUSES = ["Open", "Acknowledged", "In Progress", "Patch Applied", "Not Affected", "Accepted risk", "False positive", "N/A"];
 
 function elevated(user) {
   return ELEVATED.includes(String(user?.role || "").toLowerCase());
@@ -951,7 +951,7 @@ function ImpactResultsPage({ user }) {
 
   async function saveRow(row) {
     const draft = drafts[row.id] || { status: row.status || "Open", patchedVersion: row.patchedVersion || "", notes: row.notes || "" };
-    if (["Patch Applied", "Validation Pending"].includes(draft.status) && !String(draft.patchedVersion || "").trim()) {
+    if (["Patch Applied"].includes(draft.status) && !String(draft.patchedVersion || "").trim()) {
       setError("Enter the patched version before submitting this remediation status.");
       return;
     }
