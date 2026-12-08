@@ -159,7 +159,9 @@ async function handleFeedRoutes(context = {}) {
     const articles = Array.isArray(db.threatIntelligenceArticles) ? db.threatIntelligenceArticles : [];
     const search = String(u.searchParams.get('q') || '').trim().toLowerCase().slice(0, 200);
     const source = String(u.searchParams.get('source') || '').trim().toLowerCase();
-    const days = Math.max(0, Math.min(90, Number(u.searchParams.get('days')) || 30));
+    const rawDays = u.searchParams.get('days');
+    const parsedDays = rawDays === null ? 30 : Number(rawDays);
+    const days = Number.isFinite(parsedDays) ? Math.max(0, Math.min(90, parsedDays)) : 30;
     const page = Math.max(1, Number(u.searchParams.get('page')) || 1);
     const pageSize = Math.max(10, Math.min(100, Number(u.searchParams.get('pageSize')) || 25));
     const cutoff = days ? Date.now() - days * 86400000 : 0;
