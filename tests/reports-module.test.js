@@ -188,3 +188,15 @@ test('legacy Patched remediation status is normalized to Patch Applied', () => {
   }, '', { role: 'analyst', teamIds: ['team-a'] });
   assert.equal(payload.results[0].status, 'Patch Applied');
 });
+
+
+test('Reports navigation is available to team roles and legacy status is not offered as a duplicate', () => {
+  assert.ok(app.includes('{ id: "reports", label: "Reports", icon: "▥" }'));
+  assert.ok(!app.includes('{ id: "reports", label: "Reports", icon: "▥", admin: true }'));
+  assert.ok(frontend.includes('case "reports": return <ReportsPage user={user} />;'));
+  assert.ok(frontend.includes('Team Impact Analysis'));
+  assert.ok(frontend.includes('data?.scope === "team"'));
+  assert.ok(frontend.includes('row.status === "Patched" ? "Patch Applied" : row.status'));
+  assert.ok(frontend.includes('row.id !== user.id'));
+  assert.ok(!frontend.includes('"Patch Applied", "Patched", "Validation Pending"'));
+});
