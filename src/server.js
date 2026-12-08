@@ -573,7 +573,12 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
     (!queryOptions.search||[row.cve,row.component,row.product,row.matched].join(' ').toLowerCase().includes(queryOptions.search.toLowerCase()))
    );
    const page=Math.max(1,queryOptions.page),pageSize=Math.min(200,Math.max(1,queryOptions.pageSize));
-   const items=filtered.slice((page-1)*pageSize,page*pageSize);
+   const sorted=queryOptions.sort==='status'?[...filtered].sort((left,right)=>{
+    const normalizeStatus=value=>['Patched','Validation Pending'].includes(String(value||''))?'Patch Applied':String(value||'Open');
+    const comparison=normalizeStatus(left.status).localeCompare(normalizeStatus(right.status),undefined,{sensitivity:'base'});
+    return queryOptions.direction==='asc'?comparison:-comparison;
+   }):filtered;
+   const items=sorted.slice((page-1)*pageSize,page*pageSize);
    return send(res,200,{items,total:filtered.length,page,pageSize,updatedAt:db.updatedAt||null});
   }
   if(req.method==='GET'&&u.pathname==='/api/inventory-impact-refresh'){
