@@ -1453,6 +1453,11 @@ function ReportsPage({ user }) {
     return product?.name || rawName || (rawId ? "Product " + rawId : "Unassigned product");
   };
   const productRecords = new Map();
+  (data?.products || []).forEach(product => {
+    const name = product.name || (product.id ? "Product " + product.id : "Unspecified product");
+    const owningTeam = teams.find(team => String(team.id) === String(product.teamId));
+    productRecords.set(name, { product: name, affected: 0, pending: 0, inProgress: 0, closed: 0, critical: 0, high: 0, medium: 0, low: 0, overdue: 0, teams: new Set(owningTeam?.name ? [owningTeam.name] : []) });
+  });
   rows.forEach(row => {
     const name = productNameOf(row);
     if (!productRecords.has(name)) productRecords.set(name, { product: name, affected: 0, pending: 0, inProgress: 0, closed: 0, critical: 0, high: 0, medium: 0, low: 0, overdue: 0, teams: new Set() });
