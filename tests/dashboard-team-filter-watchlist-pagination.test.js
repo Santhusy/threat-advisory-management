@@ -159,3 +159,14 @@ test('High-risk CVE / EPSS watchlist uses global advisories for every role witho
   assert.ok(app.includes('High-risk CVE / EPSS watchlist'));
   assert.ok(!app.includes('{isElevated(user) && <section className="legacy-panel legacy-watchlist-panel">'));
 });
+
+
+test('dashboard summary uses the shared elevated-role check for on-prem inventory', () => {
+  const server = readServerSource();
+  const start = server.indexOf("if(req.method==='GET'&&u.pathname==='/api/dashboard-summary')");
+  const end = server.indexOf("if(req.method==='GET'&&u.pathname==='/api/", start + 1);
+  const route = server.slice(start, end < 0 ? undefined : end);
+  assert.ok(route.includes("const isElevated=['admin','superadmin'].includes(String(a.user?.role||'').toLowerCase())"));
+  assert.match(route, /const onPremInventory=[\s\S]*?filter\(row=>\s*isElevated\|\|/);
+  assert.equal(route.includes('isSuperAdmin'), false);
+});
