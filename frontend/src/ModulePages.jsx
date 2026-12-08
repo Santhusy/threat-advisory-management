@@ -201,14 +201,24 @@ function ProductsPage({ user }) {
   const [editing, setEditing] = useState(null);
   const [form, setForm] = useState({ name: "", teamId: "", spocId: "", status: "Active" });
   const isAdmin = elevated(user);
+  const loadRequestSequence = useRef(0);
 
   const load = useCallback(async () => {
+    const requestId = ++loadRequestSequence.current;
     setLoading(true); setError("");
-    try { setData(await api("/api/products")); }
-    catch (requestError) { setError(shortError(requestError)); }
-    finally { setLoading(false); }
+    try {
+      const result = await api("/api/products");
+      if (requestId === loadRequestSequence.current) setData(result);
+    } catch (requestError) {
+      if (requestId === loadRequestSequence.current) setError(shortError(requestError));
+    } finally {
+      if (requestId === loadRequestSequence.current) setLoading(false);
+    }
   }, []);
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    void load();
+    return () => { loadRequestSequence.current += 1; };
+  }, [load]);
 
   function startEdit(product = null) {
     setEditing(product?.id || "new");
