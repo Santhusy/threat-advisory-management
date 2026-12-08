@@ -35,6 +35,7 @@ test('React Reports includes security posture and inventory health metrics', () 
   assert.ok(reportingService.includes('missingInventoryFields'));
   assert.ok(reportingService.includes('staleInventory'));
   assert.equal(frontend.includes('SBOM inventory coverage'), false);
+  assert.equal(frontend.includes('SBOM-covered components'), false);
   assert.ok(reportingService.includes('inventoryWithoutUpdateDate'));
 });
 
