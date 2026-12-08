@@ -114,7 +114,7 @@ test('inventory coverage reports CPE/PURL identifier gaps, ownership gaps and li
     { id: 'past', product: 'A', component: 'lib-a', version: '1.0', environment: 'Prod', teamId: 't1', cpe: 'cpe:2.3:a:vendor:lib-a:*:*:*:*:*:*:*:*', endOfLifeDate: '2020-01-01' },
     { id: 'soon', product: 'A', component: 'lib-b', version: '2.0', environment: 'Prod', teamId: 't1', purl: 'pkg:npm/lib-b@2.0', endOfSupportDate: future, spocId: 'u1' },
     { id: 'later', product: 'B', component: 'lib-c', version: '3.0', environment: 'Test', teamId: 't2', cpe: 'cpe:2.3:a:vendor:lib-c:*:*:*:*:*:*:*:*', endOfLifeDate: later }
-  ], onPremInventory: [] };
+  ], products: [{ id: 'product-b', name: 'B', spocId: 'u2' }], onPremInventory: [] };
   const result = createReportingService({ getDb: () => db, saveDb: () => {} }).reportsMetricSnapshot();
   assert.equal(result.eolExpired, 1);
   assert.equal(result.eolUpcoming, 1);
@@ -123,5 +123,5 @@ test('inventory coverage reports CPE/PURL identifier gaps, ownership gaps and li
   assert.equal(result.missingIdentifiers, 0);
   assert.equal(result.missingCpe, 1);
   assert.equal(result.missingPurl, 2);
-  assert.equal(result.missingSpoc, 2);
+  assert.equal(result.missingSpoc, 1);
 });
