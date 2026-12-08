@@ -23,8 +23,8 @@ test('feed refresh reports progress after custom-source collection during CVE en
 });
 
 test('configured RSS and custom sources report the current item and position', () => {
-  assert.match(ingestion, /Fetching RSS feed \$\{rssIndex\}\/\$\{enabledRssFeeds\.length\}/);
-  assert.match(ingestion, /Fetching custom source \$\{customIndex\}\/\$\{enabledCustomSources\.length\}/);
+  assert.match(ingestion, /Fetching RSS feed \$\{index\+1\}\/\$\{enabledRssFeeds\.length\}/);
+  assert.match(ingestion, /Fetching custom source \$\{index\+1\}\/\$\{enabledCustomSources\.length\}/);
   assert.match(ingestion, /Fetching \$\{source\.name\} details: \$\{completedDetails\}\/\$\{detailRows\.length\}/);
 });
 
