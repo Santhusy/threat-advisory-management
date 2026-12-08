@@ -586,3 +586,38 @@ html[data-theme="dark"] .legacy-dashboard .legacy-chart-summary small{color:#93a
 .reports-page .reports-grid .content-card{min-width:0}
 .reports-page .reports-grid table{min-width:560px}
 @media(max-width:700px){.reports-page .reports-grid table{min-width:500px}}
+
+
+/* Compact the React sidebar so team and standard user navigation stays readable without oversized rows or wasted vertical space. */
+.legacy-workspace{grid-template-columns:252px minmax(0,1fr)}
+.legacy-sidebar{padding:14px 11px 12px}
+.legacy-sidebar-brand{min-height:60px;gap:9px;padding:0 3px 8px}
+.legacy-sidebar-brand .brand-mark{width:42px;height:42px;flex:0 0 42px}
+.legacy-brand-copy{gap:4px}
+.legacy-brand-copy strong{font-size:20px;letter-spacing:-.6px}
+.legacy-brand-copy small{font-size:8px;letter-spacing:1px}
+.legacy-sidebar-collapse{flex:0 0 32px;width:32px;height:32px;border-radius:8px;font-size:20px}
+.legacy-primary-nav{gap:3px;margin-top:12px}
+.legacy-primary-nav .nav-item{min-height:39px;gap:9px;padding:0 10px;border-radius:7px;font-size:12px;font-weight:600;line-height:1.25}
+.legacy-primary-nav .nav-icon{width:16px;flex-basis:16px;font-size:13px}
+.legacy-workspace.sidebar-collapsed{grid-template-columns:64px minmax(0,1fr)}
+.legacy-sidebar.is-collapsed{padding:14px 8px}
+.legacy-sidebar.is-collapsed .legacy-sidebar-brand{min-height:44px}
+.legacy-sidebar.is-collapsed .legacy-primary-nav{margin-top:12px}
+.legacy-sidebar.is-collapsed .legacy-primary-nav .nav-item{min-height:39px}
+@media(max-width:1100px) and (min-width:951px){
+  .legacy-workspace{grid-template-columns:224px minmax(0,1fr)}
+  .legacy-sidebar{padding-left:9px;padding-right:9px}
+  .legacy-primary-nav .nav-item{font-size:11.5px;gap:7px;padding:0 8px}
+}
+@media(max-width:950px){
+  .legacy-workspace,.legacy-workspace.sidebar-collapsed{grid-template-columns:minmax(0,1fr)}
+  .legacy-sidebar{padding:12px 14px}
+  .legacy-sidebar-brand{min-height:48px}
+  .legacy-primary-nav{gap:5px;margin-top:8px}
+  .legacy-primary-nav .nav-item{min-height:36px;padding:0 9px;font-size:12px}
+}
+@media(max-width:760px){
+  .legacy-primary-nav{gap:5px}
+  .legacy-primary-nav .nav-item{min-height:34px}
+}
