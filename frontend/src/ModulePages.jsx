@@ -16,6 +16,11 @@ function dateLabel(value) {
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? "—" : date.toLocaleString();
 }
+function dateInput(value) {
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.getFullYear() + "-" + String(date.getMonth() + 1).padStart(2, "0") + "-" + String(date.getDate()).padStart(2, "0");
+}
 function shortError(error) {
   return error?.message || "The request could not be completed.";
 }
@@ -1192,7 +1197,7 @@ function ImpactResultsPage({ user }) {
               <div className="impact-detail-wide"><span>Vulnerability description</span><p>{selectedFinding.description || "Description not available in source record."}</p></div>
               <div className="impact-detail-wide"><span>Source and vendor references</span>
                 <p>{/^https?:\/\//i.test(selectedFinding.url || "") ? <a href={selectedFinding.url} target="_blank" rel="noopener noreferrer">Open primary vulnerability record ↗</a> : "No primary reference URL supplied."}</p>
-                {(selectedFinding.references || []).filter(reference => /^https?:\/\//i.test(reference?.url || "")).map((reference, index) => <p key={reference.url + index}><a href={reference.url} target="_blank" rel="noopener noreferrer">{reference.name || reference.url} ↗</a>{reference.tags?.length ? " · " + reference.tags.join(", ") : ""}</p>)}
+                {(Array.isArray(selectedFinding.references) ? selectedFinding.references : []).filter(reference => /^https?:\/\//i.test(reference?.url || "")).map((reference, index) => <p key={reference.url + index}><a href={reference.url} target="_blank" rel="noopener noreferrer">{reference.name || reference.url} ↗</a>{Array.isArray(reference.tags) && reference.tags.length ? " · " + reference.tags.join(", ") : ""}</p>)}
               </div>
               <div className="impact-detail-wide"><span>Latest scan assessment</span><p>{selectedFinding.versionCheck || "—"}</p><StatusTag value={selectedFinding.verdict || "Unknown"} /></div>
               <div className="impact-detail-wide"><span>SLA exception management</span>
@@ -1356,7 +1361,6 @@ function ReportsPage({ user }) {
   const [period, setPeriod] = useState("12");
   const [granularity, setGranularity] = useState("monthly");
   const [report, setReport] = useState("posture");
-  const dateInput = value => value.getFullYear() + "-" + String(value.getMonth() + 1).padStart(2, "0") + "-" + String(value.getDate()).padStart(2, "0");
   const [customFrom, setCustomFrom] = useState(() => {
     const date = new Date(); date.setMonth(date.getMonth() - 11, 1); return dateInput(date);
   });
