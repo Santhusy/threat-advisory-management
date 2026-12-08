@@ -1,6 +1,7 @@
 'use strict';
 
 const CVE_PATTERN = /\bCVE-\d{4}-\d{4,7}\b/gi;
+const ATTACK_TECHNIQUE_PATTERN = /\bT\d{4}(?:\.\d{3})?\b/gi;
 
 function normalizeCve(value) {
   const match = String(value || '').toUpperCase().match(/^CVE-\d{4}-\d{4,7}$/);
@@ -42,10 +43,17 @@ function correlateThreatArticle(article, db = {}) {
   };
 }
 
-function extractThreatArticleCves(article, cvesIn) {
-  const content = [article?.title, article?.text, article?.summary, article?.description].filter(Boolean).join(' ');
+function extractThreatArticleIndicators(article, cvesIn) {
+  const content = [article?.title, article?.text, article?.summary, article?.description]
+    .filter(Boolean).join(' ').slice(0, 20000);
   const extracted = typeof cvesIn === 'function' ? cvesIn(content) : (content.match(CVE_PATTERN) || []);
-  return [...new Set((Array.isArray(extracted) ? extracted : []).map(normalizeCve).filter(Boolean))];
+  const cves = [...new Set((Array.isArray(extracted) ? extracted : []).map(normalizeCve).filter(Boolean))];
+  const attackTechniques = [...new Set((content.match(ATTACK_TECHNIQUE_PATTERN) || []).map(value => value.toUpperCase()))];
+  return { cves, attackTechniques };
 }
 
-module.exports = { normalizeCve, correlateThreatArticle, extractThreatArticleCves };
+function extractThreatArticleCves(article, cvesIn) {
+  return extractThreatArticleIndicators(article, cvesIn).cves;
+}
+
+module.exports = { normalizeCve, correlateThreatArticle, extractThreatArticleCves, extractThreatArticleIndicators };
