@@ -51,7 +51,7 @@ function parseSbomDocument(document) {
         component: clean(item.name, 250), version: clean(item.versionInfo, 120),
         componentVendor: clean(item.originator || item.supplier, 200), purl, cpe,
         componentAliases: clean(item.SPDXID, 300),
-        assetCriticality: '', internetFacing: false, sbomType: 'library',
+        assetCriticality: '', internetFacing: null, sbomType: 'library',
         licenses: [clean(item.licenseConcluded || item.licenseDeclared, 120)].filter(Boolean)
       };
     });
