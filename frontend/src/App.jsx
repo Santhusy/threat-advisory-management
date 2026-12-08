@@ -419,6 +419,11 @@ function DashboardPage({ user, onNavigate }) {
   const [teamFilter, setTeamFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [verdictFilter, setVerdictFilter] = useState("");
+  const [latestTeamFilter, setLatestTeamFilter] = useState("");
+  const [latestProductFilter, setLatestProductFilter] = useState("");
+  const [latestStatusFilter, setLatestStatusFilter] = useState("");
+  const [latestVerdictFilter, setLatestVerdictFilter] = useState("");
+  const [latestSort, setLatestSort] = useState("updated-desc");
   const [watchPageSize, setWatchPageSize] = useState(10);
   const [watchPage, setWatchPage] = useState(0);
   const [watchSort, setWatchSort] = useState("epss-desc");
@@ -523,7 +528,29 @@ function DashboardPage({ user, onNavigate }) {
     return (a.priority === "Critical" ? 0 : 1) - (b.priority === "Critical" ? 0 : 1);
   });
   const visibleWatchRows = sortedWatchRows.slice(safePage * watchPageSize, (safePage + 1) * watchPageSize);
-  const latestFindings = findings.filter(row => ["IMPACTED", "LIKELY IMPACTED", "VERIFY MATCH"].includes(String(row.verdict || "").toUpperCase()) || row.status === "Verified Patched");
+  const latestFindingBase = findings.filter(row => ["IMPACTED", "LIKELY IMPACTED", "VERIFY MATCH"].includes(String(row.verdict || "").toUpperCase()) || String(row.status || "").toLowerCase() === "verified patched");
+  const latestProducts = [...new Set(latestFindingBase.map(row => String(row.product || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  const latestStatuses = [...new Set(latestFindingBase.map(row => String(row.status || "Open").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  const latestVerdicts = [...new Set(latestFindingBase.map(row => String(row.verdict || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  const latestFindings = latestFindingBase.filter(row =>
+    (!latestTeamFilter || String(row.teamId || "") === latestTeamFilter) &&
+    (!latestProductFilter || String(row.product || "") === latestProductFilter) &&
+    (!latestStatusFilter || String(row.status || "Open") === latestStatusFilter) &&
+    (!latestVerdictFilter || String(row.verdict || "") === latestVerdictFilter)
+  ).sort((a, b) => {
+    const [field, direction] = latestSort.split("-");
+    let comparison = 0;
+    if (field === "updated") comparison = (Date.parse(a.updatedAt || "") || 0) - (Date.parse(b.updatedAt || "") || 0);
+    else if (field === "product") comparison = String(a.product || "").localeCompare(String(b.product || ""));
+    else if (field === "team") comparison = String(a.teamName || teamName(a.teamId)).localeCompare(String(b.teamName || teamName(b.teamId)));
+    else if (field === "status") comparison = String(a.status || "Open").localeCompare(String(b.status || "Open"));
+    else if (field === "cve") comparison = String(a.cve || a.advisoryId || "").localeCompare(String(b.cve || b.advisoryId || ""));
+    else if (field === "severity") {
+      const rank = value => ({ critical: 4, high: 3, medium: 2, low: 1 }[String(value || "").toLowerCase()] || 0);
+      comparison = rank(a.severity) - rank(b.severity);
+    }
+    return direction === "asc" ? comparison : -comparison;
+  });
   const metric = value => Number(value || 0).toLocaleString();
   const teamName = id => teams.find(team => String(team.id) === String(id || ""))?.name || "Unassigned";
   const watchFrom = watchRows.length ? safePage * watchPageSize + 1 : 0;
@@ -616,6 +643,21 @@ function DashboardPage({ user, onNavigate }) {
         <section className="legacy-panel legacy-latest-findings">
           <div className="legacy-panel-heading"><div><h2>Latest impact findings</h2><p>Action status, latest comment and automatic team assignment are shown together.</p></div>
             <button className="legacy-link-button" type="button" onClick={() => onNavigate("results")}>View all →</button></div>
+          <div className="legacy-watchlist-tools latest-findings-tools">
+            <label>Team <select value={latestTeamFilter} onChange={event => setLatestTeamFilter(event.target.value)}><option value="">All teams</option>{teams.map(team => <option key={team.id} value={team.id}>{team.name}</option>)}</select></label>
+            <label>Product <select value={latestProductFilter} onChange={event => setLatestProductFilter(event.target.value)}><option value="">All products</option>{latestProducts.map(product => <option key={product} value={product}>{product}</option>)}</select></label>
+            <label>Action status <select value={latestStatusFilter} onChange={event => setLatestStatusFilter(event.target.value)}><option value="">All statuses</option>{latestStatuses.map(status => <option key={status} value={status}>{status}</option>)}</select></label>
+            <label>Verdict <select value={latestVerdictFilter} onChange={event => setLatestVerdictFilter(event.target.value)}><option value="">All verdicts</option>{latestVerdicts.map(verdict => <option key={verdict} value={verdict}>{verdict}</option>)}</select></label>
+            <label>Sort by <select value={latestSort} onChange={event => setLatestSort(event.target.value)}>
+              <option value="updated-desc">Recently updated</option><option value="updated-asc">Oldest updated</option>
+              <option value="severity-desc">Severity: High to low</option><option value="severity-asc">Severity: Low to high</option>
+              <option value="product-asc">Product: A–Z</option><option value="product-desc">Product: Z–A</option>
+              <option value="team-asc">Team: A–Z</option><option value="team-desc">Team: Z–A</option>
+              <option value="status-asc">Status: A–Z</option><option value="cve-asc">CVE: A–Z</option>
+            </select></label>
+            <button className="legacy-link-button" type="button" onClick={() => { setLatestTeamFilter(""); setLatestProductFilter(""); setLatestStatusFilter(""); setLatestVerdictFilter(""); setLatestSort("updated-desc"); }}>Clear filters</button>
+            <span className="legacy-updated-label">{latestFindings.length} finding(s)</span>
+          </div>
           {latestFindings.length ? <div className="table-scroll"><table className="legacy-table"><thead><tr><th>CVE</th><th>Component</th><th>Product</th><th>Verdict</th><th>Team</th><th>Action status</th><th>Latest comment</th><th>Updated</th><th>Audit history</th></tr></thead><tbody>
             {latestFindings.map(row => {
               const expanded = expandedFindingId === row.id;
