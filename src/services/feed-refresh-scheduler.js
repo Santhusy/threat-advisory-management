@@ -37,7 +37,7 @@ function createFeedRefreshScheduler(dependencies = {}) {
     saveSettings();
     feedTimer = setTimeoutImpl(() => {
       feedTimer = null;
-      void runScheduledRefresh();
+      return runScheduledRefresh();
     }, delay);
     if (feedTimer?.unref) feedTimer.unref();
   }
