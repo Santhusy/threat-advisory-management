@@ -3,6 +3,39 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createPostgresStateStore } = require('../src/storage/postgres-state-store');
+const { prepareSnapshot } = require('../src/storage/relational-workspace-store');
+
+test('relational snapshot removes duplicate primary and membership keys before PostgreSQL upserts', () => {
+  const prepared = prepareSnapshot({
+    users: [
+      { id: 'u1', username: 'analyst', teamIds: ['t1', 't1', 't2', 't2'] },
+      { id: 'u1', username: 'analyst-updated', teamIds: ['t2'] }
+    ],
+    teams: [{ id: 't1' }, { id: 't1', name: 'Infrastructure' }],
+    workspace: {
+      products: [{ id: 'p1', name: 'Old' }, { id: 'p1', name: 'Current' }],
+      inventory: [{ id: 'i1', component: 'Old' }],
+      onPremInventory: [{ id: 'i1', component: 'Current' }],
+      advisories: [{ id: 'a1', cve: 'CVE-2026-0001' }, { id: 'a1', cve: 'CVE-2026-0002' }],
+      results: [{ id: 'r1', verdict: 'OLD' }, { id: 'r1', verdict: 'CURRENT' }],
+      auditLog: [{ id: 'e1', event: 'old' }, { id: 'e1', event: 'current' }],
+      reportSnapshots: [{ date: '2026-12-08' }, { date: '2026-12-08', capturedAt: 'latest' }]
+    }
+  });
+  const keys = rows => rows.map(row => row.id || row.date);
+  assert.deepEqual(keys(prepared.records.users), ['u1']);
+  assert.equal(prepared.records.users[0].payload.username, 'analyst-updated');
+  assert.deepEqual(keys(prepared.records.teams), ['t1']);
+  assert.equal(prepared.records.teams[0].payload.name, 'Infrastructure');
+  assert.deepEqual(prepared.records.memberships.map(row => row.user_id + ':' + row.team_id), ['u1:t2']);
+  assert.deepEqual(keys(prepared.records.products), ['p1']);
+  assert.deepEqual(keys(prepared.records.inventory), ['i1']);
+  assert.equal(prepared.records.inventory[0].scope, 'onprem');
+  assert.deepEqual(keys(prepared.records.advisories), ['a1']);
+  assert.deepEqual(keys(prepared.records.results), ['r1']);
+  assert.deepEqual(keys(prepared.records.auditEvents), ['e1']);
+  assert.deepEqual(keys(prepared.records.reportSnapshots), ['2026-12-08']);
+});
 
 function createFakeClient(seed = {}, options = {}) {
   const rows = new Map(Object.entries(seed));
