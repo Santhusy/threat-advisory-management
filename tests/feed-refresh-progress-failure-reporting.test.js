@@ -7,6 +7,7 @@ const fs = require('node:fs');
 const ingestion = fs.readFileSync('src/services/feed-ingestion.js', 'utf8');
 const scheduler = fs.readFileSync('src/services/feed-refresh-scheduler.js', 'utf8');
 const routes = fs.readFileSync('src/routes/feeds.js', 'utf8');
+const frontend = fs.readFileSync('frontend/src/ModulePages.jsx', 'utf8');
 
 test('feed refresh reports progress after custom-source collection during CVE enrichment and persistence', () => {
   for (const phase of [
@@ -45,6 +46,12 @@ test('automatic scheduler reports failed runs instead of always marking them com
   assert.match(scheduler, /let failure = null;/);
   assert.match(scheduler, /failure = error;/);
   assert.match(scheduler, /finishFeedRefreshStatus\(failure\)/);
+});
+
+test('feed status polling has a timeout and exposes polling failures', () => {
+  assert.match(frontend, /AbortSignal\.timeout\(10000\)/);
+  assert.match(frontend, /pollingError: shortError\(pollError\)/);
+  assert.match(frontend, /status\.pollingError \|\| status\.phase/);
 });
 
 test('manual source-test endpoints have bounded request timeouts', () => {
