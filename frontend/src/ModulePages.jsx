@@ -796,17 +796,30 @@ function ThreatIntelligenceNewsPage() {
   const [correlatedOnly, setCorrelatedOnly] = useState(false);
   const [intelligence, setIntelligence] = useState({ correlatedArticles: 0, articlesWithKnownExploits: 0, linkedAdvisories: 0, linkedFindings: 0 });
   const [page, setPage] = useState(1);
+  const loadRequestSequence = useRef(0);
   const load = useCallback(async () => {
+    const requestId = ++loadRequestSequence.current;
     setError("");
     try {
       const params = new URLSearchParams({ q: search.trim(), source, days, page: String(page), pageSize: "25", severity, exploited: String(exploitedOnly), correlated: String(correlatedOnly) });
       const result = await api("/api/threat-intelligence/news?" + params.toString());
+      if (requestId !== loadRequestSequence.current) return;
       setItems(result.items || []); setSources(result.sources || []);
       setTotal(Number(result.total) || 0); setUnread(Number(result.unread) || 0); setIntelligence(result.intelligence || { correlatedArticles: 0, articlesWithKnownExploits: 0, linkedAdvisories: 0, linkedFindings: 0 });
-    } catch (e) { setError(shortError(e)); }
-    finally { setLoading(false); }
+    } catch (e) {
+      if (requestId === loadRequestSequence.current) setError(shortError(e));
+    } finally {
+      if (requestId === loadRequestSequence.current) setLoading(false);
+    }
   }, [search, source, days, page, severity, exploitedOnly, correlatedOnly]);
-  useEffect(() => { setLoading(true); const timer = window.setTimeout(load, 250); return () => window.clearTimeout(timer); }, [load]);
+  useEffect(() => {
+    setLoading(true);
+    const timer = window.setTimeout(load, 250);
+    return () => {
+      window.clearTimeout(timer);
+      loadRequestSequence.current += 1;
+    };
+  }, [load]);
   useEffect(() => {
     const timer = window.setInterval(() => { if (document.visibilityState === "visible") load(); }, 60000);
     return () => window.clearInterval(timer);
