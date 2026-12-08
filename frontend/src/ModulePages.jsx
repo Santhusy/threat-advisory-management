@@ -1338,7 +1338,6 @@ function ReportsPage({ user }) {
   const auditLog = data?.auditLog || [];
   const advisories = data?.advisories || [];
   const teams = data?.teams || [];
-  const sbomDocuments = data?.sbomDocuments || [];
   const advisoryFor = row => advisories.find(item => String(item.cve || item.advisoryId || "").toLowerCase() === String(row.cve || row.advisoryId || "").toLowerCase()) || {};
   const severityOf = row => {
     const advisory = advisoryFor(row);
@@ -1467,7 +1466,6 @@ function ReportsPage({ user }) {
   const internetFacingAssets = inventory.filter(row => row.internetFacing === true || /^(true|yes|1)$/i.test(String(row.internetFacing || ""))).length;
   const criticalInternetFacingAssets = inventory.filter(row => (row.internetFacing === true || /^(true|yes|1)$/i.test(String(row.internetFacing || ""))) && /critical|tier\\s*1/i.test(String(row.assetCriticality || ""))).length;
   const exposureUnknown = inventory.filter(row => row.internetFacing === undefined || row.internetFacing === null || row.internetFacing === "").length;
-  const sbomComponentCount = inventory.filter(row => row.sbomId || row.inventorySource === "SBOM import").length;
   const attackTechniqueCounts = (() => {
     const counts = new Map();
     [...advisories, ...rows].forEach(record => {
@@ -1695,9 +1693,6 @@ function ReportsPage({ user }) {
               <DataTable columns={[{ key: "team", label: "Team" }, { key: "count", label: "Records" }]} rows={teamInventoryCounts.map(item => ({ team: item[0], count: item[1] }))} />
             </Card>
           </div>
-          <Card title="SBOM inventory coverage" description="Components imported from CycloneDX or SPDX documents and retained in the product inventory.">
-            <DataTable columns={[{ key: "name", label: "SBOM" }, { key: "format", label: "Format" }, { key: "product", label: "Product" }, { key: "importedCount", label: "Imported" }, { key: "duplicateCount", label: "Duplicates skipped" }, { key: "componentsWithHashes", label: "Components with hashes" }, { key: "hashCount", label: "Stored hashes" }, { key: "importedAt", label: "Imported at", render: row => dateLabel(row.importedAt) }]} rows={sbomDocuments.slice(0, 50)} empty="No SBOM documents have been imported." />
-          </Card>
           <Card title="Component support lifecycle" description="Lifecycle is evaluated only when an EOL or end-of-support date is recorded. Unknown means the inventory record has no usable lifecycle date.">
             <DataTable columns={[{ key: "product", label: "Product" }, { key: "component", label: "Component" }, { key: "version", label: "Version" }, { key: "lifecycleDate", label: "Lifecycle date" }, { key: "state", label: "Support status" }]} rows={lifecycleRows.slice(0, 100)} empty="No inventory records are available." />
           </Card>
