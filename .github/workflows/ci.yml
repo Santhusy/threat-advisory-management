@@ -1,0 +1,24 @@
+name: Threavise CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main, feat/threat-intelligence-news]
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Build frontend and run backend tests
+        run: bash build.sh
