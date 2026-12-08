@@ -38,7 +38,7 @@ test('SPDX JSON parser extracts package URLs and CPE references', () => {
   });
   assert.equal(parsed.format, 'SPDX');
   assert.equal(parsed.components[0].purl, 'pkg:generic/openssl@3.0.0');
-  assert.match(parsed.components[0].cpe, /^cpe:2\.3:/);
+  assert.ok(parsed.components[0].cpe.startsWith('cpe:2.3:'));
   assert.equal(parsed.components[0].internetFacing, null);
 });
 
