@@ -466,7 +466,7 @@ function ThreatIntelligencePage({ user, section = "feeds" }) {
   const isPriority = section === "priority";
   const [sources, setSources] = useState([]);
   const [feedHistory, setFeedHistory] = useState([]);
-  const [schedule, setSchedule] = useState({ autoRefresh: false, refreshMinutes: 60 });
+  const [schedule, setSchedule] = useState({ autoRefresh: false, refreshMinutes: 15 });
   const [status, setStatus] = useState({});
   const [epss, setEpss] = useState(null);
   const [priorityRules, setPriorityRules] = useState({ critical: { cvss: 9 }, high: { cvss: 7 }, medium: { cvss: 4 }, low: { cvss: 0.1 }, epssThreshold: 0.1 });
@@ -491,7 +491,7 @@ function ThreatIntelligencePage({ user, section = "feeds" }) {
           const [scheduleValue, epssValue, configValue] = await Promise.all([
             api("/api/schedule"), api("/api/epss/status"), api("/api/config")
           ]);
-          setSchedule({ autoRefresh: !!scheduleValue.autoRefresh, refreshMinutes: Number(scheduleValue.refreshMinutes) || 60, lastRun: scheduleValue.lastRun, nextRun: scheduleValue.nextRun });
+          setSchedule({ autoRefresh: !!scheduleValue.autoRefresh, refreshMinutes: Number(scheduleValue.refreshMinutes) || 15, lastRun: scheduleValue.lastRun, nextRun: scheduleValue.nextRun });
           setEpss(epssValue || null);
           const settings = configValue?.settings || {};
           setFeedConfig({
