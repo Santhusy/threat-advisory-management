@@ -580,7 +580,7 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
     return send(res,200,{...result,updatedAt:db.updatedAt||null});
    }
    const scoped=teamScopedResults(a.user).filter(row=>!requestedTeam||String(row.teamId||'')===requestedTeam);
-   const normalizeGroup=value=>String(value||'').trim().toLowerCase().replace(/\\s+/g,' ');
+   const normalizeGroup=value=>String(value||'').trim().toLowerCase().replace(/\s+/g,' ');
    const groups=new Map();
    for(const row of scoped){
     const team=String(row.teamId||''),product=normalizeGroup(row.product),component=normalizeGroup(row.component);
