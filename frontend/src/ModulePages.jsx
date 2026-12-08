@@ -128,7 +128,6 @@ function SystemHealthPage() {
   }, []);
 
   const status = value => value === true || value === "healthy" ? "Healthy" : value === false || value === "unhealthy" ? "Attention required" : value || "Unknown";
-  const tone = value => value === true || value === "healthy" ? "success" : value === false || value === "unhealthy" ? "danger" : "neutral";
   const checks = health ? [
     { name: "Application process", value: status(health.application?.status), detail: health.application?.uptimeSeconds != null ? "Uptime " + Math.floor(health.application.uptimeSeconds / 60) + " minutes" : "Process status" },
     { name: "Database", value: status(health.database?.connected), detail: health.database?.lastQueryDurationMs != null ? "Last query " + health.database.lastQueryDurationMs + " ms" : health.database?.error || health.database?.mode || "Database connection" },
@@ -150,6 +149,7 @@ function SystemHealthPage() {
         <article className="legacy-kpi-card"><label>Feed refresh</label><strong>{health.feeds?.running ? "Running" : health.feeds?.lastRun ? "Completed" : "Not run"}</strong></article>
         <article className="legacy-kpi-card"><label>Database reconnects</label><strong>{Number(health.database?.reconnectCount || 0).toLocaleString()}</strong></article>
         <article className="legacy-kpi-card"><label>Pending DB writes</label><strong>{Number(health.database?.pendingDocuments || 0).toLocaleString()}</strong></article>
+        <article className="legacy-kpi-card"><label>EPSS sync</label><strong>{health.feeds?.epss?.status || "Not run"}</strong></article>
       </div>}
       <Card title="Service checks" description="Automatically refreshed every 30 seconds while this page is visible.">
         {checks.length ? <DataTable columns={[
@@ -169,7 +169,7 @@ function SystemHealthPage() {
           { key: "area", label: "Area" }, { key: "message", label: "Error" }, { key: "time", label: "Recorded" }
         ]} rows={health.errors} /> : <EmptyRows>No recent errors are currently reported by the monitored services.</EmptyRows>}
       </Card>
-      <p className="module-muted">Deployment time is shown only when the hosting environment supplies a deployment timestamp. Health checks are diagnostic and do not modify application data.</p>
+      <p className="module-muted">Last deployment: {dateLabel(health?.application?.deployedAt)}. Deployment metadata is shown only when the hosting environment supplies it. Health checks are diagnostic and do not modify application data.</p>
     </>}
   </section>;
 }
