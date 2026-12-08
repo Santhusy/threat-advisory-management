@@ -59,3 +59,14 @@ test('shared panel headings do not introduce an unnecessary bottom margin', () =
   const styles = require('./helpers/application-source').readStyles();
   assert.ok(styles.includes('.legacy-panel-heading h2{margin:0}'));
 });
+
+
+test('Dashboard includes a distinct N/A components KPI counted by unique inventory component', () => {
+  const app = readFrontendSource();
+  const server = readServerSource();
+  assert.ok(app.includes('<label>N/A components</label><strong>{metric(summary.naComponents)}</strong>'));
+  assert.ok(app.includes('{[1, 2, 3, 4, 5, 6, 7].map(item =>'));
+  assert.ok(server.includes("naComponents:new Set(results.filter(row=>String(row.status||'').trim().toUpperCase()==='N/A')"));
+  assert.ok(server.includes("if(inventoryId)return 'inventory:'+inventoryId"));
+  assert.ok(server.includes("return productId||componentId?'component:'"));
+});
