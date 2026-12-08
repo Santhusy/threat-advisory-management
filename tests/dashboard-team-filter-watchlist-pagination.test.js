@@ -97,11 +97,23 @@ test('dashboard summary is restricted to the signed-in user and latest findings 
   assert.ok(server.includes("new Set(results.map(row=>String(row.cve||row.advisoryId||'').trim().toUpperCase()).filter(Boolean)).size"));
   assert.ok(app.includes('Assigned CVEs'));
   assert.ok(app.includes('{latestFindings.length} component(s)'));
-  assert.ok(app.includes('row.cves.length - 1'));
+  assert.equal(app.includes('row.cves.length - 1'), false);
 });
 
 test('dashboard component identity prefers product and component over per-finding inventory IDs', () => {
   const server = readServerSource();
   assert.ok(server.includes("if(component)return 'component:'+product+'|'+component"));
   assert.ok(server.includes("String(row.spocId||'')===signedInUserId"));
+});
+
+
+test('Latest impact findings displays one component row without CVE labels or counts', () => {
+  const app = readFrontendSource();
+  const start = app.indexOf('<section className="legacy-panel legacy-latest-findings">');
+  assert.ok(start >= 0);
+  const section = app.slice(start, start + 9000);
+  assert.ok(section.includes('<th>Component</th>'));
+  assert.equal(section.includes('row.cves'), false);
+  assert.equal(section.includes('more CVE'), false);
+  assert.equal(section.includes('row.cve || row.advisoryId'), false);
 });
