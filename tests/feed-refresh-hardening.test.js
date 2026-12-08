@@ -47,3 +47,10 @@ test('React Impact Scanner starts the backend scan and renders operation status'
   assert.ok(server.includes('impactScanScheduler'));
   assert.ok(server.includes('queueImpactScan'));
 });
+
+test('feed refresh API fallback interval matches the 15-minute scheduler minimum', () => {
+  const routes = readServiceSource('../routes/feeds.js');
+  assert.ok(routes.includes('Number(settings.refreshMinutes) || 15'));
+  assert.equal(routes.includes('Number(settings.refreshMinutes) || 10'), false);
+  assert.equal(routes.includes('Number(settings.refreshMinutes) || 60'), false);
+});
