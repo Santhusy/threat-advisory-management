@@ -5,24 +5,28 @@ const path = require('node:path');
 
 const repositoryRoot = path.resolve(__dirname, '../..');
 const sourceRoot = path.join(repositoryRoot, 'src');
+const frontendRoot = path.join(repositoryRoot, 'frontend');
+const reactFiles = ['main.jsx', 'api.js', 'App.jsx', 'ModulePages.jsx'];
 
 function readMarkup() {
-  return fs.readFileSync(path.join(sourceRoot, 'public/index.html'), 'utf8');
+  return fs.readFileSync(path.join(frontendRoot, 'index.html'), 'utf8');
 }
 
 function readStyles() {
-  return fs.readFileSync(path.join(sourceRoot, 'public/css/app.css'), 'utf8');
+  return fs.readFileSync(path.join(frontendRoot, 'src/styles.css'), 'utf8');
 }
 
 function readScripts() {
-  const directory = path.join(sourceRoot, 'public/js');
-  return fs.readdirSync(directory)
-    .filter(name => name.endsWith('.js'))
-    .sort()
-    .map(name => fs.readFileSync(path.join(directory, name), 'utf8'));
+  return reactFiles.map(name => fs.readFileSync(path.join(frontendRoot, 'src', name), 'utf8'));
 }
 
-function readFrontendSource() {
+function readFrontendSource(filename) {
+  if (filename) {
+    if (!/^[a-z0-9-]+\.(?:jsx|js|css)$/i.test(filename)) {
+      throw new TypeError('Frontend filename must be a simple React source filename.');
+    }
+    return fs.readFileSync(path.join(frontendRoot, 'src', filename), 'utf8');
+  }
   return [readMarkup(), readStyles(), ...readScripts()].join('\n');
 }
 
