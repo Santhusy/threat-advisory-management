@@ -1397,6 +1397,24 @@ function ReportsPage({ user }) {
     return [teamNameOf(row.teamId) || row.teamName || "Unassigned", row.teamId];
   }));
   const productCounts = countRows(rows.map(row => [row.product || "Unspecified product", row.product]));
+  const teamReportMap = new Map();
+  rows.forEach(row => {
+    const id = String(row.teamId || "unassigned");
+    const name = teamNameOf(row.teamId) || row.teamName || "Unassigned";
+    const item = teamReportMap.get(id) || { teamId: id, team: name, total: 0, open: 0, inProgress: 0, patched: 0, critical: 0, high: 0, products: new Set() };
+    item.total++;
+    const status = String(row.status || "Open").toLowerCase();
+    if (["open", "acknowledged"].includes(status)) item.open++;
+    else if (["in progress", "patch applied", "validation pending"].includes(status)) item.inProgress++;
+    else if (status === "verified patched") item.patched++;
+    if (row.product) item.products.add(String(row.product));
+    const severity = severityOf(row);
+    if (severity === "Critical") item.critical++;
+    else if (severity === "High") item.high++;
+    teamReportMap.set(id, item);
+  });
+  const teamReportRows = [...teamReportMap.values()].map(item => ({ ...item, products: item.products.size }))
+    .sort((a, b) => b.total - a.total || a.team.localeCompare(b.team));
   const productNameOf = row => {
     const rawId = row.productId || row.productMasterId || "";
     const rawName = String(row.product || "").trim();
@@ -1614,7 +1632,7 @@ function ReportsPage({ user }) {
     };
   });
 
-  const reportTitle = report === "inventory" ? "Inventory Health Report" : report === "trends" ? "Vulnerability Trend Analysis" : report === "products" ? "Product Security Analysis" : "Security Posture Report";
+  const reportTitle = report === "inventory" ? "Inventory Health Report" : report === "trends" ? "Vulnerability Trend Analysis" : report === "products" ? "Product Security Analysis" : report === "teams" ? "Team Impact Analysis" : "Security Posture Report";
   const exportRows = report === "products"
     ? [["Product", "Affected", "Pending", "In progress", "Closed / verified patched", "Critical", "High", "Medium", "Low", "Owning / assigned teams", "Closure rate"], ...productReportRows.map(item => [item.product, item.affected, item.pending, item.inProgress, item.closed, item.critical, item.high, item.medium, item.low, item.teamNames, item.closureRate + "%"]) ]
     : report === "inventory"
@@ -1679,7 +1697,7 @@ function ReportsPage({ user }) {
       <ModuleError error={error} retry={load} />
       {data?.snapshotWarning && <div className="error-banner">Snapshot warning: {data.snapshotWarning}</div>}
       <div className="report-controls reports-toolbar">
-        <label>Report<select value={report} onChange={event => setReport(event.target.value)}><option value="posture">Security Posture</option><option value="inventory">Inventory Health</option><option value="products">Product-wise Analysis</option><option value="trends">Vulnerability Trend Analysis</option></select></label>
+        <label>Report<select value={report} onChange={event => setReport(event.target.value)}><option value="posture">Security Posture</option><option value="inventory">Inventory Health</option><option value="products">Product-wise Analysis</option><option value="teams">Team Impact Analysis</option><option value="trends">Vulnerability Trend Analysis</option></select></label>
         <label>Period<select value={period} onChange={event => setPeriod(event.target.value)}><option value="3">Last 3 months</option><option value="6">Last 6 months</option><option value="12">Last 12 months</option><option value="current-year">Current year</option><option value="previous-year">Previous year</option><option value="custom">Custom date range</option></select></label>
         <label>Group by<select value={granularity} onChange={event => setGranularity(event.target.value)}><option value="monthly">Monthly</option><option value="quarterly">Quarterly</option><option value="yearly">Yearly</option></select></label>
         {period === "custom" && <>
@@ -1691,10 +1709,36 @@ function ReportsPage({ user }) {
         <button className="secondary-button" type="button" onClick={() => downloadTable("Threavise_Report_" + report, exportRows, true)} disabled={!data}>Export Excel</button>
       </div>
       <div className="reports-status" role="status" aria-live="polite">{loading ? "Loading report data…" : "Report refreshed. " + snapshots.length + " historical snapshot date(s) available."}</div>
+      {data?.scope === "team" && <div className="subtle-note reports-scope-note">Team-scoped report: only findings, products, inventory and remediation history assigned to your team are included. Organization-wide historical snapshots are not exposed in team reports.</div>}
+      {data?.scope === "organization" && <div className="subtle-note reports-scope-note">Organization-wide report: includes all teams visible to your administrator account.</div>}
       {!validRange && !loading && <div className="error-banner">The report start date must be earlier than or equal to the end date.</div>}
       {loading ? <ModuleLoading label="Generating reports…" /> : data && validRange ? <>
         <div className="reports-section-title"><h2>{reportTitle}</h2><span>{period === "custom" ? dateRange.from + " to " + dateRange.to : period === "current-year" ? "Current year" : period === "previous-year" ? "Previous year" : "Last " + period + " months"} · Grouped {granularity}</span></div>
-        {report === "products" ? <>
+        {report === "teams" ? <>
+          <div className="metric-grid module-metrics">
+            <MetricCardModule title="Teams represented" value={teamReportRows.length.toLocaleString()} detail="Teams with tracked findings" />
+            <MetricCardModule title="Tracked findings" value={teamReportRows.reduce((sum, item) => sum + item.total, 0).toLocaleString()} detail="Affected and verified-patched findings" />
+            <MetricCardModule title="Open / acknowledged" value={teamReportRows.reduce((sum, item) => sum + item.open, 0).toLocaleString()} detail="Awaiting remediation action" />
+            <MetricCardModule title="Verified patched" value={teamReportRows.reduce((sum, item) => sum + item.patched, 0).toLocaleString()} detail="Confirmed through inventory verification" />
+          </div>
+          <div className="reports-grid">
+            <Card title="Team impact and remediation" description="Finding counts grouped by owning team. Team accounts see only their assigned team's records.">
+              <DataTable columns={[
+                { key: "team", label: "Team", render: row => <strong>{row.team}</strong> },
+                { key: "total", label: "Tracked" }, { key: "open", label: "Open" },
+                { key: "inProgress", label: "In progress / patch applied" }, { key: "patched", label: "Verified patched" },
+                { key: "critical", label: "Critical" }, { key: "high", label: "High" }, { key: "products", label: "Affected products" }
+              ]} rows={teamReportRows} empty="No team-linked impact findings are available." />
+            </Card>
+            <Card title="Team product exposure" description="Products associated with current team findings, ranked by affected count.">
+              <DataTable columns={[
+                { key: "product", label: "Product" }, { key: "affected", label: "Affected" },
+                { key: "pending", label: "Pending" }, { key: "inProgress", label: "In progress" },
+                { key: "closed", label: "Verified patched" }, { key: "closureRate", label: "Closure rate", render: row => row.closureRate + "%" }
+              ]} rows={productReportRows} empty="No affected products are available for this team." />
+            </Card>
+          </div>
+        </> : report === "products" ? <>
           <div className="metric-grid module-metrics">
             <MetricCardModule title="Affected findings" value={productTotals.affected.toLocaleString()} detail="Currently actionable affected findings" />
             <MetricCardModule title="Pending" value={productTotals.pending.toLocaleString()} detail="Open or acknowledged" />
