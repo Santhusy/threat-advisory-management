@@ -105,3 +105,14 @@ test('coordinated scan scheduler is part of the build and CI uses the short test
   assert.doesNotMatch(build, /src\/public|cp -a/);
   assert.ok(build.includes('TREAVISE_SCAN_TEST_MODE=1 npm test'));
 });
+
+
+test('inventory removal archives linked findings and preserves their audit history', () => {
+  const source = readServiceSource('inventory-removal.js');
+  assert.ok(source.includes("result.verdict = 'INVENTORY REMOVED'"));
+  assert.ok(source.includes("result.status = 'N/A'"));
+  assert.ok(source.includes("appendRemediationAudit(result, 'Inventory component removed'"));
+  const server = readServerSource();
+  assert.ok(server.includes('archiveInventoryFindings(db,removed,appendRemediationAudit)'));
+  assert.ok(server.includes("String(row.verdict||'').toUpperCase()==='INVENTORY REMOVED'"));
+});
