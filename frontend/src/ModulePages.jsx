@@ -1451,7 +1451,6 @@ function ReportsPage({ user }) {
     values.forEach(([label, key]) => counts.set(label, (counts.get(label) || 0) + 1));
     return [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10);
   };
-  const teamIdOf = team => team?.id ?? team?.teamId ?? team?.team_id ?? team?.uuid ?? "";
   const teamNameOf = id => {
     const key = String(id || "").trim();
     if (!key) return "";
