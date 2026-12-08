@@ -5,7 +5,7 @@ async function handleAuthenticationRoute(req, res, u, deps) {
     send, authAttempt, authFailed, authSucceeded, body, safeSecretEqual,
     setupToken, getUsers, setUsers, writeUsers, hash, crypto, createSession,
     cleanUser, norm, verify, ssoExchangeCodes, googleSsoIsConfigured,
-    smtpIsConfigured, sessionTtlDays
+    smtpIsConfigured, sessionTtlDays, sessionIdleTimeoutMinutes
   } = deps;
 
   if (req.method === 'GET' && u.pathname === '/api/setup-status') {
@@ -101,7 +101,8 @@ async function handleAuthenticationRoute(req, res, u, deps) {
     send(res, 200, {
       googleSsoEnabled: googleSsoIsConfigured(),
       emailRecoveryEnabled: smtpIsConfigured(),
-      sessionTtlDays
+      sessionTtlDays,
+      sessionIdleTimeoutMinutes
     });
     return true;
   }
