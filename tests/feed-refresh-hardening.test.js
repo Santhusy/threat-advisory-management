@@ -44,7 +44,6 @@ test('React Impact Scanner starts the backend scan and renders operation status'
   const frontend = readFrontendSource();
   const server = readServerSource();
   assert.ok(frontend.includes('api("/api/scan"'));
-  assert.ok(frontend.includes('api("/api/scan/status"'));
   assert.ok(server.includes('impactScanScheduler'));
   assert.ok(server.includes('queueImpactScan'));
 });

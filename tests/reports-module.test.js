@@ -43,7 +43,7 @@ test('Vulnerability trends support monthly, quarterly, yearly and custom date ra
   for (const marker of [
     'Monthly', 'Quarterly', 'Yearly', 'Custom date range',
     'Last 12 months', 'Period-wise trend details',
-    'reportsSnapshotRows', 'Identified vs. verified patched'
+    'postureHistory', 'inventoryHistory', 'Identified vs. verified patched'
   ]) assert.ok(reports.includes(marker), 'Missing trend feature: ' + marker);
 });
 
@@ -69,7 +69,8 @@ test('Reports are read-only and the API authenticates before dispatch', () => {
   const endpoint = server.indexOf('handleReportsRoute');
   assert.ok(auth >= 0 && endpoint > auth);
   assert.ok(reportsRoute.includes("requireRole(a, res, ['admin'])"));
-  assert.ok(frontend.includes('Report data is read-only'));
+  assert.ok(frontend.includes('api("/api/reports/data")'));
+  assert.ok(reportsRoute.includes("req.method !== 'GET'"));
   assert.ok(!frontend.includes('saveReport'));
 });
 
