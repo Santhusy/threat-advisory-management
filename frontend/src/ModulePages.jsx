@@ -184,7 +184,7 @@ function ProductManagementPage({ user, initialTab }) {
   return (
     <section className="legacy-module-page">
       <div className="module-tabs legacy-module-tabs" role="tablist" aria-label="Product Management modules">
-        {admin && <button type="button" role="tab" aria-selected={tab === "products"} className={tab === "products" ? "active" : ""} onClick={() => setTab("products")}>Product Management</button>}
+        {admin && <button type="button" role="tab" aria-selected={tab === "products"} className={tab === "products" ? "active" : ""} onClick={() => setTab("products")}>Products</button>}
         <button type="button" role="tab" aria-selected={tab === "inventory"} className={tab === "inventory" ? "active" : ""} onClick={() => setTab("inventory")}>Product Inventory</button>
       </div>
       {tab === "products" && admin ? <ProductsPage user={user} /> : <InventoryPage user={user} />}
