@@ -87,13 +87,13 @@ test('dashboard impact KPIs and team summaries count unique components while ret
 });
 
 
-test('dashboard summary is restricted to the signed-in user and latest findings are unique by component', () => {
+test('dashboard summary scopes standard users while Admin and Super Admin retain global access', () => {
   const server = readServerSource();
   const app = readFrontendSource();
   assert.ok(server.includes("String(row.assignedTo||'')===signedInUserId"));
-  assert.ok(server.includes("String(a.user?.role||'').toLowerCase()==='superadmin'"));
-  assert.ok(server.includes("const assignedResults=isSuperAdmin?allResults:allResults.filter"));
-  assert.ok(server.includes("if(!isSuperAdmin){"));
+  assert.ok(server.includes("const isElevated=['admin','superadmin'].includes(String(a.user?.role||'').toLowerCase())"));
+  assert.ok(server.includes("const assignedResults=isElevated?allResults:allResults.filter"));
+  assert.ok(server.includes("if(!isElevated){"));
   assert.ok(server.includes('const recentGroups=new Map()'));
   assert.ok(server.includes('const key=productKey+\'|\'+componentKey'));
   assert.ok(server.includes('cves:cve?[cve]:[]'));
