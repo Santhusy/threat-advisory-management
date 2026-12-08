@@ -66,7 +66,7 @@ test('Reports exports CSV and Excel and supports print-to-PDF', () => {
 
 test('Reports are read-only and the API authenticates before dispatch', () => {
   const auth = server.indexOf('const a=await requireAuth(req,res);if(!a)return;');
-  const endpoint = server.indexOf('handleReportsRoute');
+  const endpoint = server.indexOf('handleReportsRoute({req,res,u,a,requireRole,recordReportSnapshot,db,send})');
   assert.ok(auth >= 0 && endpoint > auth);
   assert.ok(reportsRoute.includes("requireRole(a, res, ['admin'])"));
   assert.ok(frontend.includes('api("/api/reports/data")'));

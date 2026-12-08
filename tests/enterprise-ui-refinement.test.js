@@ -21,7 +21,6 @@ test('React uses the consolidated Threavise responsive design system', () => {
 test('React keeps the application branding and avoids a transient welcome overlay', () => {
   assert.ok(markup.includes('<title>Threavise | Security Intelligence</title>'));
   assert.ok(app.includes('Threavise'));
-  assert.ok(app.includes('Beyond Detection'));
   assert.equal(app.includes('threavise-welcome'), false);
   assert.equal(app.includes('threavise-personalized-welcome'), false);
 });

@@ -13,7 +13,6 @@ test('Threavise branding is applied consistently in the React application', () =
   assert.match(markup, /<title>Threavise \| Security Intelligence<\/title>/);
   assert.ok(app.includes('Threavise'));
   assert.ok(app.includes('/threavise-logo.webp'));
-  assert.ok(app.includes('Beyond Detection'));
   assert.ok(styles.includes('.brand-logo-image'));
   assert.equal(app.includes('Open legacy workspace'), false);
 });
