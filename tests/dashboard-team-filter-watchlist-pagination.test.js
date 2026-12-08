@@ -31,10 +31,10 @@ test('Latest Impact Findings are filterable by team and action status', () => {
 });
 
 
-test('Latest impact findings hides organization-wide Team and Product filters from team users', () => {
+test('Latest impact findings scopes Team filter to elevated users and keeps Product filter available to team users', () => {
   const app = readFrontendSource();
   assert.ok(app.includes('{isElevated(user) && <label>Team <select value={latestTeamFilter}'));
-  assert.ok(app.includes('{isElevated(user) && <label>Product <select value={latestProductFilter}'));
+  assert.ok(app.includes('<label>Product <select value={latestProductFilter}'));
   assert.ok(app.includes('function isElevated(user)'));
   assert.ok(app.includes('const latestFindings = latestFindingBase.filter(row =>'));
   assert.ok(app.includes('teamStatusSummary'));
