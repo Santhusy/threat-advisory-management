@@ -299,7 +299,7 @@ async function handleFeedRoutes(context = {}) {
   if (req.method === 'POST' && u.pathname === '/api/feeds/test-rss') {
     if (!requireRole(a, res, ['admin'])) return true;
     const values = await body(req);
-    const response = await fetch(values.url, {headers: {'user-agent': 'ThreatAdvisoryImpactScanner/2.1'}});
+    const response = await fetch(values.url, {headers: {'user-agent': 'ThreatAdvisoryImpactScanner/2.1'}, signal: AbortSignal.timeout(15000)});
     if (!response.ok) throw Error('HTTP ' + response.status);
     const items = feedItems(await response.text());
     send(res, 200, {ok: true, items: items.length, examples: items.slice(0, 3).map(item => ({title: item.title, link: item.link}))});
@@ -317,7 +317,8 @@ async function handleFeedRoutes(context = {}) {
       headers: {
         'user-agent': 'Mozilla/5.0 ThreatAdvisoryManagement/3.0',
         'accept': 'application/rss+xml,application/atom+xml,application/json,text/html,*/*'
-      }
+      },
+      signal: AbortSignal.timeout(15000)
     });
     if (!response.ok) throw Error('HTTP ' + response.status);
     const contentType = response.headers.get('content-type') || '';
