@@ -27,7 +27,7 @@ test('React Reports includes security posture and inventory health metrics', () 
   for (const marker of [
     'Security Posture', 'Inventory Health', 'Total findings',
     'Verified patched findings', 'CISA KEV', 'High EPSS', 'Data completeness',
-    'Potential duplicates', 'Missing inventory information', 'Component support lifecycle',
+    'Potential duplicates', 'Missing inventory information', 'Component support lifecycle', 'EOL passed', 'EOL due ≤90d', 'Missing CPE/PURL',
     'End of support passed', 'Support due within 90 days', 'Lifecycle date missing', 'Missing CPE / PURL',
     'Not updated in 90 days', 'Remediation SLA position', 'Finding age profile', 'SLA overdue', 'SLA due soon', 'SLA paused', 'Pending exceptions', 'Download CSV', 'Export Excel', 'Print / Save PDF'
   ]) assert.ok(reports.includes(marker), 'Missing report content: ' + marker);
@@ -44,7 +44,7 @@ test('Vulnerability trends support monthly, quarterly, yearly and custom date ra
   for (const marker of [
     'Monthly', 'Quarterly', 'Yearly', 'Custom date range',
     'Last 12 months', 'Period-wise trend details',
-    'postureHistory', 'inventoryHistory', 'Identified vs. verified patched'
+    'postureHistory', 'inventoryHistory', 'Identified vs. verified patched', 'slaOverdue', 'slaDueSoon', 'SLA overdue', 'SLA due soon'
   ]) assert.ok(reports.includes(marker), 'Missing trend feature: ' + marker);
 });
 
