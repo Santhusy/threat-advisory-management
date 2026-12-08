@@ -385,7 +385,7 @@ function createRelationalWorkspaceStore() {
       ORDER BY updated_at DESC, sort_order DESC, id
     `;
     const records = rows.map(row => row.payload).filter(Boolean);
-    const normalize = value => String(value || '').trim().toLowerCase().replace(/\\s+/g, ' ');
+    const normalize = value => String(value || '').trim().toLowerCase().replace(/\s+/g, ' ');
     const groups = new Map();
     for (const record of records) {
       const team = String(record.teamId || '');
