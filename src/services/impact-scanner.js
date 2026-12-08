@@ -34,7 +34,7 @@ function impactIdentityKeys(record, norm = value => String(value || '').trim().t
     if (key) keys.add(key);
   };
   const addAliases = value => {
-    for (const alias of String(value || '').split(/[,;]/)) add(alias);
+    for (const alias of String(value || '').split(/[,;|\\n]/)) add(alias);
   };
 
   add(record.component);
@@ -74,10 +74,18 @@ function impactIdentityKeys(record, norm = value => String(value || '').trim().t
     add(purl);
     const withoutVersion = purl.split('@').slice(0, purl.startsWith('pkg:') ? 1 : -1).join('@');
     if (withoutVersion) add(withoutVersion);
-    const packagePath = purl.replace(/^pkg:[^/]+[/]/i, '').split('@')[0];
+    const packagePath = purl.replace(/^pkg:[^/]+[/]/i, '').split('@')[0].split('?')[0].split('#')[0];
     if (packagePath) {
-      add(packagePath);
-      add(packagePath.split('/').pop());
+      let decodedPath = packagePath;
+      try { decodedPath = decodeURIComponent(packagePath); } catch {}
+      add(decodedPath);
+      add(decodedPath.replace(/^\\//, ''));
+      add(decodedPath.split('/').pop());
+      const namespaceParts = decodedPath.split('/').filter(Boolean);
+      if (namespaceParts.length > 1) {
+        add(namespaceParts.slice(-2).join('/'));
+        add(namespaceParts.slice(-2).join('-'));
+      }
     }
   }
 
