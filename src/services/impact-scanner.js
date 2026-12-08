@@ -95,6 +95,23 @@ function impactIdentityKeys(record, norm = value => String(value || '').trim().t
 }
 
 
+function cpeIdentity(value) {
+  const input = String(value || '').trim().toLowerCase();
+  if (!input.startsWith('cpe:2.3:')) return '';
+  const fields = [];
+  let field = '', escaped = false;
+  for (const character of input.slice('cpe:2.3:'.length)) {
+    if (character === ':' && !escaped) { fields.push(field); field = ''; continue; }
+    field += character;
+    if (character === '\\\\' && !escaped) escaped = true;
+    else escaped = false;
+  }
+  fields.push(field);
+  const [part, vendor, product] = fields;
+  if (!part || !vendor || !product || vendor === '*' || product === '*') return '';
+  return [part, vendor, product].join(':');
+}
+
 function impactIdentityMatch(advisory, inventory, norm = value => String(value || '').trim().toLowerCase()) {
   const exactNames = [
     advisory?.component, advisory?.name,
@@ -107,7 +124,9 @@ function impactIdentityMatch(advisory, inventory, norm = value => String(value |
   const cpeValues = record => [record?.cpe, record?.cpes, record?.cpeCriteria]
     .flat(Infinity).map(value => String(value || '').trim().toLowerCase()).filter(Boolean);
   const advisoryCpes = new Set(cpeValues(advisory));
-  if (cpeValues(inventory).some(value => advisoryCpes.has(value))) return 'Exact';
+  const advisoryCpeIdentities = new Set(cpeValues(advisory).map(cpeIdentity).filter(Boolean));
+  if (cpeValues(inventory).some(value => advisoryCpes.has(value) ||
+      (cpeIdentity(value) && advisoryCpeIdentities.has(cpeIdentity(value))))) return 'Exact';
 
   const purlIdentity = value => {
     let result = String(value || '').trim().toLowerCase();
