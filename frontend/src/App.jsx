@@ -173,6 +173,8 @@ export default function App() {
 
   const handleLogout = useCallback((reason = "") => {
     const hadSession = !!window.localStorage.getItem("tas_token");
+    // Click handlers receive a React event; only explicit string reasons belong in UI state.
+    const logoutMessage = typeof reason === "string" ? reason : "";
 
     // Clear local state first so React immediately renders the login screen.
     clearToken();
@@ -182,7 +184,7 @@ export default function App() {
     setMobileNavOpen(false);
     setNotificationOpen(false);
     setNotifications([]);
-    setBootError(reason);
+    setBootError(logoutMessage);
 
     // Server-side invalidation is best-effort and must not block the UI transition.
     if (hadSession) {
@@ -314,7 +316,7 @@ export default function App() {
             </button>
             <span className="legacy-user-role" title={user.displayName || user.username}>{roleLabel}</span>
             <button className="legacy-notification-button" type="button" onClick={toggleNotifications}>Notifications <span>{notifications.length}</span></button>
-            <button className="legacy-signout-button" type="button" onClick={handleLogout}>Sign out</button>
+            <button className="legacy-signout-button" type="button" onClick={() => handleLogout()}>Sign out</button>
           </div>
         </header>
         <div className="page-container legacy-page-container">
