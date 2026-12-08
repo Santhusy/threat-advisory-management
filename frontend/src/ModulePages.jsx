@@ -1366,6 +1366,7 @@ function ReportsPage({ user }) {
   const auditLog = data?.auditLog || [];
   const advisories = data?.advisories || [];
   const teams = data?.teams || [];
+  const sbomDocuments = data?.sbomDocuments || [];
   const advisoryFor = row => advisories.find(item => String(item.cve || item.advisoryId || "").toLowerCase() === String(row.cve || row.advisoryId || "").toLowerCase()) || {};
   const severityOf = row => {
     const advisory = advisoryFor(row);
@@ -1491,6 +1492,20 @@ function ReportsPage({ user }) {
   const missingPurl = inventory.filter(row => !(row.purl || row.packageUrl || row.packageURL)).length;
   const missingIdentifiers = inventory.filter(row => !(row.cpe || row.cpes || row.cpeCriteria) && !(row.purl || row.packageUrl || row.packageURL)).length;
   const missingSpoc = inventory.filter(row => !(row.spocId || row.owner || row.ownerId)).length;
+  const internetFacingAssets = inventory.filter(row => row.internetFacing === true || /^(true|yes|1)$/i.test(String(row.internetFacing || ""))).length;
+  const criticalInternetFacingAssets = inventory.filter(row => (row.internetFacing === true || /^(true|yes|1)$/i.test(String(row.internetFacing || ""))) && /critical|tier\\s*1/i.test(String(row.assetCriticality || ""))).length;
+  const exposureUnknown = inventory.filter(row => row.internetFacing === undefined || row.internetFacing === null || row.internetFacing === "").length;
+  const sbomComponentCount = inventory.filter(row => row.sbomId || row.inventorySource === "SBOM import").length;
+  const attackTechniqueCounts = (() => {
+    const counts = new Map();
+    [...advisories, ...rows].forEach(record => {
+      const values = [record.attackTechniques, record.mitreAttack, record.mitreTechniques, record.attackTechnique];
+      const source = values.flatMap(value => Array.isArray(value) ? value : [value]).map(value => typeof value === "object" ? value?.id || value?.techniqueId || "" : value).join(" ");
+      for (const match of source.matchAll(/\\bT\\d{4}(?:\\.\\d{3})?\\b/gi)) counts.set(match[0].toUpperCase(), (counts.get(match[0].toUpperCase()) || 0) + 1);
+    });
+    return [...counts.entries()].map(([id, count]) => ({ id, count })).sort((a, b) => b.count - a.count || a.id.localeCompare(b.id));
+  })();
+
 
   const today = dateInput(new Date());
   const dateRange = (() => {
@@ -1686,6 +1701,11 @@ function ReportsPage({ user }) {
             <MetricCardModule title="Lifecycle date missing" value={lifecycleCounts.unknown.toLocaleString()} detail="No EOL or end-of-support date recorded" />
             <MetricCardModule title="Missing CPE / PURL" value={missingIdentifiers.toLocaleString()} detail="Components without a machine-readable identifier" />
             <MetricCardModule title="Missing SPOC / owner" value={missingSpoc.toLocaleString()} detail="Inventory ownership is not assigned" />
+            <MetricCardModule title="Internet-facing assets" value={internetFacingAssets.toLocaleString()} detail="Only explicit SBOM exposure properties are counted" />
+            <MetricCardModule title="Critical internet-facing" value={criticalInternetFacingAssets.toLocaleString()} detail="Explicitly marked Critical or Tier 1 assets" />
+            <MetricCardModule title="Exposure unknown" value={exposureUnknown.toLocaleString()} detail="No explicit internet exposure value recorded" />
+            <MetricCardModule title="SBOM-covered components" value={sbomComponentCount.toLocaleString()} detail={sbomDocuments.length.toLocaleString() + " SBOM document(s) imported"} />
+
           </div>
           <div className="reports-grid">
             <Card title="Missing inventory information" description="Number of inventory records missing each required field.">
@@ -1695,6 +1715,9 @@ function ReportsPage({ user }) {
               <DataTable columns={[{ key: "team", label: "Team" }, { key: "count", label: "Records" }]} rows={teamInventoryCounts.map(item => ({ team: item[0], count: item[1] }))} />
             </Card>
           </div>
+          <Card title="SBOM inventory coverage" description="Components imported from CycloneDX or SPDX documents and retained in the product inventory.">
+            <DataTable columns={[{ key: "name", label: "SBOM" }, { key: "format", label: "Format" }, { key: "product", label: "Product" }, { key: "importedCount", label: "Imported" }, { key: "duplicateCount", label: "Duplicates skipped" }, { key: "importedAt", label: "Imported at", render: row => dateLabel(row.importedAt) }]} rows={sbomDocuments.slice(0, 50)} empty="No SBOM documents have been imported." />
+          </Card>
           <Card title="Component support lifecycle" description="Lifecycle is evaluated only when an EOL or end-of-support date is recorded. Unknown means the inventory record has no usable lifecycle date.">
             <DataTable columns={[{ key: "product", label: "Product" }, { key: "component", label: "Component" }, { key: "version", label: "Version" }, { key: "lifecycleDate", label: "Lifecycle date" }, { key: "state", label: "Support status" }]} rows={lifecycleRows.slice(0, 100)} empty="No inventory records are available." />
           </Card>
@@ -1757,6 +1780,9 @@ function ReportsPage({ user }) {
               <DataTable columns={[{ key: "product", label: "Product" }, { key: "count", label: "Findings" }]} rows={productCounts.map(item => ({ product: item[0], count: item[1] }))} />
             </Card>
           </div>
+          <Card title="MITRE ATT&CK technique coverage" description="Technique IDs are displayed only when present in advisory or finding metadata. Threavise does not infer or fabricate technique mappings.">
+            <DataTable columns={[{ key: "id", label: "Technique ID" }, { key: "count", label: "Mapped records" }]} rows={attackTechniqueCounts} empty="No MITRE ATT&CK technique identifiers are recorded in the current advisory or finding data." />
+          </Card>
           <Card title="Period-wise security posture" description="Last saved daily snapshot in each selected period. Historical backlog is unavailable until snapshots exist.">
             <DataTable columns={[{ key: "period", label: "Period" }, { key: "total", label: "Tracked" }, { key: "identified", label: "Identified / affected" }, { key: "critical", label: "Critical" }, { key: "high", label: "High" }, { key: "open", label: "Open backlog" }, { key: "patched", label: "Verified patched" }, { key: "kev", label: "CISA KEV" }, { key: "epss", label: "High EPSS" }, { key: "snapshotDate", label: "Snapshot date" }]} rows={postureHistory} />
           </Card>
