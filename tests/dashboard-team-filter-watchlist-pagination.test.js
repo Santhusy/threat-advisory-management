@@ -1,15 +1,23 @@
 'use strict';
 
-const { readFrontendSource } = require('./helpers/application-source');const test=require('node:test');
-const assert=require('node:assert/strict');
-const fs=require('node:fs');
-test('watchlist is restricted to Critical/High/high-EPSS and supports pagination',()=>{
- const html=readFrontendSource();
- for(const marker of ['watchlist-critical-high-epss-only-v1','watchHighEpssCves','High EPSS','watchlist-pagination','data-watch-prev','data-watch-next','Previous','Next','watchPage*criticalLimit'])assert.ok(html.includes(marker),'missing watchlist behavior: '+marker);
- assert.ok(html.includes('EPSS is a probability signal, not proof of exploitation'),'EPSS must be distinguished from confirmed exploitation');
+const { readFrontendSource } = require('./helpers/application-source');
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+const app = readFrontendSource('App.jsx');
+
+test('React watchlist prioritizes Critical, High, CISA KEV and high-EPSS findings with pagination', () => {
+  for (const marker of [
+    'High-risk CVE / EPSS watchlist', 'watchlistCounts', 'CISA KEV',
+    'High EPSS', 'watchPageSize', 'watchPage', 'Previous', 'Next',
+    'EPSS is a probability signal, not proof of exploitation'
+  ]) assert.ok(app.includes(marker), 'Missing watchlist behavior: ' + marker);
+  assert.ok(app.includes('watchSort.endsWith("asc")'));
 });
-test('Latest Impact Findings can be filtered by team',()=>{
- const html=readFrontendSource();
- for(const marker of ['latest-impact-team-filter-v1','latest-impact-team-filterbar','Filter by team','All teams','latest-impact-team-count'])assert.ok(html.includes(marker),'missing Latest Impact Findings team filter: '+marker);
- assert.ok(html.includes("key(headings[h].innerText||headings[h].textContent)==='latest impact findings'"),'team filter must target the Latest Impact Findings table only');
+
+test('Latest Impact Findings supports team and action-status filtering', () => {
+  for (const marker of ['teamFilter', 'statusFilter', 'verdictFilter', 'All teams', 'All statuses', 'Clear filters']) {
+    assert.ok(app.includes(marker), 'Missing dashboard filter: ' + marker);
+  }
+  assert.ok(app.includes('Latest impact findings'));
 });
