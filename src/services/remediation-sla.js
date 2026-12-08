@@ -33,7 +33,8 @@ function validDate(value) {
 
 function calculateSlaDueAt(result, policy = DEFAULT_SLA_POLICY) {
   if (result && result.slaDueAt && validDate(result.slaDueAt) !== null) return new Date(validDate(result.slaDueAt)).toISOString();
-  const severity = String(result?.severity || 'Medium').trim();
+  const severityText = String(result?.severity || 'Medium').trim().toLowerCase();
+  const severity = Object.keys(DEFAULT_SLA_POLICY).find(key => key.toLowerCase() === severityText) || 'Medium';
   const days = Number(policy[severity] ?? policy.Medium ?? DEFAULT_SLA_POLICY.Medium);
   const start = validDate(result?.slaStartedAt || result?.identifiedAt || result?.createdAt || result?.firstSeenAt);
   if (start === null || !Number.isInteger(days) || days < 1 || days > 365) return null;
