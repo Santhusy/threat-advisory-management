@@ -34,6 +34,11 @@ test('due date uses identified timestamp and remains unchanged after rescans', (
   assert.equal(finding.slaDueAt, first);
 });
 
+test('severity matching is case-insensitive', () => {
+  const due = calculateSlaDueAt({ severity: 'CRITICAL', slaStartedAt: '2026-01-01T00:00:00.000Z' });
+  assert.equal(due, '2026-01-02T00:00:00.000Z');
+});
+
 test('missing start time is unconfigured rather than inventing a due date', () => {
   assert.equal(calculateSlaDueAt({ severity: 'Critical' }), null);
   assert.equal(getRemediationSla({ severity: 'Critical' }, { now: '2026-01-01T00:00:00Z' }).state, 'Unconfigured');
