@@ -42,6 +42,17 @@ test('PURL identity extraction retains namespace and decoded scoped package alia
   assert.ok(keys.includes('core'));
 });
 
+test('CPE 2.3 identity parsing preserves escaped separators in vendor and product fields', () => {
+  const cpe = 'cpe:2.3:a:acme\\:labs:widget\\:core:1.0:*:*:*:*:*:*:*';
+  const keys = impactIdentityKeys({ cpe }, value => String(value || '').trim().toLowerCase(), true);
+  assert.ok(keys.includes('acme\\:labs widget\\:core'));
+  assert.ok(keys.includes('acme\\:labs/widget\\:core'));
+  assert.equal(impactIdentityMatch(
+    { cpe: 'cpe:2.3:a:acme\\:labs:widget\\:core:1.0:*:*:*:*:*:*:*' },
+    { cpe: 'cpe:2.3:a:acme\\:labs:widget\\:core:2.0:*:*:*:*:*:*:*' }
+  ), 'Exact');
+});
+
 test('identity confidence distinguishes canonical identifiers from alias-only matches', () => {
   assert.equal(impactIdentityMatch({ component: 'OpenSSL' }, { component: 'OpenSSL' }), 'Exact');
   assert.equal(impactIdentityMatch({ vendor: 'Google', product: 'Chrome', component: 'Chrome', aliases: 'Google Chrome' }, { component: 'Google Chrome' }), 'Partial');
