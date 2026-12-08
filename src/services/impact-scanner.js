@@ -36,7 +36,7 @@ function impactIdentityKeys(record, norm = value => String(value || '').trim().t
     if (key) keys.add(key);
   };
   const addAliases = value => {
-    for (const alias of String(value || '').split(/[,;]/)) add(alias);
+    for (const alias of String(value || '').split(/[,;|\n]/)) add(alias);
   };
 
   add(record.component);
@@ -61,11 +61,11 @@ function impactIdentityKeys(record, norm = value => String(value || '').trim().t
     const cpe = String(raw || '').trim();
     if (!cpe) continue;
     add(cpe);
-    const parts = cpe.split(':');
-    if (parts[0] === 'cpe' && parts[3] && parts[4]) {
-      add(parts[3] + ' ' + parts[4]);
-      add(parts[3] + '/' + parts[4]);
-      add(parts[4].replace(/_/g, '-'));
+    const parts = parseCpe23(cpe);
+    if (parts[0] && parts[1] && parts[2] && parts[1] !== '*' && parts[2] !== '*') {
+      add(parts[1] + ' ' + parts[2]);
+      add(parts[1] + '/' + parts[2]);
+      add(parts[2].replace(/_/g, '-'));
     }
   }
 
@@ -76,14 +76,82 @@ function impactIdentityKeys(record, norm = value => String(value || '').trim().t
     add(purl);
     const withoutVersion = purl.split('@').slice(0, purl.startsWith('pkg:') ? 1 : -1).join('@');
     if (withoutVersion) add(withoutVersion);
-    const packagePath = purl.replace(/^pkg:[^/]+[/]/i, '').split('@')[0];
+    const packagePath = purl.replace(/^pkg:[^/]+[/]/i, '').split('@')[0].split('?')[0].split('#')[0];
     if (packagePath) {
-      add(packagePath);
-      add(packagePath.split('/').pop());
+      let decodedPath = packagePath;
+      try { decodedPath = decodeURIComponent(packagePath); } catch {}
+      add(decodedPath);
+      add(decodedPath.startsWith('/') ? decodedPath.slice(1) : decodedPath);
+      // Keep the scoped PURL form and also index the namespace without its scope marker.
+      add(decodedPath.replace(/^@/, ''));
+      add(decodedPath.split('/').pop());
+      const namespaceParts = decodedPath.split('/').filter(Boolean);
+      if (namespaceParts.length > 1) {
+        add(namespaceParts.slice(-2).join('/'));
+        add(namespaceParts.slice(-2).join('-'));
+      }
     }
   }
 
   return [...keys];
+}
+
+
+function parseCpe23(value) {
+  const input = String(value || '').trim().toLowerCase();
+  if (!input.startsWith('cpe:2.3:')) return [];
+  const fields = [];
+  let field = '', escaped = false;
+  for (const character of input.slice('cpe:2.3:'.length)) {
+    if (character === ':' && !escaped) { fields.push(field); field = ''; continue; }
+    field += character;
+    if (character.charCodeAt(0) === 92 && !escaped) escaped = true;
+    else escaped = false;
+  }
+  fields.push(field);
+  return fields;
+}
+
+function cpeIdentity(value) {
+  const [part, vendor, product] = parseCpe23(value);
+  if (!part || !vendor || !product || vendor === '*' || product === '*') return '';
+  return [part, vendor, product].join(':');
+}
+
+function impactIdentityMatch(advisory, inventory, norm = value => String(value || '').trim().toLowerCase()) {
+  const exactNames = [
+    advisory?.component, advisory?.name,
+    inventory?.component, inventory?.componentName
+  ].map(norm).filter(Boolean);
+  if (exactNames.includes(norm(advisory?.component)) &&
+      exactNames.includes(norm(inventory?.component)) &&
+      norm(advisory?.component) && norm(advisory?.component) === norm(inventory?.component)) return 'Exact';
+
+  const cpeValues = record => [record?.cpe, record?.cpes, record?.cpeCriteria]
+    .flat(Infinity).map(value => String(value || '').trim().toLowerCase()).filter(Boolean);
+  const advisoryCpes = new Set(cpeValues(advisory));
+  const advisoryCpeIdentities = new Set(cpeValues(advisory).map(cpeIdentity).filter(Boolean));
+  if (cpeValues(inventory).some(value => advisoryCpes.has(value) ||
+      (cpeIdentity(value) && advisoryCpeIdentities.has(cpeIdentity(value))))) return 'Exact';
+
+  const purlIdentity = value => {
+    let result = String(value || '').trim().toLowerCase();
+    if (!result) return '';
+    result = result.split('?')[0].split('#')[0];
+    const versionMarker = result.lastIndexOf('@');
+    if (versionMarker > result.indexOf('/')) result = result.slice(0, versionMarker);
+    return result;
+  };
+  const purlValues = record => [record?.purl, record?.packageUrl, record?.packageURL]
+    .flat(Infinity).map(purlIdentity).filter(Boolean);
+  const advisoryPurls = new Set(purlValues(advisory));
+  if (purlValues(inventory).some(value => advisoryPurls.has(value))) return 'Exact';
+
+  const vendor = norm(advisory?.vendor || inventory?.componentVendor);
+  const product = norm(advisory?.product || inventory?.componentProduct);
+  if (vendor && product && norm(inventory?.componentVendor) === vendor &&
+      norm(inventory?.componentProduct) === product) return 'Exact';
+  return 'Partial';
 }
 
 function createImpactScanner(getContext) {
@@ -174,7 +242,7 @@ function createImpactScanner(getContext) {
    out.push({id:old?.id||crypto.randomUUID(),trackingKey,advisoryId:a.advisoryId||a.id,cve:a.cve,component:a.component,severity:a.severity,cvss:a.cvss,epss:a.epss,epssPercentile:a.epssPercentile,epssDate:a.epssDate,description:a.description||'',publishedDate:a.publishedDate||a.publishedAt||'',lastModifiedDate:a.lastModifiedDate||'',source:a.source||'',discoverySources:a.discoverySources||[],affected:a.affected||'',fixed:a.fixed||'',url:a.url||'',references:a.references||[],product:'—',matched:'—',version:'',environment:'unspecified',verdict:'NO PRODUCT USES THIS COMPONENT',versionCheck:'No exact inventory match',status:'N/A',notes:old?.notes||'',teamId:'',assignedTo:'',scope:'product',lastSeenAt:new Date().toISOString()});
   }
   for(const i of hits){__impactMatches++;if(__impactMatches%200===0){updateImpactScanProgress(__impactScanned,__impactTotal,__impactMatches);await new Promise(resolve=>setImmediate(resolve))}
-   const v=assess(a,i,'Exact'),trackingKey=resultTrackingKey(a.cve||a.advisoryId||a.id,i),legacy=legacyResultTrackingKey({cve:a.cve||a.advisoryId||a.id,product:i.product,matched:i.component,environment:i.environment,scope:i.scope||'product'}),old=previousByTracking.get(trackingKey)||previousByLegacy.get(legacy),productMaster=productByName.get(norm(i.product)),teamId=i.teamId||productMaster?.teamId||old?.teamId||'',owner=ownerByIdentity.get(norm(i.owner))||null,productSpoc=findActiveTeamUser(i.spocId||productMaster?.spocId,teamId),teamSpoc=teamSpocByTeamId.get(String(teamId)),assignedTo=productSpoc?.id||teamSpoc?.id||owner?.id||old?.assignedTo||'';
+   const matchConfidence=impactIdentityMatch(a,i,norm),v=assess(a,i,matchConfidence),trackingKey=resultTrackingKey(a.cve||a.advisoryId||a.id,i),legacy=legacyResultTrackingKey({cve:a.cve||a.advisoryId||a.id,product:i.product,matched:i.component,environment:i.environment,scope:i.scope||'product'}),old=previousByTracking.get(trackingKey)||previousByLegacy.get(legacy),productMaster=productByName.get(norm(i.product)),teamId=i.teamId||productMaster?.teamId||old?.teamId||'',owner=ownerByIdentity.get(norm(i.owner))||null,productSpoc=findActiveTeamUser(i.spocId||productMaster?.spocId,teamId),teamSpoc=teamSpocByTeamId.get(String(teamId)),assignedTo=productSpoc?.id||teamSpoc?.id||owner?.id||old?.assignedTo||'';
    const actionable=isActionableVerdict(v.verdict), fixedVersion=String(a.fixed||old?.fixed||'').trim(), reportedPatchedVersion=String(old?.patchedVersion||'').trim(), simpleVersion=/^v?\d+(?:\.\d+)*(?:[-+][0-9A-Za-z.-]+)?$/, reportedVersionComparable=simpleVersion.test(reportedPatchedVersion), fixedVersionComparable=simpleVersion.test(fixedVersion), inventoryVersionComparable=simpleVersion.test(String(i.version||'').trim()), fixedVersionConfirmed=v.versionCheck==='Version is at or above fixed version', rangeExclusionConfirmed=v.versionCheck==='Version is outside affected-version ranges', inventoryFixedConfirmed=fixedVersionComparable&&inventoryVersionComparable&&fixedVersionConfirmed&&verCmp(i.version,fixedVersion)>=0, reportedVersionReached=!!reportedPatchedVersion&&(reportedVersionComparable&&inventoryVersionComparable?verCmp(i.version,reportedPatchedVersion)>=0:norm(i.version)===norm(reportedPatchedVersion)), reportedPatchConfirmed=reportedVersionReached&&(rangeExclusionConfirmed||inventoryFixedConfirmed), oldStatus=old?.status||'', wasActionable=!!old&&isActionableVerdict(old.verdict), patchStatuses=['Patch Applied','Validation Pending','Patched','Verified Patched'];
    let status=oldStatus==='Patched'?'Patch Applied':(oldStatus||(actionable?'Open':'N/A')),autoReason='';
    if(v.verdict==='IMPACTED'||v.verdict==='LIKELY IMPACTED'){
@@ -220,4 +288,4 @@ out.push(result);
   return { scan };
 }
 
-module.exports = { createImpactScanner, impactIdentityKeys, buildAdvisoryIdentityIndex };
+module.exports = { createImpactScanner, impactIdentityKeys, impactIdentityMatch, buildAdvisoryIdentityIndex };
