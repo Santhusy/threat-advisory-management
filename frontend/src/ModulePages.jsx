@@ -1412,7 +1412,7 @@ function ReportsPage({ user }) {
   });
   rows.forEach(row => {
     const name = productNameOf(row);
-    if (!productRecords.has(name)) productRecords.set(name, { product: name, affected: 0, pending: 0, inProgress: 0, closed: 0, critical: 0, high: 0, medium: 0, low: 0, overdue: 0, teams: new Set() });
+    if (!productRecords.has(name)) productRecords.set(name, { product: name, affected: 0, pending: 0, inProgress: 0, closed: 0, critical: 0, high: 0, medium: 0, low: 0, teams: new Set() });
     const item = productRecords.get(name);
     const status = String(row.status || "").trim().toLowerCase();
     if (status === "verified patched") item.closed++;
@@ -1616,7 +1616,7 @@ function ReportsPage({ user }) {
 
   const reportTitle = report === "inventory" ? "Inventory Health Report" : report === "trends" ? "Vulnerability Trend Analysis" : report === "products" ? "Product Security Analysis" : "Security Posture Report";
   const exportRows = report === "products"
-    ? [["Product", "Affected", "Pending", "In progress", "Closed / verified patched", "Critical", "High", "Medium", "Low", "Overdue", "Owning / assigned teams", "Closure rate"], ...productReportRows.map(item => [item.product, item.affected, item.pending, item.inProgress, item.closed, item.critical, item.high, item.medium, item.low, item.overdue, item.teamNames, item.closureRate + "%"]) ]
+    ? [["Product", "Affected", "Pending", "In progress", "Closed / verified patched", "Critical", "High", "Medium", "Low", "Owning / assigned teams", "Closure rate"], ...productReportRows.map(item => [item.product, item.affected, item.pending, item.inProgress, item.closed, item.critical, item.high, item.medium, item.low, item.teamNames, item.closureRate + "%"]) ]
     : report === "inventory"
     ? [
       ["Inventory Health Metric", "Value"], ["Total inventory records", inventory.length], ["Complete records", complete],
@@ -1710,11 +1710,11 @@ function ReportsPage({ user }) {
                 { key: "closureRate", label: "Closure rate", render: row => row.closureRate + "%" }
               ]} rows={productReportRows} empty="No product-linked affected findings are available." />
             </Card>
-            <Card title="Product risk and ownership" description="Severity exposure, overdue remediation and the teams associated with each product.">
+            <Card title="Product risk and ownership" description="Severity exposure and the teams associated with each product.">
               <DataTable columns={[
                 { key: "product", label: "Product" }, { key: "critical", label: "Critical" },
                 { key: "high", label: "High" }, { key: "medium", label: "Medium" },
-                { key: "low", label: "Low" }, { key: "overdue", label: "Overdue" },
+                { key: "low", label: "Low" },
                 { key: "teamNames", label: "Teams" }
               ]} rows={productReportRows} empty="No product risk data is available." />
             </Card>
