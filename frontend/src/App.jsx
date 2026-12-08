@@ -13,7 +13,6 @@ const NAV_ITEMS = [
   { id: "priority", label: "Risk Prioritization", icon: "⚑", admin: true },
   { id: "teams", label: "Team Management", icon: "◫", admin: true },
   { id: "reports", label: "Reports", icon: "▥", admin: true },
-  { id: "system-health", label: "System Health", icon: "◉", admin: true },
   { id: "configurations", label: "Configurations", icon: "⚙", superAdmin: true }
 ];
 
@@ -511,6 +510,7 @@ function DashboardPage({ user, onNavigate }) {
   });
   const teamSummary = [...byTeam.values()].sort((a, b) => b.flagged - a.flagged);
   const statusSummary = statusOptions.map(status => ({ status, count: rows.filter(row => row.status === status).reduce((sum, row) => sum + row.count, 0) })).filter(row => row.count > 0).sort((a, b) => b.count - a.count);
+  const statusTotal = statusSummary.reduce((sum, row) => sum + row.count, 0);
   const impactByTeam = teamSummary.filter(row => row.impacted || row.patched).sort((a, b) => b.impacted + b.patched - a.impacted - a.patched);
   const impactedTotal = impactByTeam.reduce((sum, row) => sum + row.impacted, 0);
   const verifiedTotal = impactByTeam.reduce((sum, row) => sum + row.patched, 0);
@@ -624,15 +624,15 @@ function DashboardPage({ user, onNavigate }) {
 
         <div className="legacy-chart-grid">
           <section className="legacy-panel"><h2>Remediation status distribution</h2><div className="legacy-chart-caption"><strong>{metric(rows.reduce((sum, row) => sum + row.count, 0))}</strong><span>findings by action status · Click a bar to filter</span></div>
-            <div className="legacy-status-chart">{statusSummary.length ? statusSummary.map(row => <button type="button" key={row.status} className={"legacy-status-row" + (statusFilter === row.status ? " is-selected" : "")} onClick={() => setStatusFilter(current => current === row.status ? "" : row.status)}>
-              <span className="legacy-status-name">{row.status}</span><span className="legacy-status-track"><i style={{ width: (row.count / maxStatus * 100) + "%" }} /></span><span className="legacy-status-value">{metric(row.count)}</span>
+            <div className="legacy-status-chart">{statusSummary.length ? statusSummary.map(row => <button type="button" key={row.status} className={"legacy-status-row" + (statusFilter === row.status ? " is-selected" : "")} aria-pressed={statusFilter === row.status} onClick={() => setStatusFilter(current => current === row.status ? "" : row.status)}>
+              <span className="legacy-status-name">{row.status}</span><span className="legacy-status-track"><i style={{ width: (row.count / maxStatus * 100) + "%" }} /></span><span className="legacy-status-value">{metric(row.count)}</span><span className="legacy-status-percent">{statusTotal ? (row.count / statusTotal * 100).toFixed(1) : "0.0"}%</span>
             </button>) : <div className="legacy-empty">No findings match the selected filters.</div>}</div>
           </section>
           <section className="legacy-panel"><h2>Impacts by team</h2>
             <div className="legacy-chart-summary"><div className="is-impacted"><span>Impacted / awaiting action</span><strong>{metric(impactedTotal)}</strong><small>Open, in progress, patch applied or awaiting verification</small></div>
               <div className="is-patched"><span>Verified patched</span><strong>{metric(verifiedTotal)}</strong><small>Confirmed by the latest inventory/CVE check</small></div></div>
             <div className="legacy-chart-legend"><span><i className="impacted-dot" />Impacted / pending</span><span><i className="patched-dot" />Verified patched</span></div>
-            <div className="legacy-team-chart">{impactByTeam.length ? impactByTeam.map(row => <button type="button" key={row.teamId || "unassigned"} className={"legacy-team-chart-row" + (teamFilter === row.teamId ? " is-selected" : "")} onClick={() => setTeamFilter(current => current === row.teamId ? "" : row.teamId)}>
+            <div className="legacy-team-chart">{impactByTeam.length ? impactByTeam.map(row => <button type="button" key={row.teamId || "unassigned"} className={"legacy-team-chart-row" + (teamFilter === row.teamId ? " is-selected" : "")} aria-pressed={teamFilter === row.teamId} onClick={() => setTeamFilter(current => current === row.teamId ? "" : row.teamId)}>
               <span className="legacy-team-chart-name">{teamName(row.teamId)}<small>{metric(row.impacted + row.patched)} tracked findings</small></span>
               <span className="legacy-team-series"><span><small>Impacted</small><i><b className="is-impacted" style={{ width: (row.impacted / maxTeamValue * 100) + "%" }} /></i><strong>{metric(row.impacted)}</strong></span>
                 <span><small>Patched</small><i><b className="is-patched" style={{ width: (row.patched / maxTeamValue * 100) + "%" }} /></i><strong>{metric(row.patched)}</strong></span></span>
