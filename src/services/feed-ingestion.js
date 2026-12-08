@@ -1,6 +1,6 @@
 'use strict';
 
-const { extractThreatArticleCves } = require('./threat-intelligence');
+const { extractThreatArticleIndicators } = require('./threat-intelligence');
 
 const CORE_ADVISORY_SOURCES = ['nist nvd', 'cve program', 'cisa kev', 'enisa euvd'];
 
@@ -307,7 +307,7 @@ function storeThreatNewsArticles(sourceName, items) {
    source: String(sourceName || 'RSS source').slice(0, 100), title,
    summary: String(item.text || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 5000),
    url, publishedAt: publishedMs ? new Date(publishedMs).toISOString() : (existing?.publishedAt || ''),
-   cves: extractThreatArticleCves({title, text: item.text || ''}, cvesIn),
+   ...extractThreatArticleIndicators({title, text: item.text || ''}, cvesIn),
    updatedAt: new Date(now).toISOString(), readBy: existing?.readBy || []
   };
   if (existing) { Object.assign(existing, record); updated++; }
