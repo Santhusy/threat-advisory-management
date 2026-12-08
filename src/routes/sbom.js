@@ -28,11 +28,14 @@ async function handleSbomRoutes(context = {}) {
 
   if (req.method === 'POST' && u.pathname === '/api/sbom/import') {
     const values = await body(req);
-    const product = String(values.product || '').trim().slice(0, 200);
+    const productId = String(values.productId || '');
+    const productRecord = (db.products || []).find(item => String(item.id) === productId);
+    const product = String(productRecord?.name || values.product || '').trim().slice(0, 200);
     const teamId = String(values.teamId || '');
     const scope = values.scope === 'onprem' ? 'onprem' : 'product';
     const environment = String(values.environment || 'Production').trim().slice(0, 80);
-    if (!product) { send(res, 400, { error: 'Product name is required.' }); return true; }
+    if (!product) { send(res, 400, { error: 'Select a valid product.' }); return true; }
+    if (productId && (!productRecord || String(productRecord.teamId || '') !== String(values.teamId || ''))) { send(res, 400, { error: 'The selected product and team do not match.' }); return true; }
     if (!teamId || !teams.some(team => String(team.id) === teamId)) { send(res, 400, { error: 'Select a valid team for this SBOM.' }); return true; }
     if (!elevated && !allowedTeams.has(teamId)) { send(res, 403, { error: 'You can only import an SBOM for your assigned team.' }); return true; }
     let parsed;
@@ -46,7 +49,7 @@ async function handleSbomRoutes(context = {}) {
     const imported = [], duplicates = [];
     for (const component of parsed.components) {
       const row = {
-        id: crypto.randomUUID(), product, component: component.component, version: component.version,
+        id: crypto.randomUUID(), productId: productId || '', product, component: component.component, version: component.version,
         componentVendor: component.componentVendor, componentAliases: component.componentAliases,
         purl: component.purl, cpe: component.cpe, environment, teamId,
         scope: scope === 'onprem' ? 'onprem' : 'product',
@@ -71,7 +74,10 @@ async function handleSbomRoutes(context = {}) {
     db.sbomDocuments.unshift(documentRecord);
     db.sbomDocuments = db.sbomDocuments.slice(0, 500);
     let jobs = [];
-    if (imported.length) jobs = await persistInventoryAndQueueImpact(imported, 'sbom-import');
+    if (imported.length) {
+      target.push(...imported);
+      jobs = await persistInventoryAndQueueImpact(imported, 'sbom-import');
+    }
     else saveDb();
     db.auditLog = Array.isArray(db.auditLog) ? db.auditLog : [];
     db.auditLog.unshift({
