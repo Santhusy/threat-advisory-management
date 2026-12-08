@@ -444,3 +444,26 @@ html[data-theme="dark"] .legacy-history-comment{background:#1b2c45;border-color:
  .legacy-history-current{margin-top:9px;white-space:normal}
  .legacy-history-event-head{align-items:flex-start;flex-direction:column;gap:3px}
 }
+
+/* Findings Register: enforce compact data rows without changing column layout. */
+.impact-results-page .impact-results-table { height: auto !important; }
+.impact-results-page .impact-results-table tbody tr { height: 1px !important; }
+.impact-results-page .impact-results-table tbody td {
+  height: 1px !important;
+  padding: 3px 9px !important;
+  line-height: 1.15 !important;
+  vertical-align: middle !important;
+}
+.impact-results-page .impact-results-table tbody td .status-pill {
+  padding: 2px 5px !important;
+  line-height: 1.15 !important;
+}
+.impact-results-page .impact-results-table tbody td .impact-inline-input,
+.impact-results-page .impact-results-table tbody td .impact-inline-select {
+  min-height: 26px !important;
+  padding: 3px 6px !important;
+}
+.impact-results-page .impact-results-table tbody td .impact-save-button {
+  min-height: 25px !important;
+  padding: 0 8px !important;
+}
