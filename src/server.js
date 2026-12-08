@@ -757,8 +757,11 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
     const component=String(row.component||'').trim().toLowerCase();
     return cve?cve+'|'+component:'';
    };
+   // The public threat-intelligence watchlist is available to every role.
+   // Product/inventory associations below still come only from this user's authorised results.
+   const watchlistAdvisories=Array.isArray(db.advisories)?db.advisories:advisories;
    const advisoryByKey=new Map();
-   advisories.forEach(row=>{
+   watchlistAdvisories.forEach(row=>{
     const key=watchKey(row);
     if(key&&!advisoryByKey.has(key))advisoryByKey.set(key,row);
    });
