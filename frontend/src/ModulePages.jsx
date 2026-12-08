@@ -75,6 +75,47 @@ function FormActions({ busy, onCancel, saveLabel = "Save" }) {
   return <div className="module-form-actions"><button type="button" className="secondary-button" onClick={onCancel} disabled={busy}>Cancel</button><button type="submit" className="primary-button" disabled={busy}>{busy ? "Saving…" : saveLabel}</button></div>;
 }
 
+function SlaExceptionsPage({ user }) {
+  const [data,setData]=useState({items:[],notifications:[]});
+  const [loading,setLoading]=useState(true),[busyId,setBusyId]=useState(""),[error,setError]=useState(""),[notice,setNotice]=useState("");
+  const admin=elevated(user);
+  const load=useCallback(async()=>{setLoading(true);setError("");try{setData(await api("/api/remediation/sla-exceptions"));}catch(e){setError(shortError(e));}finally{setLoading(false);}},[]);
+  useEffect(()=>{load();},[load]);
+  const rows=data.items||[];
+  const pending=rows.filter(row=>row.slaException?.status==="Pending");
+  async function decide(row,decision){
+    const reason=window.prompt("Enter the reason for "+decision+"ing this SLA exception:");
+    if(!reason||reason.trim().length<5)return;
+    setBusyId(row.id);setError("");setNotice("");
+    try{await api("/api/admin/remediation-exceptions/"+encodeURIComponent(row.id),{method:"POST",body:{decision,reason:reason.trim()}});setNotice("SLA exception "+(decision==="approve"?"approved":"rejected")+".");await load();}
+    catch(e){setError(shortError(e));}finally{setBusyId("");}
+  }
+  async function markRead(){
+    const ids=(data.notifications||[]).filter(item=>!item.read).map(item=>item.id);
+    if(!ids.length)return;
+    try{await api("/api/remediation/sla-exceptions/read",{method:"POST",body:{ids}});setData(value=>({...value,notifications:(value.notifications||[]).map(item=>({...item,read:true}))}));}catch(e){setError(shortError(e));}
+  }
+  const unread=(data.notifications||[]).filter(item=>!item.read);
+  return <section className="module-page">
+    <div className="module-page-heading"><div><h1>SLA Exceptions</h1><p>Review requests, track approved exceptions and monitor expiry. Expired approvals automatically resume the original SLA clock.</p></div><button className="secondary-button" type="button" onClick={load} disabled={loading}>Refresh</button></div>
+    {error&&<div className="error-message" role="alert">{error}</div>}{notice&&<div className="success-message" role="status">{notice}</div>}
+    <div className="module-summary-grid">
+      <article className="module-summary-card"><span>Pending approval</span><strong>{pending.length}</strong></article>
+      <article className="module-summary-card"><span>Approved</span><strong>{rows.filter(row=>row.slaException?.status==="Approved").length}</strong></article>
+      <article className="module-summary-card"><span>Rejected</span><strong>{rows.filter(row=>row.slaException?.status==="Rejected").length}</strong></article>
+      <article className="module-summary-card"><span>Expired</span><strong>{rows.filter(row=>row.slaException?.status==="Expired").length}</strong></article>
+    </div>
+    <section className="module-panel"><div className="module-panel-heading"><div><h2>Exception requests</h2><p>{admin?"Pending requests require an Admin decision.":"Requests for your teams and assigned findings."}</p></div></div>
+      {loading?<div className="module-loading">Loading SLA exceptions…</div>:rows.length?<div className="module-table-wrap"><table className="module-table"><thead><tr><th>Finding</th><th>Product / Component</th><th>Team</th><th>Requested by</th><th>Expiry</th><th>Exception status</th><th>SLA status</th>{admin&&<th>Action</th>}</tr></thead><tbody>
+      {rows.map(row=><tr key={row.id}><td><strong>{row.cve||row.id}</strong><div>{row.severity||"—"}</div></td><td>{row.product||"—"}<div>{row.component||"—"}</div></td><td>{row.teamName||"—"}</td><td>{row.slaException?.requestedBy||"—"}</td><td>{dateLabel(row.slaException?.expiresAt)}</td><td><StatusTag value={row.slaException?.status||"—"}/><div>{row.slaException?.reason||""}</div>{row.slaException?.decisionReason&&<small>{row.slaException.decisionReason}</small>}</td><td>{row.sla?.state||"—"}</td>{admin&&<td>{row.slaException?.status==="Pending"?<div className="module-row-actions"><button className="primary-button" type="button" disabled={!!busyId} onClick={()=>decide(row,"approve")}>{busyId===row.id?"Saving…":"Approve"}</button><button className="secondary-button" type="button" disabled={!!busyId} onClick={()=>decide(row,"reject")}>Reject</button></div>:"—"}</td>}</tr>)}
+      </tbody></table></div>:<EmptyRows>No SLA exception requests found.</EmptyRows>}
+    </section>
+    <section className="module-panel"><div className="module-panel-heading"><div><h2>Notifications</h2><p>Approval decisions, expiry reminders and expiry events.</p></div>{unread.length>0&&<button className="secondary-button" type="button" onClick={markRead}>Mark all read</button>}</div>
+      {(data.notifications||[]).length?<div className="notification-list">{data.notifications.map(item=><article className={"notification-item"+(item.read?"":" unread")} key={item.id}><strong>{item.type||"SLA update"}</strong><p>{item.message}</p><small>{dateLabel(item.createdAt)}</small></article>)}</div>:<EmptyRows>No SLA notifications yet.</EmptyRows>}
+    </section>
+  </section>;
+}
+
 export default function ModulePage({ pageId, user }) {
   const admin = elevated(user);
   const superAdmin = String(user?.role || "").toLowerCase() === "superadmin";
@@ -87,6 +128,7 @@ export default function ModulePage({ pageId, user }) {
     case "news": return <ThreatIntelligenceNewsPage />;
     case "results": return <ImpactResultsPage user={user} />;
     case "remediation": return <RemediationPage user={user} section="remediation" />;
+    case "sla-exceptions": return <SlaExceptionsPage user={user} />;
     case "notifications": return admin ? <RemediationPage user={user} section="notifications" /> : <EmptyRows>Administrator access is required for Notifications &amp; Reminders.</EmptyRows>;
     case "teams": return admin ? <AdministrationPage user={user} initialTab="teams" /> : <EmptyRows>Administrator access is required for Team Management.</EmptyRows>;
     case "users": return admin ? <AdministrationPage user={user} initialTab="users" /> : <EmptyRows>Administrator access is required for User Management.</EmptyRows>;
