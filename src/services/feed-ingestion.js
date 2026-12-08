@@ -269,7 +269,25 @@ async function runWebsiteParser(source,log){
   ?[...years.map(y=>({kind:'CIVN',url:`https://www.cert-in.org.in/s2cMainServlet?pageid=VLNLIST02&year=${y}`})),...years.map(y=>({kind:'CIAD',url:`https://www.cert-in.org.in/s2cMainServlet?pageid=PUBADVLIST02&year=${y}`})),{kind:'CIVN',url:'https://www.cert-in.org.in/s2cMainServlet?pageid=VLNLIST'},{kind:'CIAD',url:'https://www.cert-in.org.in/s2cMainServlet?pageid=PUBADVLIST'}]
   :[{kind:'CIVN',url:source.listingUrl||source.url}];
  const rows=[],errors=[];
- for(const ep of endpoints){try{const r=await fetch(ep.url,{headers,redirect:'follow',signal:AbortSignal.timeout(30000)});if(!r.ok)throw Error(`HTTP ${r.status}`);const page=await r.text(),found=certInAdvisoryRows(page,ep.url,ep.kind);rows.push(...found);log.push(`${source.name} ${ep.kind}: ${found.length} listings (${ep.url})`)}catch(e){errors.push(`${ep.kind}: ${e.message}`)}}
+ let nextEndpoint=0,completedEndpoints=0;
+ const endpointWorker=async()=>{
+  while(true){
+   const index=nextEndpoint++;
+   if(index>=endpoints.length)return;
+   const ep=endpoints[index];
+   setFeedRefreshPhase(`Fetching ${source.name} listing ${index+1}/${endpoints.length} (${ep.kind})`);
+   try{
+    const response=await fetch(ep.url,{headers,redirect:'follow',signal:AbortSignal.timeout(30000)});
+    if(!response.ok)throw Error(`HTTP ${response.status}`);
+    const page=await response.text(),found=certInAdvisoryRows(page,ep.url,ep.kind);
+    rows.push(...found);
+    log.push(`${source.name} ${ep.kind}: ${found.length} listings (${ep.url})`);
+   }catch(error){errors.push(`${ep.kind}: ${error.message}`)}
+   completedEndpoints++;
+   setFeedRefreshPhase(`Fetched ${source.name} listings: ${completedEndpoints}/${endpoints.length}`);
+  }
+ };
+ await Promise.all(Array.from({length:Math.min(4,endpoints.length)},()=>endpointWorker()));
  const dedup=new Map();for(const row of rows)if(!dedup.has(row.id))dedup.set(row.id,row);
  const detailRows=[...dedup.values()],detailResults=new Array(detailRows.length);
  // Fetch detail pages with bounded concurrency; serial 30-second requests made
@@ -344,7 +362,7 @@ async function runAllFeeds(forceSources=false){const runStartedAt=Date.now(),log
  setFeedRefreshPhase('Fetching ENISA EUVD vulnerabilities');let euvdSet=new Set();if(settings.useEuvd!==false && settings.sourceEnabled?.euvd!==false){try{const data=await fetchJson(URLS.euvd+'criticalvulnerabilities');for(const id of parseEuvdIds(data)){euvdSet.add(id);addCandidate(id,'ENISA EUVD')}log.push('ENISA EUVD critical vulnerabilities: '+euvdSet.size+' CVE IDs');markSource('euvd','Successful','',euvdSet.size)}catch(e){log.push('ENISA EUVD ERROR: '+e.message);markSource('euvd','Failed',e.message,0)}}
  setFeedRefreshPhase('Fetching configured RSS feeds');for(const feed of settings.rssFeeds||[]){if(!feed.enabled)continue;try{const resp=await fetch(feed.url,{headers:{'user-agent':'ThreatAdvisoryImpactScanner/2.1','accept':'application/rss+xml, application/atom+xml, application/xml, text/xml'},signal:AbortSignal.timeout(30000)});if(!resp.ok)throw Error('HTTP '+resp.status);const xml=await resp.text(),items=feedItems(xml);const newsStored=storeThreatNewsArticles(feed.name||new URL(feed.url).hostname,items);let count=0;for(const it of items){if(it.date&&it.date<since)continue;const ids=cvesIn(it.title+' '+it.text);for(const id of ids){addCandidate(id,feed.name||new URL(feed.url).hostname);let a=newsMap.get(id)||[];a.push({source:feed.name||new URL(feed.url).hostname,title:it.title,url:it.link});newsMap.set(id,a);count++}}feed.lastChecked=new Date().toISOString();feed.lastStatus='Successful';feed.lastError='';feed.lastRecords=count;log.push((feed.name||feed.url)+': '+count+' CVE mentions; '+newsStored.added+' new news articles')}catch(e){feed.lastChecked=new Date().toISOString();feed.lastStatus='Failed';feed.lastError=e.message;log.push((feed.name||feed.url)+' ERROR: '+e.message)}}
 
- setFeedRefreshPhase('Fetching configured custom sources');for(const source of settings.customSources||[]){if(source.enabled===false)continue;const last=Date.parse(source.lastChecked||'');if(!forceSources&&last&&Date.now()-last<(Number(source.intervalMinutes)||30)*60000)continue;try{
+ setFeedRefreshPhase('Fetching configured custom sources');for(const source of settings.customSources||[]){if(source.enabled===false)continue;const last=Date.parse(source.lastChecked||'');if(!forceSources&&last&&Date.now()-last<(Number(source.intervalMinutes)||30)*60000)continue;setFeedRefreshPhase(`Fetching custom source: ${source.name||source.url} (${source.type||'unknown type'})`);try{
   if(source.type==='Website Monitoring'){const n=await runWebsiteParser(source,log);added+=n}
   else if(source.type==='API / JSON'){const data=await fetchJson(source.url);const arr=Array.isArray(data)?data:(data.advisories||data.items||data.vulnerabilities||[]);let n=0;for(const x of arr){const id=String(x.id||x.advisoryId||x.cve||'').toUpperCase();if(!id||db.advisories.some(a=>String(a.id||a.cve||'').toUpperCase()===id))continue;db.advisories.push({id,cve:cvesIn(id)[0]||'',component:x.component||'',severity:x.severity||'',cvss:x.cvss||x.cvssScore||'',description:x.title||x.description||'',affected:x.affected||x.affectedVersions||'',fixed:x.fixed||x.fixedVersion||'',url:x.url||x.link||source.url,references:x.references||[x.url||x.link||source.url],source:source.name,needsComponent:!x.component,scanStatus:'Pending'});n++}added+=n;log.push(`${source.name}: ${arr.length} records, ${n} new advisories`)}
   else if(source.type==='RSS / Atom'){const rr=await fetch(source.url,{headers:{'user-agent':'ThreatAdvisoryManagement/3.0'},signal:AbortSignal.timeout(30000)});if(!rr.ok)throw Error('HTTP '+rr.status);const its=feedItems(await rr.text());const newsStored=storeThreatNewsArticles(source.name,its);let n=0;for(const it of its){if(it.date&&it.date<since)continue;const idsIn=cvesIn(it.title+' '+it.text);for(const cv of idsIn){addCandidate(cv,source.name);let ar=newsMap.get(cv)||[];ar.push({source:source.name,title:it.title,url:it.link});newsMap.set(cv,ar)} }log.push(`${source.name}: ${its.length} feed entries; ${newsStored.added} new news articles`)}
