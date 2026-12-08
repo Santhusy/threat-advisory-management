@@ -170,3 +170,17 @@ test('dashboard summary uses the shared elevated-role check for on-prem inventor
   assert.match(route, /const onPremInventory=[\s\S]*?filter\(row=>\s*isElevated\|\|/);
   assert.equal(route.includes('isSuperAdmin'), false);
 });
+
+
+test('sign out clears local authentication immediately and returns to login without waiting for server logout', () => {
+  const app = readFrontendSource();
+  const start = app.indexOf('const handleLogout = useCallback(');
+  const end = app.indexOf('  useEffect(() => {', start);
+  const handler = app.slice(start, end);
+  assert.ok(start >= 0 && end > start);
+  assert.ok(handler.indexOf('clearToken();') < handler.indexOf('api("/api/logout"'));
+  assert.ok(handler.includes('setUser(null);'));
+  assert.ok(handler.includes('setActivePage("dashboard");'));
+  assert.ok(handler.includes('void api("/api/logout"'));
+  assert.equal(handler.includes('await api("/api/logout"'), false);
+});
