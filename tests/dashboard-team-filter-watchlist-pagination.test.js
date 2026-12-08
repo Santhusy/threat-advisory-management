@@ -103,3 +103,13 @@ test('sign out clears local session and renders login before the server logout r
   assert.ok(logout.includes('setMobileNavOpen(false);'));
   assert.ok(logout.includes('setNotificationOpen(false);'));
 });
+
+
+test('manual sign-out does not pass a React click event into the login page error message', () => {
+  const app = readFrontendSource();
+  assert.ok(app.includes('onClick={() => handleLogout()}>Sign out</button>'),
+    'sign-out click must call the handler without forwarding the React event');
+  assert.ok(app.includes('const logoutMessage = typeof reason === "string" ? reason : "";'),
+    'logout UI message must only contain renderable string reasons');
+  assert.ok(app.includes('setBootError(logoutMessage);'));
+});
