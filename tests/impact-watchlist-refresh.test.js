@@ -1,14 +1,23 @@
 'use strict';
-const test=require('node:test');
-const assert=require('node:assert/strict');
-const fs=require('node:fs');
+const test = require('node:test');
+const assert = require('node:assert/strict');
 const { readFrontendSource } = require('./helpers/application-source');
-test('high-risk CVE / EPSS watchlist shows totals and scanner refreshes feeds before scanning',()=>{
- const html=readFrontendSource();
- for(const marker of ['dashboard-watchlist-counts-v1','watchlist-counts','Total watchlist CVEs','Critical + High','CISA KEV','High EPSS','watchHighCves.size','watchCriticalCves.size'])assert.ok(html.includes(marker),'missing watchlist count: '+marker);
- assert.ok(html.includes('feed-refresh-nonblocking-scan-v1'),'manual scanner must refresh feeds and wait for completion');
- const fetchIndex=html.indexOf("feedSafeApiRequest('/api/feeds/refresh',{})");
- const scanIndex=html.indexOf("feedSafeApiRequest('/api/scan',{})",fetchIndex);
- assert.ok(fetchIndex>=0&&scanIndex>fetchIndex,'latest configured feeds must refresh before the impact scan');
- assert.ok(html.includes('Refreshing feeds…')&&html.includes('Running impact scan…'),'scanner must show progress while refreshing and scanning');
+
+test('React dashboard renders the prioritized CVE / EPSS watchlist and sortable risk values', () => {
+  const app = readFrontendSource('App.jsx');
+  for (const marker of [
+    'High-risk CVE / EPSS watchlist', 'Total watchlist CVEs', 'Critical + High',
+    'CISA KEV', 'High EPSS', 'watchlist', 'watchSort', 'epss-desc', 'epss-asc',
+    'cvss-desc', 'cvss-asc', 'watchPageSize', 'Previous', 'Next'
+  ]) assert.ok(app.includes(marker), 'Missing React watchlist feature: ' + marker);
+  assert.ok(app.includes('watchSort.endsWith("asc")'));
+  assert.ok(app.includes('EPSS is a probability signal, not proof of exploitation'));
+});
+
+test('React impact scan request is separate from the independent threat-feed refresh action', () => {
+  const app = readFrontendSource('App.jsx');
+  const modules = readFrontendSource('ModulePages.jsx');
+  assert.ok(app.includes('api("/api/scan"'));
+  assert.ok(modules.includes('api("/api/feeds/refresh"'));
+  assert.ok(modules.includes('api("/api/feeds/status"'));
 });
