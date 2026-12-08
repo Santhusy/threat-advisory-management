@@ -75,3 +75,13 @@ test('legacy Validation Pending records are normalized to Patch Applied and cann
   assert.ok(server.includes("if(r.status==='Patch Applied'&&inventoryReportVersion)"));
   assert.ok(server.includes("['Patched', 'Validation Pending'].includes(row.status)"));
 });
+
+
+test('sidebar navigation is compact and does not stretch menu rows across the viewport', () => {
+  const frontend = readFrontendSource();
+  assert.ok(frontend.includes('.legacy-primary-nav{flex:0 0 auto!important;align-content:start;align-items:start;grid-auto-rows:min-content'));
+  assert.ok(frontend.includes('.legacy-primary-nav .nav-item{flex:0 0 auto!important;align-self:start;min-height:40px!important;height:40px!important'));
+  assert.ok(frontend.includes('.legacy-notification-heading-actions .legacy-notification-clear'));
+  assert.ok(frontend.includes('Clear all'));
+  assert.ok(frontend.includes('api("/api/notifications/clear"'));
+});
