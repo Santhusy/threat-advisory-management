@@ -166,7 +166,7 @@ function createPostgresStateStore(options = {}) {
     ]);
     // postgres.js can surface a dropped/closed socket from its queued writer
     // as this TypeError rather than a Node socket error code.
-    if (/Cannot read properties of null \\(reading ['\"]write['\"]\\)/i.test(String(error?.message || ''))) return true;
+    if (/Cannot read properties of null \(reading ['"]write['"]\)/i.test(String(error?.message || ''))) return true;
     if (transientCodes.has(code)) return true;
     const message = String(error?.message || error?.cause?.message || '').toLowerCase();
     return /terminating connection due to administrator command|server closed the connection unexpectedly|connection terminated unexpectedly|connection (?:is )?closed|socket hang up|econnreset|econnrefused|etimedout|epipe|could(?: not|n't) connect to compute node|connection timeout/.test(message);
