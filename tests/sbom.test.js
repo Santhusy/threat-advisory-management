@@ -44,7 +44,7 @@ test('SPDX JSON parser extracts package URLs and CPE references', () => {
 
 test('SBOM parser rejects unsupported formats and empty component lists', () => {
   assert.throws(() => parseSbomDocument({ format: 'unknown' }), /Unsupported SBOM format/);
-  assert.throws(() => parseSbomDocument({ bomFormat: 'CycloneDX', components: [] }), /no importable named components/);
+  assert.throws(() => parseSbomDocument({ bomFormat: 'CycloneDX', components: [] }), /does not contain importable named components/);
 });
 
 test('attack surface summary distinguishes known exposure from unknown exposure', () => {
