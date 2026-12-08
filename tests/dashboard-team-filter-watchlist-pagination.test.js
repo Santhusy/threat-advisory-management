@@ -97,7 +97,7 @@ test('dashboard summary is restricted to the signed-in user and latest findings 
   assert.ok(server.includes("new Set(results.map(row=>String(row.cve||row.advisoryId||'').trim().toUpperCase()).filter(Boolean)).size"));
   assert.ok(app.includes('Assigned CVEs'));
   assert.ok(app.includes('{latestFindings.length} component(s)'));
-  assert.ok(app.includes('row.cves.length - 1'));
+  assert.equal(app.includes('row.cves.length - 1'), false);
 });
 
 test('dashboard component identity prefers product and component over per-finding inventory IDs', () => {
