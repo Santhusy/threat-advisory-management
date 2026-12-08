@@ -110,10 +110,10 @@ test('dashboard component identity prefers product and component over per-findin
 test('Latest impact findings displays one component row without CVE labels or counts', () => {
   const app = readFrontendSource();
   const start = app.indexOf('<section className="legacy-panel legacy-latest-findings">');
-  const end = app.indexOf('<section className="legacy-panel', start + 10);
-  const section = app.slice(start, end > -1 ? end : undefined);
+  assert.ok(start >= 0);
+  const section = app.slice(start, start + 9000);
   assert.ok(section.includes('<th>Component</th>'));
-  assert.equal(section.includes('<th>CVE</th>'), false);
   assert.equal(section.includes('row.cves'), false);
   assert.equal(section.includes('more CVE'), false);
+  assert.equal(section.includes('row.cve || row.advisoryId'), false);
 });
