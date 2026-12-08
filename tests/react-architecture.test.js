@@ -241,7 +241,7 @@ test('React Product Management contains Product and Inventory tabs instead of se
   assert.ok(app.includes('id: "products", label: "Product Management"'));
   assert.equal(app.includes('id: "inventory"'), false);
   assert.ok(modules.includes('function ProductManagementPage({ user, initialTab })'));
-  assert.ok(modules.includes('>Product Management</button>'));
+  assert.ok(modules.includes('>Products</button>'));
   assert.ok(modules.includes('>Product Inventory</button>'));
   assert.ok(modules.includes('<ProductsPage user={user} />'));
   assert.ok(modules.includes('<InventoryPage user={user} />'));
