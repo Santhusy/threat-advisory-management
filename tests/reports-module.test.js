@@ -27,7 +27,8 @@ test('React Reports includes security posture and inventory health metrics', () 
   for (const marker of [
     'Security Posture', 'Inventory Health', 'Total findings',
     'Verified patched findings', 'CISA KEV', 'High EPSS', 'Data completeness',
-    'Potential duplicates', 'Missing inventory information',
+    'Potential duplicates', 'Missing inventory information', 'Component support lifecycle',
+    'End of support passed', 'Support due within 90 days', 'Lifecycle date missing', 'Missing CPE / PURL',
     'Not updated in 90 days', 'Download CSV', 'Export Excel', 'Print / Save PDF'
   ]) assert.ok(reports.includes(marker), 'Missing report content: ' + marker);
   assert.ok(reportingService.includes('reportsMetricSnapshot'));
