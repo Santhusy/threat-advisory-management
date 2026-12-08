@@ -34,7 +34,9 @@ function createFeedRefreshScheduler(dependencies = {}) {
       const next = Date.parse(settings.epssNextSync || '');
       if ((Number.isFinite(last) && Date.now() - last < dayMs) ||
           (Number.isFinite(next) && Date.now() < next)) return;
-      if (isFeedRunBusy()) return;
+      const impactScanScheduler = getImpactScanScheduler?.();
+      const impactScanStatus = impactScanScheduler?.status?.() || {};
+      if (isFeedRunBusy() || impactScanStatus.running || impactScanStatus.queued || impactScanScheduler?.isActive?.()) return;
 
       setFeedRunBusy(true);
       beginFeedRefreshStatus('Automatic scheduler', 'Refreshing FIRST EPSS dataset');
