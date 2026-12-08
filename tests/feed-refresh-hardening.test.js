@@ -22,13 +22,14 @@ test('FIRST EPSS refresh queries only tracked CVEs in bounded batches', () => {
 });
 
 test('feed provider requests have timeouts and expose their current processing phase', () => {
-  const server = readServerSource();
-  assert.ok(server.includes("signal:AbortSignal.timeout(30000)"));
+  const feedIngestion = readServiceSource('feed-ingestion.js');
+  assert.ok(feedIngestion.includes("signal:AbortSignal.timeout(30000)"));
   for (const phase of [
     'Fetching CISA KEV', 'Fetching CVE Program updates',
-    'Fetching NVD published vulnerabilities', 'Fetching configured RSS feeds',
-    'Fetching configured custom sources'
-  ]) assert.ok(server.includes(phase), 'Missing feed processing phase: ' + phase);
+    'Fetching NVD published vulnerabilities', 'Fetching RSS feed',
+    'Fetching custom source', 'Fetching CVE Program details:',
+    'Persisting feed results to PostgreSQL'
+  ]) assert.ok(feedIngestion.includes(phase), 'Missing feed processing phase: ' + phase);
 });
 
 test('React Threat Intelligence refresh is non-blocking and uses the shared feed status API', () => {
