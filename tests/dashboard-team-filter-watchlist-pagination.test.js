@@ -70,3 +70,18 @@ test('Dashboard includes a distinct N/A components KPI counted by unique invento
   assert.ok(server.includes("if(inventoryId)return 'inventory:'+inventoryId"));
   assert.ok(server.includes("return productId||componentId?'component:'"));
 });
+
+
+test('dashboard impact KPIs and team summaries count unique components while retaining CVE findings', () => {
+  const server = readServerSource();
+  const frontend = readFrontendSource();
+  assert.ok(server.includes('const uniqueComponentCount=rows=>new Set(rows.map(componentKey)).size'));
+  assert.ok(server.includes("impacted:uniqueComponentCount(results.filter(row=>String(row.verdict||'').toUpperCase()==='IMPACTED'))"));
+  assert.ok(server.includes("needsReview:uniqueComponentCount(results.filter(row=>['LIKELY IMPACTED','VERIFY MATCH'].includes(String(row.verdict||'').toUpperCase())))"));
+  assert.ok(server.includes('item.componentKeys.add(componentKey(row))'));
+  assert.ok(server.includes("return component?'component:'+product+'|'+component"));
+  assert.ok(server.includes('advisories:advisories.length'));
+  assert.ok(server.includes('const recentResults=[...results]'));
+  assert.ok(frontend.includes('Latest impact findings'));
+  assert.ok(frontend.includes('CVE</th><th>Component</th>'));
+});
