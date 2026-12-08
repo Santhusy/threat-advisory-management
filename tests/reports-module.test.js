@@ -72,7 +72,7 @@ test('Reports are read-only and the API authenticates before dispatch', () => {
   const auth = server.indexOf('const a=await requireAuth(req,res);if(!a)return;');
   const endpoint = server.indexOf('handleReportsRoute({req,res,u,a,requireRole,recordReportSnapshot,db,send})');
   assert.ok(auth >= 0 && endpoint > auth);
-  assert.ok(reportsRoute.includes("requireRole(a, res, ['admin'])"));
+  assert.ok(reportsRoute.includes("requireRole(a, res, ['admin', 'superadmin', 'analyst', 'viewer'])"));
   assert.ok(frontend.includes('api("/api/reports/data")'));
   assert.ok(reportsRoute.includes("req.method !== 'GET'"));
   assert.ok(!frontend.includes('saveReport'));
