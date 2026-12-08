@@ -1540,6 +1540,8 @@ function AdministrationPage({ user, initialTab = "users" }) {
   const [storageHealth, setStorageHealth] = useState(null);
   const [healthBusy, setHealthBusy] = useState(false);
   const [testRecipient, setTestRecipient] = useState("");
+  const [slaPolicy, setSlaPolicy] = useState({ Critical: 1, High: 7, Medium: 30, Low: 90 });
+  const [slaPolicyBusy, setSlaPolicyBusy] = useState(false);
   const superAdmin = String(user?.role || "").toLowerCase() === "superadmin";
 
   const load = useCallback(async () => {
@@ -1547,8 +1549,10 @@ function AdministrationPage({ user, initialTab = "users" }) {
     try {
       const requests = [api("/api/users")];
       if (superAdmin) requests.push(api("/api/admin/auth-config"));
+      if (superAdmin && initialTab === "settings") requests.push(api("/api/admin/remediation-sla-policy"));
       const values = await Promise.all(requests);
       setUsers(values[0]?.users || []); setTeams(values[0]?.teams || []);
+      if (superAdmin && initialTab === "settings" && values[2]?.policy) setSlaPolicy(values[2].policy);
       if (superAdmin) { setAuth(values[1]); setAuthForm(values[1]); }
     } catch (requestError) { setError(shortError(requestError)); }
     finally { setLoading(false); }
@@ -1631,6 +1635,15 @@ function AdministrationPage({ user, initialTab = "users" }) {
     } catch (requestError) { setError(shortError(requestError)); }
     finally { setBusy(false); }
   }
+  async function saveSlaPolicy(event) {
+    event.preventDefault(); setSlaPolicyBusy(true); setError(""); setNotice("");
+    try {
+      const result = await api("/api/admin/remediation-sla-policy", { method: "POST", body: { policy: Object.fromEntries(Object.entries(slaPolicy).map(([key, value]) => [key, Number(value)])) } });
+      setSlaPolicy(result.policy); setNotice("Remediation SLA policy saved.");
+    } catch (requestError) { setError(shortError(requestError)); }
+    finally { setSlaPolicyBusy(false); }
+  }
+
   async function saveAuth(event) {
     event.preventDefault(); setBusy(true); setError("");
     const body = {
@@ -1683,6 +1696,12 @@ function AdministrationPage({ user, initialTab = "users" }) {
         ]} rows={teams} empty="No teams found." />}
       </Card>}
       {tab === "settings" && superAdmin && <>
+        <Card title="Remediation SLA policy" description="Set the maximum remediation target in calendar days for each severity. Changes apply to newly identified findings; existing due dates are preserved.">
+          <form className="module-form" onSubmit={saveSlaPolicy}>
+            {["Critical", "High", "Medium", "Low"].map(severity => <Field key={severity} label={severity + " severity target (days)"}><input type="number" min="1" max="365" step="1" required value={slaPolicy[severity] ?? ""} onChange={event => setSlaPolicy(value => ({ ...value, [severity]: event.target.value }))} /></Field>)}
+            <div className="field-wide"><FormActions busy={slaPolicyBusy} onCancel={load} saveLabel="Save SLA policy" /></div>
+          </form>
+        </Card>
         <Card title="Database & storage health" description="Probe the configured Prisma Postgres connection without modifying any records."
           actions={<button type="button" className="secondary-button" onClick={checkStorageHealth} disabled={healthBusy}>{healthBusy ? "Checking…" : "Check connection"}</button>}>
           {storageHealth ? <div className="details-grid"><div><span>Connection</span><strong>{storageHealth.connected ? "Connected" : "Not connected"}</strong></div><div><span>Mode</span><strong>{storageHealth.storageMode || storageHealth.mode || "—"}</strong></div><div><span>Last persisted</span><strong>{dateLabel(storageHealth.lastPersistedAt)}</strong></div><div><span>Reconnect count</span><strong>{storageHealth.reconnectCount ?? "—"}</strong></div></div> : <div className="subtle-note">Not checked yet.</div>}
