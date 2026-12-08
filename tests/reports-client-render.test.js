@@ -20,3 +20,13 @@ test('React Reports renders security posture, inventory health and vulnerability
   assert.ok(reports.includes('api("/api/reports/data"'));
   assert.ok(reports.includes('window.print()'));
 });
+
+
+test('Reports does not render the MITRE ATT&CK technique coverage widget', () => {
+  const modules = fs.readFileSync('frontend/src/ModulePages.jsx', 'utf8');
+  const start = modules.indexOf('function ReportsPage({ user })');
+  const end = modules.indexOf('\nfunction AdministrationPage', start);
+  const reports = modules.slice(start, end);
+  assert.equal(reports.includes('MITRE ATT&CK technique coverage'), false);
+  assert.equal(reports.includes('attackTechniqueCounts'), false);
+});
