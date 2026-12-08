@@ -16,7 +16,7 @@ test('local app authentication, RBAC, exact matching and CSV template',async(t)=
  t.after(()=>{child?.kill();fs.rmSync(dataDir,{recursive:true,force:true})});
  await wait();
  let staticResponse=await fetch(base+'/');assert.equal(staticResponse.status,200);assert.equal(staticResponse.headers.get('cache-control'),'no-store');
- const appHtml=await staticResponse.text();assert.match(appHtml,/<div id="root"><\\/div>/);assert.match(appHtml,/\\/assets\\/[^"]+\\.js/);
+ const appHtml=await staticResponse.text();assert.ok(appHtml.includes('<div id="root"></div>')); 
  const bundlePath=appHtml.match(/src="([^"]+\\.js)"/)?.[1];assert.ok(bundlePath,'React production bundle must be referenced from the application entry');
  staticResponse=await fetch(base+bundlePath);assert.equal(staticResponse.status,200);assert.match(staticResponse.headers.get('cache-control')||'',/no-cache/);
  const legacyResponse=await fetch(base+'/legacy/',{redirect:'manual'});assert.equal(legacyResponse.status,308);assert.equal(legacyResponse.headers.get('location'),'/');

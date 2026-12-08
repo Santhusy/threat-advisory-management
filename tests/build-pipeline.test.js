@@ -37,7 +37,7 @@ test('React is the only tracked browser application', () => {
     'frontend/public/threavise-logo.webp'
   ]) assert.ok(fs.existsSync(path.join(root, file)), 'Missing React source: ' + file);
   assert.equal(fs.existsSync(path.join(root, 'src/public')), false, 'the legacy frontend source directory must be removed');
-  assert.equal(fs.existsSync(path.join(root, 'public')), false, 'generated assets must not be committed as source');
+  assert.ok(read('.gitignore').split(/\\r?\\n/).includes('public/'), 'the generated production directory must remain untracked');
 });
 
 test('Node server uses generated public assets and contains no legacy UI fallback', () => {

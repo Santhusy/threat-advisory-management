@@ -361,7 +361,7 @@ test('PostgreSQL-backed sessions are shared across application instances and rev
 test('PostgreSQL idle-compute disconnects are retried and health checks use a dedicated client without exposing credentials', async () => {
   const clients = [];
   const store = createPostgresStateStore({
-    connectionString: 'postgresql://threavise_app:do-not-expose@test-pooler.region.aws.neon.tech/threavise_test?sslmode=require',
+    connectionString: 'postgresql://threavise_app:do-not-expose@pooler.postgres.example.test/threavise_test?sslmode=require',
     createClient: () => {
       const client = createFakeClient();
       clients.push(client);
@@ -383,7 +383,7 @@ test('PostgreSQL idle-compute disconnects are retried and health checks use a de
   assert.equal(clients.length, 2, 'health probe must use a dedicated client');
   assert.equal(clients[1].wasEnded(), true, 'dedicated health client must be closed after the probe');
   assert.equal(health.connected, true);
-  assert.equal(health.target.host, 'test-pooler.region.aws.neon.tech');
+  assert.equal(health.target.host, 'pooler.postgres.example.test');
   assert.equal(health.target.database, 'threavise_test');
   assert.equal(health.target.role, 'threavise_app');
   assert.equal(health.target.pooled, true);
@@ -397,7 +397,7 @@ test('PostgreSQL idle-compute disconnects are retried and health checks use a de
 test('a stalled health probe times out, closes its isolated client and leaves the application pool separate', async () => {
   const clients = [];
   const store = createPostgresStateStore({
-    connectionString: 'postgresql://threavise_app:test-secret@test.neon.tech/threavise_test',
+    connectionString: 'postgresql://threavise_app:test-secret@db.postgres.example.test/threavise_test',
     createClient: () => {
       const client = createFakeClient({}, { hangHealth: true });
       clients.push(client);
