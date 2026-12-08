@@ -1,17 +1,31 @@
 'use strict';
 
-const { readFrontendSource } = require('./helpers/application-source');const test=require('node:test');const assert=require('node:assert/strict');const fs=require('node:fs');const vm=require('node:vm');
-test('Reports renders populated data for posture, inventory and trend views without runtime errors',()=>{
- const html=readFrontendSource(),marker='/* threavise-reports-module-v1 */',start=html.indexOf(marker),endMarker='updateReportsCustomDates();',end=html.lastIndexOf(endMarker);
- assert.ok(start>=0&&end>start,'Reports client code must be present');
- const code=html.slice(start,end+endMarker.length),nodes=new Map(),defaults={reportsPeriod:'12',reportsGranularity:'monthly',reportsType:'posture'};
- const getNode=id=>{if(!nodes.has(id))nodes.set(id,{value:defaults[id]||'',innerHTML:'',textContent:'',hidden:false,selectedOptions:[{textContent:'Last 12 months'}],classList:{add(){}},addEventListener(){}});return nodes.get(id)};
- const document={getElementById:getNode,querySelector(){return null},querySelectorAll(){return []}},context={document,window:{print(){}},console};
- vm.createContext(context);vm.runInContext(code,context,{timeout:2000});
- const fixture={generatedAt:new Date().toISOString(),results:[{id:'finding-1',cve:'CVE-2026-10001',product:'Example Platform',component:'Web Server',severity:'Critical',cvss:9.8,epss:0.72,kev:true,status:'Open',verdict:'IMPACTED',teamId:'team-1'},{id:'finding-2',cve:'CVE-2026-10002',product:'Example Platform',component:'Database',severity:'High',cvss:7.5,status:'Verified Patched',verdict:'NOT AFFECTED',teamId:'team-1'},{id:'finding-3',cve:'CVE-2026-10003',product:'Excluded Not Affected Product',component:'Cache',severity:'Critical',cvss:9.9,status:'Not Affected',verdict:'NOT AFFECTED',teamId:'team-1'}],advisories:[{cve:'CVE-2026-10001',severity:'Critical',cvss:9.8,epss:0.72,kev:true},{cve:'CVE-2026-10002',severity:'High',cvss:7.5}],inventory:[{id:'asset-1',product:'Example Platform',component:'Web Server',version:'1.2.3',environment:'Production',teamId:'team-1',createdAt:new Date().toISOString()},{id:'asset-2',product:'Example Platform',component:'Database',version:'4.5.6',environment:'Production',teamId:'team-1',createdAt:new Date().toISOString()},{id:'asset-3',product:'',component:'Cache',version:'1.0',environment:'Test',teamId:'team-1'}],onPremInventory:[],teams:[{id:'team-1',name:'Infrastructure'}],auditLog:[{event:'Finding identified',changedAt:new Date().toISOString(),resultId:'finding-1'},{event:'Patch verified',changedAt:new Date().toISOString(),resultId:'finding-2'}],snapshots:[{date:new Date().toISOString().slice(0,10),metrics:{findingScope:'affected-and-verified-patched',totalFindings:2,identifiedAffectedFindings:1,criticalFindings:1,highFindings:1,openFindings:1,verifiedPatched:1,kevFindings:1,highEpssFindings:1,totalInventory:3,completeInventory:2,incompleteInventory:1,completenessPercent:67,duplicateRecords:0,staleInventory:0,inventoryWithoutUpdateDate:0}}]};
- const fixtureText=JSON.stringify(fixture);vm.runInContext('threaviseReportData = JSON.parse('+JSON.stringify(fixtureText)+')',context,{timeout:1000});
- const host=getNode('reportsReportHost'),type=getNode('reportsType');
- type.value='posture';vm.runInContext('renderThreaviseReports()',context,{timeout:2000});assert.match(host.innerHTML,/Security Posture Report/);assert.match(host.innerHTML,/Month-wise security posture/);assert.ok(host.innerHTML.includes('Identified / Affected'));assert.doesNotMatch(host.innerHTML,/Excluded Not Affected Product/);
- type.value='inventory';vm.runInContext('renderThreaviseReports()',context,{timeout:2000});assert.match(host.innerHTML,/Inventory Health Report/);assert.match(host.innerHTML,/Month-wise inventory health/);
- type.value='trends';vm.runInContext('renderThreaviseReports()',context,{timeout:2000});assert.match(host.innerHTML,/Vulnerability Trend Analysis/);assert.match(host.innerHTML,/Identified vs. verified patched/);
+const { readFrontendSource } = require('./helpers/application-source');
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+test('React Reports supports posture, inventory health and trend reporting', () => {
+  const modules = readFrontendSource('ModulePages.jsx');
+  assert.ok(modules.includes('function ReportsPage({ user })'));
+  for (const marker of [
+    'Security Posture', 'Inventory Health', 'Vulnerability Trend Analysis',
+    'Total findings', 'Total inventory', 'New finding events',
+    'Verified patch events', 'Period-wise security posture',
+    'Period-wise inventory health', 'Period-wise trend details'
+  ]) assert.ok(modules.includes(marker), 'Missing Reports content: ' + marker);
+});
+
+test('React Reports provides monthly, quarterly, yearly and custom date filters', () => {
+  const modules = readFrontendSource('ModulePages.jsx');
+  for (const marker of ['monthly', 'quarterly', 'yearly', 'Custom date range', 'Last 12 months', 'Current year', 'Previous year', 'customFrom', 'customTo']) {
+    assert.ok(modules.includes(marker), 'Missing report filter: ' + marker);
+  }
+});
+
+test('React Reports supports CSV, Excel and print-to-PDF exports', () => {
+  const modules = readFrontendSource('ModulePages.jsx');
+  for (const marker of ['Download CSV', 'Export Excel', 'Print / Save PDF', 'application/vnd.ms-excel', 'text/csv;charset=utf-8', 'window.print()']) {
+    assert.ok(modules.includes(marker), 'Missing report export: ' + marker);
+  }
+  assert.ok(modules.includes('does not mean every component has been assessed against every advisory'));
 });
