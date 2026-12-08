@@ -12,8 +12,9 @@ test('React Product and Product Inventory use separate paginated APIs and load t
   assert.ok(frontend.includes('function InventoryPage({ user })'));
   assert.ok(frontend.includes('api("/api/products"'));
   assert.ok(frontend.includes('api("/api/inventory-items?"'));
-  assert.ok(frontend.includes('Loading Product Inventory'));
-  assert.ok(frontend.includes('Unable to load Product Inventory'));
+  assert.ok(frontend.includes('Loading inventory…'));
+  assert.ok(frontend.includes('No inventory components match this search.'));
+  assert.ok(frontend.includes('ModuleError error={error} retry={load}'));
   assert.ok(frontend.includes('api("/api/inventory-analysis-status?ids="'));
 });
 

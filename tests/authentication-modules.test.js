@@ -27,8 +27,8 @@ test('React role navigation and API handlers retain administrator boundaries', (
   assert.ok(frontend.includes('aria-label="Team Management modules"'));
   assert.ok(frontend.includes('>User Management</button>'));
   assert.ok(server.includes("u.pathname==='/api/admin/auth-config'"));
-  assert.ok(server.includes("requireRole(a,res,['superadmin'])"));
-  assert.ok(authRoutes.includes('requireRole'));
+  assert.ok(server.includes("a.user.role!=='superadmin'"));
+  assert.ok(authRoutes.includes('handleAuthenticationRoute'));
 });
 
 test('Google OAuth always returns users to the single React application', () => {
