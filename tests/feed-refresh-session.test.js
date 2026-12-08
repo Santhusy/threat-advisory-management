@@ -43,9 +43,9 @@ test('React feed and inventory-analysis status use the API client and EPSS refre
   const sync = feedIngestion.slice(start, end);
   assert.ok(frontend.includes('api("/api/feeds/status"'));
   assert.ok(frontend.includes('api("/api/inventory-analysis-status?ids="'));
-  assert.ok(sync.includes("URLS.epss+'?cve='"));
-  assert.ok(sync.includes('batch.join'));
-  assert.ok(sync.includes('AbortSignal.timeout(30000)'));
+  assert.ok(feedIngestion.includes("async function fetchEpssBatch(batch"));
+  assert.ok(feedIngestion.includes('batch.join'));
+  assert.ok(feedIngestion.includes('AbortSignal.timeout(60000)'));
   assert.equal(sync.includes('gunzipSync'), false);
   assert.equal(sync.includes('arrayBuffer()'), false);
   for (const marker of ['signal:AbortSignal.timeout(30000)', 'Fetching NVD published vulnerabilities', 'FIRST EPSS:']) {
