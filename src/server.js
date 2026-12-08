@@ -740,7 +740,14 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
      impacted:results.filter(row=>String(row.verdict||'').toUpperCase()==='IMPACTED').length,
      needsReview:results.filter(row=>['LIKELY IMPACTED','VERIFY MATCH'].includes(String(row.verdict||'').toUpperCase())).length,
      verifiedPatched:Number(remediation.patched??results.filter(row=>row.status==='Verified Patched').length),
-     awaitingVerification:Number((remediation.patchApplied||0)+(remediation.validationPending||0))
+     awaitingVerification:Number((remediation.patchApplied||0)+(remediation.validationPending||0)),
+     naComponents:new Set(results.filter(row=>String(row.status||'').trim().toUpperCase()==='N/A').map(row=>{
+      const inventoryId=String(row.inventoryItemId||'').trim();
+      if(inventoryId)return 'inventory:'+inventoryId;
+      const productId=String(row.productId||'').trim();
+      const componentId=String(row.componentId||row.component||'').trim().toLowerCase();
+      return productId||componentId?'component:'+(productId||String(row.product||'').trim().toLowerCase())+'|'+componentId:'result:'+String(row.id||'');
+     })).size
     },
     teams:teams.map(team=>({id:team.id,name:team.name||'Unassigned'})),
     teamStatusSummary,
