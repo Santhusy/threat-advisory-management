@@ -376,6 +376,19 @@ function InventoryPage({ user }) {
     try { await api("/api/inventory-items/" + item.id, { method: "DELETE" }); setNotice("Inventory component removed."); await load(); }
     catch (requestError) { setError(shortError(requestError)); }
   }
+  function downloadTemplate() {
+    const csv = "Component,Version,UsedFor,Environment\nnginx,1.24.0,Web server,Production\n";
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+    const url = window.URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = "product-inventory-template.csv";
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    window.URL.revokeObjectURL(url);
+  }
+
   async function uploadCsv(event) {
     event.preventDefault(); setError(""); setNotice("");
     const product = data.products.find(item => item.id === upload.productId);

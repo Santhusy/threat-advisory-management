@@ -16,6 +16,12 @@ test('Product Management integrates Products and Product Inventory as sections o
   assert.ok(app.includes('<InventoryPage user={user} />'));
 });
 
+test('Product Inventory CSV template button has a defined download handler', () => {
+  assert.ok(app.includes('function downloadTemplate()'));
+  assert.ok(app.includes('onClick={downloadTemplate}'));
+  assert.ok(app.includes('product-inventory-template.csv'));
+});
+
 test('Team Management integrates Team and User Management as tabs', () => {
   assert.ok(app.includes('aria-label="Team Management modules"'));
   assert.ok(app.includes('>Team Management</button>'));
