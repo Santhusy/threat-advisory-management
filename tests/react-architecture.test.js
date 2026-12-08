@@ -135,7 +135,7 @@ test('React is the only frontend; old URLs resolve to the same application', () 
   assert.ok(app.includes('/api/password/forgot'));
   assert.ok(app.includes('/api/password/reset'));
   assert.ok(frontendReadme.includes('only supported Threavise browser frontend'));
-  assert.ok(frontendReadme.includes('No database reset, migration or data modification'));
+  assert.ok(frontendReadme.includes('does not reset, migrate or modify database records'));
 });
 
 test('React restores standalone legacy workspace modules and access boundaries', () => {

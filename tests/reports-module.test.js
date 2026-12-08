@@ -25,10 +25,10 @@ test('React Reports includes security posture and inventory health metrics', () 
   const end = frontend.indexOf('\nfunction AdministrationPage', start);
   const reports = frontend.slice(start, end);
   for (const marker of [
-    'Security Posture', 'Inventory Health', 'Total Findings',
-    'Verified Patched', 'CISA KEV', 'High EPSS', 'Data Completeness',
+    'Security Posture', 'Inventory Health', 'Total findings',
+    'Verified patched findings', 'CISA KEV', 'High EPSS', 'Data completeness',
     'Potential duplicates', 'Missing inventory information',
-    'Not Updated >90 Days', 'Download CSV', 'Export Excel', 'Print / Save PDF'
+    'Not updated in 90 days', 'Download CSV', 'Export Excel', 'Print / Save PDF'
   ]) assert.ok(reports.includes(marker), 'Missing report content: ' + marker);
   assert.ok(reportingService.includes('reportsMetricSnapshot'));
   assert.ok(reportingService.includes('missingInventoryFields'));
