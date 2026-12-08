@@ -37,8 +37,15 @@ test('PostgreSQL connection interruptions are retried without exposing credentia
   assert.ok(storeSource.includes('withConnectionRetry'));
   assert.ok(storeSource.includes("'57P01'"));
   assert.ok(storeSource.includes("'08006'"));
+  assert.ok(storeSource.includes("'CONNECTION_CLOSED'"));
   assert.ok(storeSource.includes("withConnectionRetry('get-session'"));
   assert.ok(storeSource.includes("withConnectionRetry('flush-storage'"));
+  assert.ok(storeSource.includes("withConnectionRetry('claim-impact-job'"));
+  assert.ok(storeSource.includes("withConnectionRetry('complete-impact-job'"));
+  assert.ok(storeSource.includes("withConnectionRetry('fail-impact-job'"));
+  assert.ok(storeSource.includes("withConnectionRetry('heartbeat-impact-job'"));
+  assert.ok(storeSource.includes('postgresModule.default || postgresModule'));
+  assert.ok(storeSource.includes('WHERE status = \'Processing\' AND locked_by = ${worker}'));
   assert.ok(storeSource.includes('relationalWorkspaceStore.writePrepared'));
   assert.ok(storeSource.includes('async function checkHealth(options = {})'));
   assert.ok(storeSource.includes('const probeSql = createClient(connectionString'));

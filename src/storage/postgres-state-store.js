@@ -117,7 +117,13 @@ function createPostgresStateStore(options = {}) {
   if (!connectionString) return createDisabledStore();
 
   const createClient = options.createClient || ((url, clientOptions) => {
-    const postgres = require('postgres');
+    // postgres@4 is ESM-only. Node.js 20.19+ exposes its default export to
+    // CommonJS require(); keep the factory compatible with injected test clients.
+    const postgresModule = require('postgres');
+    const postgres = postgresModule.default || postgresModule;
+    if (typeof postgres !== 'function') {
+      throw new TypeError('The postgres package did not expose a usable client factory.');
+    }
     return postgres(url, clientOptions);
   });
 
@@ -162,7 +168,7 @@ function createPostgresStateStore(options = {}) {
       '08000', '08001', '08003', '08006',
       'ECONNRESET', 'ECONNREFUSED', 'ECONNABORTED',
       'ETIMEDOUT', 'EPIPE', 'EHOSTUNREACH', 'ENETUNREACH',
-      'ERR_SOCKET_CLOSED'
+      'ERR_SOCKET_CLOSED', 'CONNECTION_CLOSED', 'CONNECT_TIMEOUT'
     ]);
     // postgres.js can surface a dropped/closed socket from its queued writer
     // as this TypeError rather than a Node socket error code.
@@ -419,34 +425,45 @@ function createPostgresStateStore(options = {}) {
     if (!initialized) throw new Error('PostgreSQL state store has not been initialized.');
     const worker = String(workerId || '');
     if (!worker) throw new TypeError('Impact worker ID is required.');
-    const expiredBefore = new Date(Date.now() - Math.max(1000, Number(leaseMs) || 600000));
-    await sql`
-      UPDATE threavise_impact_jobs
-      SET status = 'Failed', locked_by = '', locked_at = NULL, updated_at = NOW(),
-          last_error = CASE WHEN last_error = '' THEN 'Worker lease expired after maximum attempts.' ELSE last_error END
-      WHERE status = 'Processing' AND locked_at < ${expiredBefore} AND attempts >= max_attempts
-    `;
-    const rows = await sql`
-      WITH candidate AS (
-        SELECT job_id
-        FROM threavise_impact_jobs
-        WHERE attempts < max_attempts
-          AND ((status = 'Pending' AND available_at <= NOW())
-            OR (status = 'Processing' AND locked_at < ${expiredBefore}))
-        ORDER BY available_at ASC, created_at ASC
-        FOR UPDATE SKIP LOCKED
+    return withConnectionRetry('claim-impact-job', async () => {
+      // Recover a claim whose response was lost when the database connection
+      // dropped. This prevents a retry from leasing a second job to one worker.
+      const existing = await sql`
+        SELECT * FROM threavise_impact_jobs
+        WHERE status = 'Processing' AND locked_by = ${worker}
+        ORDER BY locked_at DESC
         LIMIT 1
-      )
-      UPDATE threavise_impact_jobs AS job
-      SET status = 'Processing', attempts = job.attempts + 1,
-          locked_by = ${worker}, locked_at = NOW(), updated_at = NOW()
-      FROM candidate
-      WHERE job.job_id = candidate.job_id
-      RETURNING job.*
-    `;
-    return mapImpactJob(rows[0]);
-  }
+      `;
+      if (existing[0]) return mapImpactJob(existing[0]);
 
+      const expiredBefore = new Date(Date.now() - Math.max(1000, Number(leaseMs) || 600000));
+      await sql`
+        UPDATE threavise_impact_jobs
+        SET status = 'Failed', locked_by = '', locked_at = NULL, updated_at = NOW(),
+            last_error = CASE WHEN last_error = '' THEN 'Worker lease expired after maximum attempts.' ELSE last_error END
+        WHERE status = 'Processing' AND locked_at < ${expiredBefore} AND attempts >= max_attempts
+      `;
+      const rows = await sql`
+        WITH candidate AS (
+          SELECT job_id
+          FROM threavise_impact_jobs
+          WHERE attempts < max_attempts
+            AND ((status = 'Pending' AND available_at <= NOW())
+              OR (status = 'Processing' AND locked_at < ${expiredBefore}))
+          ORDER BY available_at ASC, created_at ASC
+          FOR UPDATE SKIP LOCKED
+          LIMIT 1
+        )
+        UPDATE threavise_impact_jobs AS job
+        SET status = 'Processing', attempts = job.attempts + 1,
+            locked_by = ${worker}, locked_at = NOW(), updated_at = NOW()
+        FROM candidate
+        WHERE job.job_id = candidate.job_id
+        RETURNING job.*
+      `;
+      return mapImpactJob(rows[0]);
+    });
+  }
 
   async function getNextImpactJobDelay(leaseMs = 600000) {
     if (!initialized) throw new Error('PostgreSQL state store has not been initialized.');
@@ -471,20 +488,20 @@ function createPostgresStateStore(options = {}) {
 
   async function completeImpactJob(jobId, workerId) {
     if (!initialized) throw new Error('PostgreSQL state store has not been initialized.');
-    const rows = await sql`
+    const rows = await withConnectionRetry('complete-impact-job', () => sql`
       UPDATE threavise_impact_jobs
       SET status = 'Completed', locked_by = '', locked_at = NULL,
           last_error = '', completed_at = NOW(), updated_at = NOW()
       WHERE job_id = ${String(jobId)} AND status = 'Processing' AND locked_by = ${String(workerId)}
       RETURNING job_id
-    `;
+    `);
     return rows.length > 0;
   }
 
   async function failImpactJob(jobId, workerId, error) {
     if (!initialized) throw new Error('PostgreSQL state store has not been initialized.');
     const retryAt = new Date(Date.now() + 60000);
-    const rows = await sql`
+    const rows = await withConnectionRetry('fail-impact-job', () => sql`
       UPDATE threavise_impact_jobs
       SET status = CASE WHEN attempts < max_attempts THEN 'Pending' ELSE 'Failed' END,
           available_at = CASE WHEN attempts < max_attempts THEN ${retryAt} ELSE available_at END,
@@ -492,18 +509,18 @@ function createPostgresStateStore(options = {}) {
           last_error = ${String(error && error.message || error || 'Impact analysis failed.').slice(0, 1000)}
       WHERE job_id = ${String(jobId)} AND status = 'Processing' AND locked_by = ${String(workerId)}
       RETURNING *
-    `;
+    `);
     return mapImpactJob(rows[0]);
   }
 
   async function heartbeatImpactJob(jobId, workerId) {
     if (!initialized) throw new Error('PostgreSQL state store has not been initialized.');
-    const rows = await sql`
+    const rows = await withConnectionRetry('heartbeat-impact-job', () => sql`
       UPDATE threavise_impact_jobs
       SET locked_at = NOW(), updated_at = NOW()
       WHERE job_id = ${String(jobId)} AND status = 'Processing' AND locked_by = ${String(workerId)}
       RETURNING job_id
-    `;
+    `);
     return rows.length > 0;
   }
 
