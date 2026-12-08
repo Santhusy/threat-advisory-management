@@ -4,31 +4,40 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { readFrontendSource, readServerSource } = require('./helpers/application-source');
 
-test('team deletion blocks live dependencies but archives historical inventory-removed findings', () => {
+test('product deletion cascades only product-linked inventory and impact results', () => {
   const server = readServerSource();
-  assert.ok(server.includes("const linkedProducts=(db.products||[]).filter(item=>String(item.teamId||'')===id)"));
-  assert.ok(server.includes("productIds.has(String(item.productId||item.productMasterId||''))"));
-  assert.ok(server.includes("const linkedFindings=(db.results||[]).filter(item=>String(item.teamId||'')===id)"));
-  assert.ok(server.includes("String(item.verdict||'').toUpperCase()==='INVENTORY REMOVED'||!!item.inventoryRemovedAt"));
-  assert.ok(server.includes('const activeFindings=linkedFindings.filter(item=>!archivedFindings.includes(item))'));
-  assert.ok(server.includes('finding.historicalTeamName=team.name'));
-  assert.ok(server.includes('finding.teamDeletedAt=archivedAt'));
-  assert.ok(server.includes('archivedHistoricalFindings:archivedFindings.length'));
+  assert.ok(server.includes("const linkedInventory=[...(db.inventory||[]),...(db.onPremInventory||[])].filter"));
+  assert.ok(server.includes("db.results=(db.results||[]).filter(x=>!linkedResults.includes(x))"));
+  assert.ok(server.includes("db.products=(db.products||[]).filter(x=>String(x.id)!==id)"));
+  assert.ok(server.includes("impactFindings:linkedResults.length"));
+  assert.ok(server.includes("const ownerHasResponsibilities=owner&&"));
+  assert.ok(server.includes("const removedTeam=!!team&&!teamHasProducts&&!teamHasOtherMembers"));
 });
 
-test('product deletion checks inventory by product ID as well as product name', () => {
+test('user deletion cascades owned product dependencies and revokes sessions', () => {
   const server = readServerSource();
-  assert.ok(server.includes("String(x.productId||x.productMasterId||'')===id||norm(x.product)===norm(p.name)"));
-  assert.ok(server.includes('linkedInventory.length)return send(res,409'));
+  assert.ok(server.includes("const ownedProducts=(db.products||[]).filter(x=>String(x.spocId||'')===id)"));
+  assert.ok(server.includes("const linkedResults=(db.results||[]).filter(x=>String(x.assignedTo||'')===id"));
+  assert.ok(server.includes("await revokeSessionsForUser(id)"));
+  assert.ok(server.includes("At least one active Super Admin must remain."));
+  assert.ok(server.includes("You cannot remove your own account."));
 });
 
-test('user deletion and membership changes protect assigned ownership', () => {
+test('team deletion cascades team-owned records and removes only orphaned non-privileged users', () => {
   const server = readServerSource();
-  assert.ok(server.includes("const ownedProducts=(db.products||[]).filter(item=>item.spocId===id)"));
-  assert.ok(server.includes("const ownedInventory=[...(db.inventory||[]),...(db.onPremInventory||[])].filter(item=>item.spocId===id)"));
-  assert.ok(server.includes("const assignedFindings=(db.results||[]).filter(item=>item.assignedTo===id)"));
-  assert.ok(server.includes('Cannot remove this user while they own'));
-  assert.ok(server.includes('Cannot remove this user from the selected team(s)'));
+  assert.ok(server.includes("const linkedProducts=(db.products||[]).filter(x=>String(x.teamId||'')===id)"));
+  assert.ok(server.includes("const linkedResults=(db.results||[]).filter(x=>String(x.teamId||'')===id"));
+  assert.ok(server.includes("const orphan=!user.teamIds.length&&!responsible&&!['admin','superadmin'].includes(user.role)"));
+  assert.ok(server.includes("for(const userId of removedUsers)await revokeSessionsForUser(userId)"));
+});
+
+test('cascade deletion preserves global advisories and audit log', () => {
+  const server = readServerSource();
+  assert.ok(server.includes("db.advisories"));
+  assert.ok(server.includes("db.auditLog"));
+  const productRoute = server.slice(server.indexOf("if(req.method==='DELETE'&&u.pathname.startsWith('/api/products/'))"), server.indexOf("if(req.method==='POST'&&u.pathname==='/api/inventory-items')"));
+  assert.ok(!productRoute.includes("db.advisories="));
+  assert.ok(!productRoute.includes("db.auditLog="));
 });
 
 test('user administration supports multiple team memberships end to end', () => {
