@@ -876,9 +876,6 @@ function ImpactResultsPage({ user }) {
   const [historyItems, setHistoryItems] = useState([]);
   const [historyBusy, setHistoryBusy] = useState(false);
   const [historyError, setHistoryError] = useState("");
-  const [exceptionReason, setExceptionReason] = useState("");
-  const [exceptionExpiry, setExceptionExpiry] = useState("");
-  const [exceptionBusy, setExceptionBusy] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
   const requestSequence = useRef(0);
   const writable = canEdit(user);
@@ -970,37 +967,6 @@ function ImpactResultsPage({ user }) {
       setRefreshKey(value => value + 1);
     } catch (requestError) { setError(shortError(requestError)); }
     finally { setBusyRowId(""); }
-  }
-
-  async function requestSlaException() {
-    if (!selectedFinding) return;
-    setExceptionBusy(true); setError(""); setNotice("");
-    try {
-      await api("/api/remediation/exception", { method: "POST", body: { resultId: selectedFinding.id, reason: exceptionReason, expiresAt: exceptionExpiry ? new Date(exceptionExpiry + "T23:59:59").toISOString() : "" } });
-      setNotice("SLA exception request submitted for Admin review.");
-      setExceptionReason(""); setExceptionExpiry(""); setRefreshKey(value => value + 1);
-      const latest = await api("/api/impact-results?" + queryString({ q: query, verdict, teamId, page, pageSize, sort: sortValue.split("-")[0], direction: sortValue.split("-")[1] }));
-      const updated = (latest.items || []).find(item => item.id === selectedFinding.id);
-      if (updated) setSelectedFinding(updated);
-      const history = await api("/api/remediation/history?resultId=" + encodeURIComponent(selectedFinding.id));
-      setHistoryItems(history.items || []);
-    } catch (requestError) { setError(shortError(requestError)); }
-    finally { setExceptionBusy(false); }
-  }
-
-  async function decideSlaException(decision) {
-    if (!selectedFinding) return;
-    const reason = window.prompt("Enter the reason for " + decision + "ing this SLA exception:");
-    if (!reason || reason.trim().length < 5) return;
-    setExceptionBusy(true); setError(""); setNotice("");
-    try {
-      const response = await api("/api/admin/remediation-exceptions/" + encodeURIComponent(selectedFinding.id), { method: "POST", body: { decision, reason: reason.trim() } });
-      setSelectedFinding(value => ({ ...value, sla: { ...(value?.sla || {}), state: decision === "approve" ? "Paused" : value?.sla?.state || "On Track" }, slaException: response.exception }));
-      setNotice("SLA exception " + (decision === "approve" ? "approved" : "rejected") + ".");
-      const history = await api("/api/remediation/history?resultId=" + encodeURIComponent(selectedFinding.id));
-      setHistoryItems(history.items || []); setRefreshKey(value => value + 1);
-    } catch (requestError) { setError(shortError(requestError)); }
-    finally { setExceptionBusy(false); }
   }
 
   async function exportResults() {
@@ -1143,7 +1109,7 @@ function ImpactResultsPage({ user }) {
                 <th>CVSS</th><th>EPSS</th><th>EPSS percentile</th><th>CISA KEV</th><th>Priority</th>
                 <th>Matched item</th><th>Version check</th><th>Verdict</th><th>Details</th>
                 <th>Assigned team</th><th>Assigned SPOC / assignee</th><th>Patch verification</th>
-                <th>Remediation SLA</th><th>Patched version</th><th>Action status</th><th>Comment / update</th><th>Save</th>
+                <th>Patched version</th><th>Action status</th><th>Comment / update</th><th>Save</th>
               </tr></thead>
               <tbody>{result.items.map(row => {
                 const draft = findingDraft(row);
@@ -1160,7 +1126,6 @@ function ImpactResultsPage({ user }) {
                     <td><button type="button" className="text-button" onClick={() => showDetails(row)}>View details</button></td>
                     <td>{teamLabel(row)}</td><td>{assigneeLabel(row)}</td>
                     <td><div>{row.patchVerificationStatus || "Not submitted"}</div><small className="impact-vendor-fixed">Vendor fixed: {row.fixed || "Unknown"}</small></td>
-                    <td><StatusTag value={row.sla?.state || "Unconfigured"} /><small className="impact-vendor-fixed">{row.sla?.dueAt ? "Due: " + dateLabel(row.sla.dueAt).split(",")[0] : "Due date unavailable"}</small></td>
                     <td><input className="impact-inline-input" aria-label={"Patched version for " + (row.cve || row.id)} disabled={!writable} value={draft.patchedVersion} onChange={event => updateDraft(row, "patchedVersion", event.target.value)} placeholder="Patched version" /></td>
                     <td><select className="impact-inline-select" aria-label={"Remediation status for " + (row.cve || row.id)} disabled={!writable} value={draft.status} onChange={event => updateDraft(row, "status", event.target.value)}>
                       {availableStatuses.map(status => <option key={status} value={status} disabled={status === "Verified Patched"}>{status}</option>)}
@@ -1195,7 +1160,6 @@ function ImpactResultsPage({ user }) {
               <div><span>Inventory version</span><strong>{selectedFinding.version || "Not provided"}</strong></div>
               <div><span>Team-reported patched version</span><strong>{selectedFinding.patchedVersion || "Not reported"}</strong></div>
               <div><span>Patch verification</span><strong>{selectedFinding.patchVerificationStatus || selectedFinding.status || "Not submitted"}</strong></div>
-              <div><span>Remediation SLA</span><strong>{selectedFinding.sla?.state || "Unconfigured"}{selectedFinding.sla?.dueAt ? " · Due " + dateLabel(selectedFinding.sla.dueAt) : ""}</strong></div>
               <div><span>Affected versions</span><strong>{selectedFinding.affected || "Not available"}</strong></div>
               <div><span>Fixed version</span><strong>{selectedFinding.fixed || "Not available"}</strong></div>
               <div><span>Exploitation status</span><strong>{kevLabel(selectedFinding.kev) === "Yes" ? "Listed in CISA KEV" : "No KEV listing recorded"}</strong></div>
@@ -1207,19 +1171,6 @@ function ImpactResultsPage({ user }) {
                 {(Array.isArray(selectedFinding.references) ? selectedFinding.references : []).filter(reference => /^https?:\/\//i.test(reference?.url || "")).map((reference, index) => <p key={reference.url + index}><a href={reference.url} target="_blank" rel="noopener noreferrer">{reference.name || reference.url} ↗</a>{Array.isArray(reference.tags) && reference.tags.length ? " · " + reference.tags.join(", ") : ""}</p>)}
               </div>
               <div className="impact-detail-wide"><span>Latest scan assessment</span><p>{selectedFinding.versionCheck || "—"}</p><StatusTag value={selectedFinding.verdict || "Unknown"} /></div>
-              <div className="impact-detail-wide"><span>SLA exception management</span>
-                {selectedFinding.slaException?.status === "Pending" ? <>
-                  <p>Pending Admin review · Expires {dateLabel(selectedFinding.slaException.expiresAt)} · Reason: {selectedFinding.slaException.reason}</p>
-                  {elevated(user) && <div className="table-actions"><button type="button" className="primary-button" disabled={exceptionBusy} onClick={() => decideSlaException("approve")}>Approve exception</button><button type="button" className="secondary-button" disabled={exceptionBusy} onClick={() => decideSlaException("reject")}>Reject exception</button></div>}
-                </> : selectedFinding.slaException?.status === "Approved" ? <p>Approved until {dateLabel(selectedFinding.slaException.expiresAt)} · {selectedFinding.slaException.decisionReason || selectedFinding.slaException.reason}</p> : selectedFinding.slaException?.status === "Rejected" ? <p>Rejected · {selectedFinding.slaException.decisionReason || "No decision reason recorded."}</p> : <>
-                  <p>Request a time-limited exception when remediation cannot meet the assigned SLA. Admin approval pauses the SLA until expiry.</p>
-                  {writable && <div className="module-form">
-                    <Field label="Exception reason"><input value={exceptionReason} onChange={event => setExceptionReason(event.target.value)} placeholder="Explain the business or technical reason" /></Field>
-                    <Field label="Exception expiry"><input type="date" min={dateInput(new Date())} value={exceptionExpiry} onChange={event => setExceptionExpiry(event.target.value)} /></Field>
-                    <div className="field-wide"><button type="button" className="secondary-button" disabled={exceptionBusy || exceptionReason.trim().length < 10 || !exceptionExpiry} onClick={requestSlaException}>{exceptionBusy ? "Submitting…" : "Request SLA exception"}</button></div>
-                  </div>}
-                </>}
-              </div>
               <div className="impact-detail-wide"><span>Remediation audit trail</span>
                 {historyBusy ? <ModuleLoading label="Loading remediation history…" /> : historyError ? <div className="error-banner" role="alert">{historyError}</div> : historyItems.length ? <div className="impact-history-list">
                   {historyItems.map((item, index) => <article key={item.id || index}>
@@ -1415,24 +1366,8 @@ function ReportsPage({ user }) {
     const value = row.epss ?? advisory.epss;
     return value !== undefined && value !== null && value !== "" && Number(value) >= 0.1;
   }).length;
-  const slaStateOf = row => {
-    const status = String(row.status || "").trim().toLowerCase();
-    const exception = row.slaException || {};
-    const expiry = Date.parse(exception.expiresAt || "");
-    if (["verified patched", "not affected", "false positive", "n/a", "closed"].includes(status) ||
-      (status === "accepted risk" && String(exception.status).toLowerCase() === "approved" && Number.isFinite(expiry) && expiry > Date.now())) return "Completed";
-    if (String(exception.status).toLowerCase() === "approved" && Number.isFinite(expiry) && expiry > Date.now()) return "Paused";
-    const due = Date.parse(row.slaDueAt || "");
-    if (!Number.isFinite(due)) return "Unconfigured";
-    if (due <= Date.now()) return "Overdue";
-    if (due - Date.now() <= 86400000) return "Due Soon";
-    return "On Track";
-  };
-  const slaSummary = ["Overdue", "Due Soon", "On Track", "Paused", "Completed", "Unconfigured"].map(state => [state, rows.filter(row => slaStateOf(row) === state).length]);
-  const pendingExceptions = rows.filter(row => String(row.slaException?.status || "").toLowerCase() === "pending").length;
-  const approvedExceptions = rows.filter(row => String(row.slaException?.status || "").toLowerCase() === "approved" && Date.parse(row.slaException?.expiresAt || "") > Date.now()).length;
   const findingAge = row => {
-    const stamp = Date.parse(row.identifiedAt || row.slaStartedAt || row.createdAt || row.firstSeenAt || "");
+    const stamp = Date.parse(row.identifiedAt || row.createdAt || row.firstSeenAt || "");
     return Number.isFinite(stamp) ? Math.max(0, (Date.now() - stamp) / 86400000) : null;
   };
   const agingSummary = [
@@ -1473,11 +1408,11 @@ function ReportsPage({ user }) {
   (data?.products || []).forEach(product => {
     const name = product.name || (product.id ? "Product " + product.id : "Unspecified product");
     const owningTeamName = teamNameOf(product.teamId);
-    productRecords.set(name, { product: name, affected: 0, pending: 0, inProgress: 0, closed: 0, critical: 0, high: 0, medium: 0, low: 0, overdue: 0, teams: new Set(owningTeamName ? [owningTeamName] : []) });
+    productRecords.set(name, { product: name, affected: 0, pending: 0, inProgress: 0, closed: 0, critical: 0, high: 0, medium: 0, low: 0, teams: new Set(owningTeamName ? [owningTeamName] : []) });
   });
   rows.forEach(row => {
     const name = productNameOf(row);
-    if (!productRecords.has(name)) productRecords.set(name, { product: name, affected: 0, pending: 0, inProgress: 0, closed: 0, critical: 0, high: 0, medium: 0, low: 0, overdue: 0, teams: new Set() });
+    if (!productRecords.has(name)) productRecords.set(name, { product: name, affected: 0, pending: 0, inProgress: 0, closed: 0, critical: 0, high: 0, medium: 0, low: 0, teams: new Set() });
     const item = productRecords.get(name);
     const status = String(row.status || "").trim().toLowerCase();
     if (status === "verified patched") item.closed++;
@@ -1494,16 +1429,15 @@ function ReportsPage({ user }) {
       if (resolvedTeamName) item.teams.add(resolvedTeamName);
       else if (!item.teams.size) item.teams.add("Unassigned");
     }
-    if (slaStateOf(row) === "Overdue") item.overdue++;
   });
   const productReportRows = [...productRecords.values()].map(item => ({
     ...item, tracked: item.affected + item.closed, teamNames: [...item.teams].sort().join(", ") || "Unassigned",
     closureRate: item.tracked ? Math.round(item.closed / item.tracked * 100) : 0
   })).sort((a, b) => b.affected - a.affected || a.product.localeCompare(b.product));
   const productTotals = productReportRows.reduce((totals, item) => {
-    ["affected", "pending", "inProgress", "closed", "critical", "high", "medium", "low", "overdue", "tracked"].forEach(key => { totals[key] += item[key]; });
+    ["affected", "pending", "inProgress", "closed", "critical", "high", "medium", "low", "tracked"].forEach(key => { totals[key] += item[key]; });
     return totals;
-  }, { affected: 0, pending: 0, inProgress: 0, closed: 0, critical: 0, high: 0, medium: 0, low: 0, overdue: 0, tracked: 0 });
+  }, { affected: 0, pending: 0, inProgress: 0, closed: 0, critical: 0, high: 0, medium: 0, low: 0, tracked: 0 });
   const teamInventoryCounts = countRows(inventory.map(row => {
     const team = teams.find(item => String(item.id) === String(row.teamId || ""));
     return [team?.name || "Unassigned", row.teamId];
@@ -1638,8 +1572,6 @@ function ReportsPage({ user }) {
       patched: snapshot ? metrics.verifiedPatched ?? "Not available" : "Not available",
       kev: snapshot ? metrics.kevFindings ?? "Not available" : "Not available",
       epss: snapshot ? metrics.highEpssFindings ?? "Not available" : "Not available",
-      slaOverdue: snapshot ? metrics.slaOverdue ?? "Not available" : "Not available",
-      slaDueSoon: snapshot ? metrics.slaDueSoon ?? "Not available" : "Not available",
       snapshotDate: snapshot?.date || "Not available"
     };
   });
@@ -1678,15 +1610,13 @@ function ReportsPage({ user }) {
       open: snapshot ? metrics.openFindings ?? "Not available" : "Not available",
       critical: snapshot ? metrics.criticalFindings ?? "Not available" : "Not available",
       high: snapshot ? metrics.highFindings ?? "Not available" : "Not available",
-      slaOverdue: snapshot ? metrics.slaOverdue ?? "Not available" : "Not available",
-      slaDueSoon: snapshot ? metrics.slaDueSoon ?? "Not available" : "Not available",
       snapshotDate: snapshot?.date || "Not available"
     };
   });
 
   const reportTitle = report === "inventory" ? "Inventory Health Report" : report === "trends" ? "Vulnerability Trend Analysis" : report === "products" ? "Product Security Analysis" : "Security Posture Report";
   const exportRows = report === "products"
-    ? [["Product", "Affected", "Pending", "In progress", "Closed / verified patched", "Critical", "High", "Medium", "Low", "Overdue", "Owning / assigned teams", "Closure rate"], ...productReportRows.map(item => [item.product, item.affected, item.pending, item.inProgress, item.closed, item.critical, item.high, item.medium, item.low, item.overdue, item.teamNames, item.closureRate + "%"]) ]
+    ? [["Product", "Affected", "Pending", "In progress", "Closed / verified patched", "Critical", "High", "Medium", "Low", "Owning / assigned teams", "Closure rate"], ...productReportRows.map(item => [item.product, item.affected, item.pending, item.inProgress, item.closed, item.critical, item.high, item.medium, item.low, item.teamNames, item.closureRate + "%"]) ]
     : report === "inventory"
     ? [
       ["Inventory Health Metric", "Value"], ["Total inventory records", inventory.length], ["Complete records", complete],
@@ -1698,16 +1628,16 @@ function ReportsPage({ user }) {
       ...inventory.map(row => [row.product || row.productId, row.component, row.version, row.environment, teams.find(team => team.id === row.teamId)?.name || row.teamId, row.updatedAt || row.versionUpdatedAt])
     ]
     : report === "trends"
-      ? [["Period", "New findings recorded", "Verified patched events", "Open backlog", "Critical", "High", "SLA overdue", "SLA due soon", "Snapshot date"],
-        ...trendHistory.map(item => [item.period, item.identified, item.patched, item.open, item.critical, item.high, item.slaOverdue, item.slaDueSoon, item.snapshotDate])]
+      ? [["Period", "New findings recorded", "Verified patched events", "Open backlog", "Critical", "High", "Snapshot date"],
+        ...trendHistory.map(item => [item.period, item.identified, item.patched, item.open, item.critical, item.high, item.snapshotDate])]
       : [
         ["Security Posture Metric", "Value"], ["Identified / affected", identified.length], ["Tracked affected + patched", rows.length],
         ["Critical findings", critical], ["High findings", high], ["Open / actionable findings", active.length],
         ["Verified patched findings", rows.filter(row => String(row.status || "").toLowerCase() === "verified patched").length],
-        ["CISA KEV findings", kevCount], ["High EPSS findings (>=0.10)", highEpss], ["SLA overdue", slaSummary.find(item => item[0] === "Overdue")?.[1] || 0], ["SLA due soon", slaSummary.find(item => item[0] === "Due Soon")?.[1] || 0], ["SLA paused", slaSummary.find(item => item[0] === "Paused")?.[1] || 0], ["Pending exceptions", pendingExceptions], ["Approved active exceptions", approvedExceptions], ["Findings older than 30 days", agingSummary[0][1]], ["Findings older than 60 days", agingSummary[1][1]], ["Findings older than 90 days", agingSummary[2][1]], [""], ["Severity", "Findings"], ...severityRows,
+        ["CISA KEV findings", kevCount], ["High EPSS findings (>=0.10)", highEpss], ["Findings older than 30 days", agingSummary[0][1]], ["Findings older than 60 days", agingSummary[1][1]], ["Findings older than 90 days", agingSummary[2][1]], [""], ["Severity", "Findings"], ...severityRows,
         [""], ["Team", "Findings"], ...teamCounts, [""], ["Product", "Findings"], ...productCounts,
-        [""], ["Period", "Tracked", "Identified", "Critical", "High", "Open", "Verified patched", "KEV", "High EPSS", "SLA overdue", "SLA due soon", "Snapshot date"],
-        ...postureHistory.map(item => [item.period, item.total, item.identified, item.critical, item.high, item.open, item.patched, item.kev, item.epss, item.slaOverdue, item.slaDueSoon, item.snapshotDate]),
+        [""], ["Period", "Tracked", "Identified", "Critical", "High", "Open", "Verified patched", "KEV", "High EPSS", "Snapshot date"],
+        ...postureHistory.map(item => [item.period, item.total, item.identified, item.critical, item.high, item.open, item.patched, item.kev, item.epss, item.snapshotDate]),
         [""], ["CVE", "Product", "Component", "Severity", "CVSS", "EPSS", "Verdict", "Status"],
         ...rows.map(row => [row.cve || row.advisoryId, row.product, row.component, severityOf(row), row.cvss ?? advisoryFor(row).cvss, row.epss ?? advisoryFor(row).epss, row.verdict, row.status])
       ];
@@ -1780,11 +1710,11 @@ function ReportsPage({ user }) {
                 { key: "closureRate", label: "Closure rate", render: row => row.closureRate + "%" }
               ]} rows={productReportRows} empty="No product-linked affected findings are available." />
             </Card>
-            <Card title="Product risk and ownership" description="Severity exposure, overdue remediation and the teams associated with each product.">
+            <Card title="Product risk and ownership" description="Severity exposure and the teams associated with each product.">
               <DataTable columns={[
                 { key: "product", label: "Product" }, { key: "critical", label: "Critical" },
                 { key: "high", label: "High" }, { key: "medium", label: "Medium" },
-                { key: "low", label: "Low" }, { key: "overdue", label: "Overdue" },
+                { key: "low", label: "Low" },
                 { key: "teamNames", label: "Teams" }
               ]} rows={productReportRows} empty="No product risk data is available." />
             </Card>
@@ -1850,10 +1780,10 @@ function ReportsPage({ user }) {
             {trendChart}
           </Card>
           <Card title="Period-end vulnerability position" description="The last eligible daily snapshot in each period; no backlog values are estimated.">
-            <DataTable columns={[{ key: "period", label: "Period" }, { key: "open", label: "Open backlog" }, { key: "critical", label: "Critical" }, { key: "high", label: "High" }, { key: "slaOverdue", label: "SLA overdue" }, { key: "slaDueSoon", label: "SLA due soon" }, { key: "snapshotDate", label: "Snapshot date" }]} rows={trendHistory} />
+            <DataTable columns={[{ key: "period", label: "Period" }, { key: "open", label: "Open backlog" }, { key: "critical", label: "Critical" }, { key: "high", label: "High" }, { key: "snapshotDate", label: "Snapshot date" }]} rows={trendHistory} />
           </Card>
           <Card title="Period-wise trend details" description={"Audit event counts and saved snapshot metrics · " + dateRange.from + " to " + dateRange.to}>
-            <DataTable columns={[{ key: "period", label: "Period" }, { key: "identified", label: "New findings" }, { key: "patched", label: "Verified patched" }, { key: "open", label: "Open backlog" }, { key: "critical", label: "Critical" }, { key: "high", label: "High" }, { key: "slaOverdue", label: "SLA overdue" }, { key: "slaDueSoon", label: "SLA due soon" }, { key: "snapshotDate", label: "Snapshot date" }]} rows={trendHistory} />
+            <DataTable columns={[{ key: "period", label: "Period" }, { key: "identified", label: "New findings" }, { key: "patched", label: "Verified patched" }, { key: "open", label: "Open backlog" }, { key: "critical", label: "Critical" }, { key: "high", label: "High" }, { key: "snapshotDate", label: "Snapshot date" }]} rows={trendHistory} />
           </Card>
         </> : <>
           <div className="metric-grid module-metrics">
@@ -1865,16 +1795,9 @@ function ReportsPage({ user }) {
             <MetricCardModule title="Verified patched" value={(rows.length - identified.length).toLocaleString()} detail="Verified through inventory confirmation" />
             <MetricCardModule title="CISA KEV" value={kevCount.toLocaleString()} detail="Known exploited vulnerability matches" />
             <MetricCardModule title="High EPSS" value={highEpss.toLocaleString()} detail="EPSS score ≥ 0.10" />
-            <MetricCardModule title="SLA overdue" value={slaSummary.find(item => item[0] === "Overdue")?.[1] || 0} detail="Open findings past their remediation due date" />
-            <MetricCardModule title="SLA due soon" value={slaSummary.find(item => item[0] === "Due Soon")?.[1] || 0} detail="Open findings due within 24 hours" />
-            <MetricCardModule title="SLA paused" value={slaSummary.find(item => item[0] === "Paused")?.[1] || 0} detail="Covered by an active approved exception" />
-            <MetricCardModule title="Pending exceptions" value={pendingExceptions.toLocaleString()} detail="Awaiting an Admin decision" />
 
           </div>
           <div className="reports-grid">
-            <Card title="Remediation SLA position" description="Current finding counts by the persisted SLA due date and active exception state.">
-              <DataTable columns={[{ key: "state", label: "SLA state" }, { key: "count", label: "Findings" }]} rows={slaSummary.map(item => ({ state: item[0], count: item[1] }))} />
-            </Card>
             <Card title="Finding age profile" description="Age is calculated from the recorded identification or first-seen timestamp; missing timestamps remain unknown.">
               <DataTable columns={[{ key: "age", label: "Age band" }, { key: "count", label: "Findings" }]} rows={agingSummary.map(item => ({ age: item[0], count: item[1] }))} />
             </Card>
@@ -1920,8 +1843,6 @@ function AdministrationPage({ user, initialTab = "users" }) {
   const [storageHealth, setStorageHealth] = useState(null);
   const [healthBusy, setHealthBusy] = useState(false);
   const [testRecipient, setTestRecipient] = useState("");
-  const [slaPolicy, setSlaPolicy] = useState({ Critical: 1, High: 7, Medium: 30, Low: 90 });
-  const [slaPolicyBusy, setSlaPolicyBusy] = useState(false);
   const superAdmin = String(user?.role || "").toLowerCase() === "superadmin";
   const loadRequestSequence = useRef(0);
   const directoryRequestSequence = useRef(0);
@@ -1933,13 +1854,11 @@ function AdministrationPage({ user, initialTab = "users" }) {
     try {
       const requests = [api("/api/users")];
       if (superAdmin) requests.push(api("/api/admin/auth-config"));
-      if (superAdmin && initialTab === "settings") requests.push(api("/api/admin/remediation-sla-policy"));
       const values = await Promise.all(requests);
       if (directoryRequestId === directoryRequestSequence.current) {
         setUsers(values[0]?.users || []); setTeams(values[0]?.teams || []);
       }
       if (requestId === loadRequestSequence.current) {
-        if (superAdmin && initialTab === "settings" && values[2]?.policy) setSlaPolicy(values[2].policy);
         if (superAdmin) { setAuth(values[1]); setAuthForm(values[1]); }
       }
     } catch (requestError) {
@@ -2035,15 +1954,6 @@ function AdministrationPage({ user, initialTab = "users" }) {
     } catch (requestError) { setError(shortError(requestError)); }
     finally { setBusy(false); }
   }
-  async function saveSlaPolicy(event) {
-    event.preventDefault(); setSlaPolicyBusy(true); setError(""); setNotice("");
-    try {
-      const result = await api("/api/admin/remediation-sla-policy", { method: "POST", body: { policy: Object.fromEntries(Object.entries(slaPolicy).map(([key, value]) => [key, Number(value)])) } });
-      setSlaPolicy(result.policy); setNotice("Remediation SLA policy saved.");
-    } catch (requestError) { setError(shortError(requestError)); }
-    finally { setSlaPolicyBusy(false); }
-  }
-
   async function saveAuth(event) {
     event.preventDefault(); setBusy(true); setError("");
     const body = {
@@ -2096,12 +2006,6 @@ function AdministrationPage({ user, initialTab = "users" }) {
         ]} rows={teams} empty="No teams found." />}
       </Card>}
       {tab === "settings" && superAdmin && <>
-        <Card title="Remediation SLA policy" description="Set the maximum remediation target in calendar days for each severity. Changes apply to newly identified findings; existing due dates are preserved.">
-          <form className="module-form" onSubmit={saveSlaPolicy}>
-            {["Critical", "High", "Medium", "Low"].map(severity => <Field key={severity} label={severity + " severity target (days)"}><input type="number" min="1" max="365" step="1" required value={slaPolicy[severity] ?? ""} onChange={event => setSlaPolicy(value => ({ ...value, [severity]: event.target.value }))} /></Field>)}
-            <div className="field-wide"><FormActions busy={slaPolicyBusy} onCancel={load} saveLabel="Save SLA policy" /></div>
-          </form>
-        </Card>
         <Card title="Database & storage health" description="Probe the configured Prisma Postgres connection without modifying any records."
           actions={<button type="button" className="secondary-button" onClick={checkStorageHealth} disabled={healthBusy}>{healthBusy ? "Checking…" : "Check connection"}</button>}>
           {storageHealth ? <div className="details-grid"><div><span>Connection</span><strong>{storageHealth.connected ? "Connected" : "Not connected"}</strong></div><div><span>Mode</span><strong>{storageHealth.storageMode || storageHealth.mode || "—"}</strong></div><div><span>Last persisted</span><strong>{dateLabel(storageHealth.lastPersistedAt)}</strong></div><div><span>Reconnect count</span><strong>{storageHealth.reconnectCount ?? "—"}</strong></div></div> : <div className="subtle-note">Not checked yet.</div>}

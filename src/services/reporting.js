@@ -1,7 +1,5 @@
 'use strict';
 
-const { DEFAULT_SLA_POLICY, getRemediationSla } = require('./remediation-sla');
-
 function createReportingService({ getDb, saveDb }) {
   if (typeof getDb !== 'function' || typeof saveDb !== 'function') {
     throw new TypeError('Reporting service requires database access and persistence.');
@@ -16,11 +14,7 @@ function reportsMetricSnapshot(){
  const severityFor=row=>{const advisory=advisoryFor(row),severity=key(row.severity||advisory.severity),raw=row.cvss??advisory.cvss,cvss=raw===''||raw===null||raw===undefined?NaN:Number(raw);if(severity.includes('critical')||cvss>=9)return 'Critical';if(severity.includes('high')||(cvss>=7&&cvss<9))return 'High';if(severity.includes('medium')||(cvss>=4&&cvss<7))return 'Medium';if(severity.includes('low')||(Number.isFinite(cvss)&&cvss<4))return 'Low';return 'Unrated'};
  const statuses=results.map(x=>key(x.status)),active=new Set(['open','acknowledged','in progress','patch applied','validation pending']),patchedCount=statuses.filter(s=>s==='verified patched').length,identifiedCount=results.length-patchedCount,openCount=statuses.filter(s=>active.has(s)).length;
  const critical=results.filter(x=>severityFor(x)==='Critical').length,high=results.filter(x=>severityFor(x)==='High').length,kev=results.filter(x=>{const a=advisoryFor(x);return truth(x.kev)||truth(a.kev)||truth(x.cisaKev)||truth(a.cisaKev)}).length,highEpss=results.filter(x=>{const a=advisoryFor(x),raw=x.epss??a.epss;return raw!==undefined&&raw!==null&&raw!==''&&Number.isFinite(Number(raw))&&Number(raw)>=0.1}).length;
- const slaPolicy={...DEFAULT_SLA_POLICY,...(db.remediationSlaPolicy||{})};
- const slaStates=results.map(row=>({row,...getRemediationSla(row,{policy:slaPolicy})}));
- const slaOverdue=slaStates.filter(item=>item.state==='Overdue').length,slaDueSoon=slaStates.filter(item=>item.state==='Due Soon').length,slaPaused=slaStates.filter(item=>item.state==='Paused').length,slaUnconfigured=slaStates.filter(item=>item.state==='Unconfigured').length;
- const pendingExceptions=results.filter(row=>String(row.slaException?.status||'').toLowerCase()==='pending').length,approvedExceptions=results.filter(row=>String(row.slaException?.status||'').toLowerCase()==='approved'&&Date.parse(row.slaException?.expiresAt||'')>Date.now()).length;
- const ageDays=row=>{const stamp=Date.parse(row.identifiedAt||row.slaStartedAt||row.createdAt||row.firstSeenAt||'');return Number.isFinite(stamp)?Math.max(0,(Date.now()-stamp)/86400000):null};
+ const ageDays=row=>{const stamp=Date.parse(row.identifiedAt||row.createdAt||row.firstSeenAt||'');return Number.isFinite(stamp)?Math.max(0,(Date.now()-stamp)/86400000):null};
  const ageBuckets={over30:results.filter(row=>{const age=ageDays(row);return age!==null&&age>30}).length,over60:results.filter(row=>{const age=ageDays(row);return age!==null&&age>60}).length,over90:results.filter(row=>{const age=ageDays(row);return age!==null&&age>90}).length,unknown:results.filter(row=>ageDays(row)===null).length};
 
  const required={product:x=>x.product||x.productId,component:x=>x.component,version:x=>x.version,environment:x=>x.environment,team:x=>x.teamId};
@@ -34,7 +28,7 @@ function reportsMetricSnapshot(){
  const missingCpe=inventory.filter(row=>!text(row.cpe||row.cpes||row.cpeCriteria)).length,missingPurl=inventory.filter(row=>!text(row.purl||row.packageUrl||row.packageURL)).length,missingIdentifiers=inventory.filter(row=>!text(row.cpe||row.cpes||row.cpeCriteria)&&!text(row.purl||row.packageUrl||row.packageURL)).length;
  const products=Array.isArray(db.products)?db.products:[],productsById=new Map(products.map(product=>[String(product.id||''),product])),productsByName=new Map(products.map(product=>[key(product.name),product]));
  const missingSpoc=inventory.filter(row=>{const product=productsById.get(String(row.productId||row.productMasterId||''))||productsByName.get(key(row.product));return !text(row.spocId||product?.spocId||row.owner||row.ownerId)}).length;
- return {findingScope:'affected-and-verified-patched',totalFindings:results.length,identifiedAffectedFindings:identifiedCount,criticalFindings:critical,highFindings:high,openFindings:openCount,verifiedPatched:patchedCount,kevFindings:kev,highEpssFindings:highEpss,slaOverdue,slaDueSoon,slaPaused,slaUnconfigured,pendingExceptions,approvedExceptions,agingOver30Days:ageBuckets.over30,agingOver60Days:ageBuckets.over60,agingOver90Days:ageBuckets.over90,agingUnknown:ageBuckets.unknown,totalInventory:inventory.length,cloudInventory:(db.inventory||[]).length,onPremInventory:(db.onPremInventory||[]).length,completeInventory:complete,incompleteInventory:inventory.length-complete,completenessPercent:inventory.length?Math.round(complete/inventory.length*100):0,duplicateRecords,staleInventory:stale,inventoryWithoutUpdateDate:noUpdateDate,missingInventoryFields:missing,missingCpe,missingPurl,missingIdentifiers,missingSpoc,eolExpired,eolUpcoming,eolScheduled,eolUnknown};
+ return {findingScope:'affected-and-verified-patched',totalFindings:results.length,identifiedAffectedFindings:identifiedCount,criticalFindings:critical,highFindings:high,openFindings:openCount,verifiedPatched:patchedCount,kevFindings:kev,highEpssFindings:highEpss,agingOver30Days:ageBuckets.over30,agingOver60Days:ageBuckets.over60,agingOver90Days:ageBuckets.over90,agingUnknown:ageBuckets.unknown,totalInventory:inventory.length,cloudInventory:(db.inventory||[]).length,onPremInventory:(db.onPremInventory||[]).length,completeInventory:complete,incompleteInventory:inventory.length-complete,completenessPercent:inventory.length?Math.round(complete/inventory.length*100):0,duplicateRecords,staleInventory:stale,inventoryWithoutUpdateDate:noUpdateDate,missingInventoryFields:missing,missingCpe,missingPurl,missingIdentifiers,missingSpoc,eolExpired,eolUpcoming,eolScheduled,eolUnknown};
 }
 function recordReportSnapshot(){
  const db = getDb();
