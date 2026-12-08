@@ -39,7 +39,7 @@ test('SPDX JSON parser extracts package URLs and CPE references', () => {
   assert.equal(parsed.format, 'SPDX');
   assert.equal(parsed.components[0].purl, 'pkg:generic/openssl@3.0.0');
   assert.match(parsed.components[0].cpe, /^cpe:2\.3:/);
-  assert.equal(parsed.components[0].internetFacing, false);
+  assert.equal(parsed.components[0].internetFacing, null);
 });
 
 test('SBOM parser rejects unsupported formats and empty component lists', () => {
