@@ -621,3 +621,21 @@ html[data-theme="dark"] .legacy-dashboard .legacy-chart-summary small{color:#93a
   .legacy-primary-nav{gap:5px}
   .legacy-primary-nav .nav-item{min-height:34px}
 }
+
+
+/* Keep the sidebar navigation grouped at the top instead of stretching each item across the full viewport height. */
+.legacy-sidebar{justify-content:flex-start}
+.legacy-primary-nav{flex:0 0 auto!important;align-content:start;align-items:start;grid-auto-rows:min-content;gap:5px!important;margin:14px 0 0!important;padding:0!important;height:auto;min-height:0}
+.legacy-primary-nav .nav-item{flex:0 0 auto!important;align-self:start;min-height:40px!important;height:40px!important;margin:0!important;padding:0 11px!important;border-radius:8px;font-size:12px!important;line-height:1.2}
+.legacy-primary-nav .nav-item.active{min-height:40px!important;height:40px!important;box-shadow:inset 3px 0 #63a5ff}
+.legacy-sidebar.is-collapsed .legacy-primary-nav{flex:0 0 auto!important;align-content:start}
+.legacy-sidebar.is-collapsed .legacy-primary-nav .nav-item{height:40px!important;min-height:40px!important}
+.legacy-notification-heading-actions{display:flex;align-items:center;gap:7px;flex:0 0 auto}
+.legacy-notification-heading-actions>button{cursor:pointer}
+.legacy-notification-heading-actions .legacy-notification-clear{width:auto;height:27px;padding:0 9px;border:1px solid #dce3ed;border-radius:7px;background:#f8faff;color:#5264bd;font-size:10px;font-weight:700}
+.legacy-notification-heading-actions .legacy-notification-clear:hover:not(:disabled){border-color:#aab8e8;background:#eef2ff}
+.legacy-notification-heading-actions .legacy-notification-clear:disabled{cursor:not-allowed;opacity:.45}
+.legacy-notification-notice{margin:0 0 12px;padding:8px 10px;border:1px solid #b8e2ca;border-radius:7px;background:#effaf3;color:#24734a;font-size:10px}
+html[data-theme="dark"] .legacy-notification-heading-actions .legacy-notification-clear{border-color:#3b4b65;background:#1b2b44;color:#bdcaff}
+html[data-theme="dark"] .legacy-notification-notice{border-color:#285b43;background:#163426;color:#a6e5c0}
+@media(max-width:950px){.legacy-primary-nav{flex:0 0 auto!important;align-content:start;grid-auto-rows:min-content}.legacy-primary-nav .nav-item{height:40px!important;min-height:40px!important}}

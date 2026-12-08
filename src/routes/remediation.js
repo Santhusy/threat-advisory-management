@@ -50,6 +50,32 @@ async function handleRemediationNotificationRoutes(deps) {
     return true;
   }
 
+  if (req.method === 'POST' && u.pathname === '/api/notifications/clear') {
+    const db = getDb();
+    const current = assignedNotifications(a.user) || [];
+    const userId = String(a.user?.id || '');
+    if (!userId) {
+      send(res, 401, { error: 'A signed-in user is required to clear notifications.' });
+      return true;
+    }
+    db.notificationDismissals = Array.isArray(db.notificationDismissals) ? db.notificationDismissals : [];
+    const existing = new Set(db.notificationDismissals
+      .filter(item => String(item.userId) === userId)
+      .map(item => String(item.resultId) + '|' + String(item.fingerprint || '')));
+    let cleared = 0;
+    for (const item of current) {
+      const fingerprint = [item.assignedAt || '', item.status || 'Open', item.verdict || ''].join('|');
+      const key = String(item.id) + '|' + fingerprint;
+      if (existing.has(key)) continue;
+      db.notificationDismissals.push({ userId, resultId: String(item.id), fingerprint, dismissedAt: new Date().toISOString() });
+      existing.add(key);
+      cleared++;
+    }
+    saveDb();
+    send(res, 200, { ok: true, cleared, notifications: assignedNotifications(a.user) });
+    return true;
+  }
+
   if (req.method === 'GET' && u.pathname === '/api/admin/impact-email-settings') {
     if (!requireRole(a, res, ['admin'])) return true;
     send(res, 200, {

@@ -58,6 +58,8 @@ export default function App() {
   const [notifications, setNotifications] = useState([]);
   const [notificationsLoading, setNotificationsLoading] = useState(false);
   const [notificationsError, setNotificationsError] = useState("");
+  const [notificationsNotice, setNotificationsNotice] = useState("");
+  const [clearingNotifications, setClearingNotifications] = useState(false);
 
   useEffect(() => {
     document.documentElement.dataset.theme = dark ? "dark" : "light";
@@ -86,6 +88,23 @@ export default function App() {
       setNotificationsError(error.message || "Unable to load assigned notifications.");
     } finally {
       setNotificationsLoading(false);
+    }
+  }
+
+  async function clearAllNotifications() {
+    if (!notifications.length || clearingNotifications) return;
+    if (!window.confirm("Clear all notifications assigned to your account? This will not change or delete any impact findings.")) return;
+    setClearingNotifications(true);
+    setNotificationsError("");
+    setNotificationsNotice("");
+    try {
+      const result = await api("/api/notifications/clear", { method: "POST", body: {} });
+      setNotifications([]);
+      setNotificationsNotice((Number(result?.cleared) || 0) + " notification(s) cleared.");
+    } catch (error) {
+      setNotificationsError(error.message || "Unable to clear notifications.");
+    } finally {
+      setClearingNotifications(false);
     }
   }
 
@@ -303,8 +322,12 @@ export default function App() {
         <button className="legacy-notification-backdrop" type="button" aria-label="Close notifications" onClick={() => setNotificationOpen(false)} />
         <section className="legacy-notification-panel" role="dialog" aria-modal="true" aria-label="Assigned advisory notifications">
           <div className="legacy-notification-heading"><div><strong>Assigned advisory notifications</strong><p>Active findings assigned to your account.</p></div>
-            <button type="button" onClick={() => setNotificationOpen(false)} aria-label="Close">×</button>
+            <div className="legacy-notification-heading-actions">
+              <button type="button" className="legacy-notification-clear" onClick={clearAllNotifications} disabled={!notifications.length || notificationsLoading || clearingNotifications}>{clearingNotifications ? "Clearing…" : "Clear all"}</button>
+              <button type="button" onClick={() => setNotificationOpen(false)} aria-label="Close">×</button>
+            </div>
           </div>
+          {notificationsNotice && <div className="legacy-notification-notice" role="status">{notificationsNotice}</div>}
           {notificationsLoading ? <div className="module-loading">Loading notifications…</div>
             : notificationsError ? <div className="error-message" role="alert">{notificationsError}</div>
             : notifications.length ? <div className="legacy-notification-list">
