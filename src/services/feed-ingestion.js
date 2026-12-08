@@ -271,10 +271,27 @@ async function runWebsiteParser(source,log){
  const rows=[],errors=[];
  for(const ep of endpoints){try{const r=await fetch(ep.url,{headers,redirect:'follow',signal:AbortSignal.timeout(30000)});if(!r.ok)throw Error(`HTTP ${r.status}`);const page=await r.text(),found=certInAdvisoryRows(page,ep.url,ep.kind);rows.push(...found);log.push(`${source.name} ${ep.kind}: ${found.length} listings (${ep.url})`)}catch(e){errors.push(`${ep.kind}: ${e.message}`)}}
  const dedup=new Map();for(const row of rows)if(!dedup.has(row.id))dedup.set(row.id,row);
- let count=0,updated=0,componentCount=0,failedDetails=0;
- for(const row of dedup.values()){
-  let detail='';try{const d=await fetch(row.url,{headers,redirect:'follow',signal:AbortSignal.timeout(30000)});if(!d.ok)throw Error(`HTTP ${d.status}`);detail=await d.text()}catch(e){failedDetails++;log.push(`${row.id} detail page ERROR: ${e.message}`)}
-  if(!detail){let old=db.advisories.find(a=>(a.advisoryId||a.id)===row.id);if(!old){old={id:row.id,advisoryId:row.id,cve:'',component:'',severity:'',cvss:'',description:row.title,publishedDate:row.publishedAt||'',affected:'',fixed:'',url:row.url,references:[{url:row.url,name:'CERT-In detail page',tags:[]}],source:source.name,needsComponent:true,scanStatus:'Pending'};db.advisories.push(old);count++}else{old.source=source.name;old.url=row.url;old.publishedDate=row.publishedAt||old.publishedDate;updated++}continue}
+ const detailRows=[...dedup.values()],detailResults=new Array(detailRows.length);
+ // Fetch detail pages with bounded concurrency; serial 30-second requests made
+ // large CERT-In listings keep the full threat-feed refresh busy for too long.
+ let nextDetail=0,completedDetails=0;
+ const detailWorker=async()=>{
+  while(true){
+   const index=nextDetail++;
+   if(index>=detailRows.length)return;
+   const row=detailRows[index];
+   try{const response=await fetch(row.url,{headers,redirect:'follow',signal:AbortSignal.timeout(30000)});if(!response.ok)throw Error(`HTTP ${response.status}`);detailResults[index]=await response.text()}
+   catch(error){detailResults[index]=null;log.push(`${row.id} detail page ERROR: ${error.message}`)}
+   completedDetails++;
+   if(completedDetails%10===0||completedDetails===detailRows.length)setFeedRefreshPhase(`Fetching ${source.name} details: ${completedDetails}/${detailRows.length}`);
+  }
+ };
+ await Promise.all(Array.from({length:Math.min(8,detailRows.length)},()=>detailWorker()));
+ let count=0,updated=0,componentCount=0,failedDetails=detailResults.filter(value=>value===null).length;
+ for(let rowIndex=0;rowIndex<detailRows.length;rowIndex++){
+  const row=detailRows[rowIndex];
+  let detail=detailResults[rowIndex]||'';
+ if(!detail){let old=db.advisories.find(a=>(a.advisoryId||a.id)===row.id);if(!old){old={id:row.id,advisoryId:row.id,cve:'',component:'',severity:'',cvss:'',description:row.title,publishedDate:row.publishedAt||'',affected:'',fixed:'',url:row.url,references:[{url:row.url,name:'CERT-In detail page',tags:[]}],source:source.name,needsComponent:true,scanStatus:'Pending'};db.advisories.push(old);count++}else{old.source=source.name;old.url=row.url;old.publishedDate=row.publishedAt||old.publishedDate;updated++}continue}
   const parsed=parseCertInDetail(detail,row),cves=cvesIn(row.title+' '+parsed.text),pdfs=[...detail.matchAll(/href=["']([^"']+\.pdf(?:\?[^"']*)?)["']/gi)].map(m=>{try{return {url:new URL(m[1],row.url).href,name:'CERT-In PDF advisory',tags:['PDF']}}catch{return null}}).filter(Boolean);
   const refs=[{url:row.url,name:'CERT-In detail page',tags:[]},...pdfs,...parsed.references].filter((x,i,a)=>x.url&&a.findIndex(y=>y.url===x.url)===i);
   const comps=parsed.components.length?parsed.components:[{name:'',product:'',vendor:'',affected:''}];
@@ -330,7 +347,7 @@ async function runAllFeeds(forceSources=false){const runStartedAt=Date.now(),log
  setFeedRefreshPhase('Fetching configured custom sources');for(const source of settings.customSources||[]){if(source.enabled===false)continue;const last=Date.parse(source.lastChecked||'');if(!forceSources&&last&&Date.now()-last<(Number(source.intervalMinutes)||30)*60000)continue;try{
   if(source.type==='Website Monitoring'){const n=await runWebsiteParser(source,log);added+=n}
   else if(source.type==='API / JSON'){const data=await fetchJson(source.url);const arr=Array.isArray(data)?data:(data.advisories||data.items||data.vulnerabilities||[]);let n=0;for(const x of arr){const id=String(x.id||x.advisoryId||x.cve||'').toUpperCase();if(!id||db.advisories.some(a=>String(a.id||a.cve||'').toUpperCase()===id))continue;db.advisories.push({id,cve:cvesIn(id)[0]||'',component:x.component||'',severity:x.severity||'',cvss:x.cvss||x.cvssScore||'',description:x.title||x.description||'',affected:x.affected||x.affectedVersions||'',fixed:x.fixed||x.fixedVersion||'',url:x.url||x.link||source.url,references:x.references||[x.url||x.link||source.url],source:source.name,needsComponent:!x.component,scanStatus:'Pending'});n++}added+=n;log.push(`${source.name}: ${arr.length} records, ${n} new advisories`)}
-  else if(source.type==='RSS / Atom'){const rr=await fetch(source.url,{headers:{'user-agent':'ThreatAdvisoryManagement/3.0'}});if(!rr.ok)throw Error('HTTP '+rr.status);const its=feedItems(await rr.text());const newsStored=storeThreatNewsArticles(source.name,its);let n=0;for(const it of its){if(it.date&&it.date<since)continue;const idsIn=cvesIn(it.title+' '+it.text);for(const cv of idsIn){addCandidate(cv,source.name);let ar=newsMap.get(cv)||[];ar.push({source:source.name,title:it.title,url:it.link});newsMap.set(cv,ar)} }log.push(`${source.name}: ${its.length} feed entries; ${newsStored.added} new news articles`)}
+  else if(source.type==='RSS / Atom'){const rr=await fetch(source.url,{headers:{'user-agent':'ThreatAdvisoryManagement/3.0'},signal:AbortSignal.timeout(30000)});if(!rr.ok)throw Error('HTTP '+rr.status);const its=feedItems(await rr.text());const newsStored=storeThreatNewsArticles(source.name,its);let n=0;for(const it of its){if(it.date&&it.date<since)continue;const idsIn=cvesIn(it.title+' '+it.text);for(const cv of idsIn){addCandidate(cv,source.name);let ar=newsMap.get(cv)||[];ar.push({source:source.name,title:it.title,url:it.link});newsMap.set(cv,ar)} }log.push(`${source.name}: ${its.length} feed entries; ${newsStored.added} new news articles`)}
  source.lastChecked=new Date().toISOString();source.lastStatus='Successful';source.lastError='';
  }catch(e){source.lastChecked=new Date().toISOString();source.lastStatus='Failed';source.lastError=e.message;log.push(`${source.name} ERROR: ${e.message}`)}}
 
