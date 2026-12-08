@@ -92,7 +92,7 @@ function extractAttackTechniques(records = []) {
   const counts = new Map();
   for (const record of Array.isArray(records) ? records : []) {
     const values = [record.attackTechniques, record.mitreAttack, record.mitreTechniques, record.attackTechnique];
-    const text = values.flatMap(value => Array.isArray(value) ? value : [value]).map(value => typeof value === 'object' ? (value.id || value.techniqueId || '') : value).join(' ');
+    const text = values.flatMap(value => Array.isArray(value) ? value : [value]).map(value => value && typeof value === 'object' ? (value.id || value.techniqueId || '') : value).join(' ');
     for (const match of text.matchAll(/\bT\d{4}(?:\.\d{3})?\b/gi)) {
       const id = match[0].toUpperCase();
       counts.set(id, (counts.get(id) || 0) + 1);
