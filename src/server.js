@@ -579,20 +579,43 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
     const result=await postgresStateStore.listImpactResults(queryOptions);
     return send(res,200,{...result,updatedAt:db.updatedAt||null});
    }
-   const filtered=teamScopedResults(a.user).filter(row=>
-    (!requestedTeam||String(row.teamId||'')===requestedTeam)&&
-    (!queryOptions.verdict||row.verdict===queryOptions.verdict)&&
-    (!queryOptions.status||String(row.status||'Open')===queryOptions.status)&&
-    (!queryOptions.search||[row.cve,row.component,row.product,row.matched].join(' ').toLowerCase().includes(queryOptions.search.toLowerCase()))
-   );
+   const scoped=teamScopedResults(a.user).filter(row=>!requestedTeam||String(row.teamId||'')===requestedTeam);
+   const normalizeGroup=value=>String(value||'').trim().toLowerCase().replace(/\\s+/g,' ');
+   const groups=new Map();
+   for(const row of scoped){
+    const team=String(row.teamId||''),product=normalizeGroup(row.product),component=normalizeGroup(row.component);
+    const fallback=String(row.inventoryItemId||row.inventoryId||row.id||'');
+    const key=product&&component?team+'|product:'+product+'|component:'+component:team+'|fallback:'+fallback;
+    if(!groups.has(key))groups.set(key,[]);
+    groups.get(key).push(row);
+   }
+   let grouped=[...groups.entries()].map(([key,findings])=>{
+    findings.sort((left,right)=>new Date(right.updatedAt||0)-new Date(left.updatedAt||0));
+    const representative=findings[0];
+    const cves=[...new Set(findings.map(row=>String(row.cve||row.advisoryId||'').trim()).filter(Boolean))].sort();
+    const statuses=[...new Set(findings.map(row=>String(row.status||'Open')))];
+    const verdicts=[...new Set(findings.map(row=>String(row.verdict||'Unknown')))];
+    return {...representative,id:'component-group:'+key,cves,findings,findingCount:findings.length,
+      status:statuses.length===1?statuses[0]:'Multiple',verdict:verdicts.length===1?verdicts[0]:'Multiple'};
+   });
+   if(queryOptions.verdict)grouped=grouped.filter(group=>group.findings.some(row=>row.verdict===queryOptions.verdict));
+   if(queryOptions.status)grouped=grouped.filter(group=>group.findings.some(row=>String(row.status||'Open')===queryOptions.status));
+   if(queryOptions.search){const needle=queryOptions.search.toLowerCase();grouped=grouped.filter(group=>group.findings.some(row=>[row.cve,row.advisoryId,row.component,row.product,row.matched].join(' ').toLowerCase().includes(needle)));}
+   const direction=queryOptions.direction==='asc'?1:-1;
+   grouped.sort((left,right)=>{
+    let a=left.updatedAt||'',b=right.updatedAt||'';
+    if(queryOptions.sort==='status'){a=left.status;b=right.status;}
+    else if(queryOptions.sort==='epss'||queryOptions.sort==='cvss'){
+     const field=queryOptions.sort;
+     a=Math.max(...left.findings.map(row=>Number(row[field])).filter(Number.isFinite),-Infinity);
+     b=Math.max(...right.findings.map(row=>Number(row[field])).filter(Number.isFinite),-Infinity);
+    }
+    const comparison=typeof a==='number'&&typeof b==='number'?a-b:String(a).localeCompare(String(b),undefined,{sensitivity:'base'});
+    return comparison*direction;
+   });
    const page=Math.max(1,queryOptions.page),pageSize=Math.min(200,Math.max(1,queryOptions.pageSize));
-   const sorted=queryOptions.sort==='status'?[...filtered].sort((left,right)=>{
-    const normalizeStatus=value=>['Patched','Validation Pending'].includes(String(value||''))?'Patch Applied':String(value||'Open');
-    const comparison=normalizeStatus(left.status).localeCompare(normalizeStatus(right.status),undefined,{sensitivity:'base'});
-    return queryOptions.direction==='asc'?comparison:-comparison;
-   }):filtered;
-   const items=sorted.slice((page-1)*pageSize,page*pageSize);
-   return send(res,200,{items,total:filtered.length,page,pageSize,updatedAt:db.updatedAt||null});
+   const items=grouped.slice((page-1)*pageSize,page*pageSize);
+   return send(res,200,{items,total:grouped.length,page,pageSize,updatedAt:db.updatedAt||null});
   }
   if(req.method==='GET'&&u.pathname==='/api/inventory-impact-refresh'){
    const snapshot=impactScanScheduler.snapshot(),requestedJobId=String(u.searchParams.get('jobId')||'');
