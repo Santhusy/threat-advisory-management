@@ -10,13 +10,17 @@ const server = readServerSource();
 const reportsRoute = readRouteSource('reports.js');
 const reportingService = readServiceSource('reporting.js');
 
-test('Reports is a dedicated Admin and Super Admin-only React module', () => {
+test('Admin Reports remain elevated while team users receive a dedicated scoped report module', () => {
   const app = frontend.slice(frontend.indexOf('const NAV_ITEMS'), frontend.indexOf('const EMPTY_SUMMARY'));
   assert.ok(app.includes('id: "reports"'));
-  assert.ok(app.includes('admin: true'));
+  assert.match(app, /\{ id: \"reports\", label: \"Reports\", icon: \"▥\" \}/);
   assert.ok(frontend.includes('function ReportsPage({ user })'));
   assert.ok(reportsRoute.includes("u.pathname !== '/api/reports/data'"));
   assert.ok(reportsRoute.includes("requireRole(a, res, ['admin'])"));
+  assert.ok(reportsRoute.includes("'/api/reports/team-data'"));
+  assert.ok(reportsRoute.includes('buildTeamInventoryReportPayload'));
+  assert.ok(frontend.includes('function TeamReportsPage({ user })'));
+  assert.ok(frontend.includes('case \"reports\": return admin ? <ReportsPage user={user} /> : <TeamReportsPage user={user} />;'));
   assert.ok(server.includes('handleReportsRoute'));
 });
 
@@ -149,4 +153,32 @@ test('report snapshots retain finding-age metrics without SLA tracking', () => {
   assert.equal(metrics.agingOver30Days, 2);
   assert.equal(metrics.agingOver60Days, 1);
   assert.equal(metrics.agingOver90Days, 1);
+});
+
+
+test('Team report API exposes only inventory for the authenticated user team scope', () => {
+  const { buildTeamInventoryReportPayload } = require('../src/routes/reports');
+  const db = {
+    teams: [{ id: 'team-a', name: 'Team A' }, { id: 'team-b', name: 'Team B' }],
+    inventory: [
+      { id: 'a1', teamId: 'team-a', product: 'Platform A', component: 'nginx' },
+      { id: 'b1', teamId: 'team-b', product: 'Platform B', component: 'openssl' }
+    ],
+    onPremInventory: [{ id: 'a2', teamId: 'team-a', product: 'Platform A', component: 'postgres' }],
+    products: [{ id: 'p-a', teamId: 'team-a', name: 'Platform A' }, { id: 'p-b', teamId: 'team-b', name: 'Platform B' }],
+    advisories: [{ id: 'secret-advisory' }], results: [{ id: 'secret-finding' }]
+  };
+  const payload = buildTeamInventoryReportPayload(db, { role: 'analyst', teamIds: ['team-a'] });
+  assert.deepEqual(payload.teams.map(team => team.id), ['team-a']);
+  assert.deepEqual(payload.inventory.map(row => row.id).sort(), ['a1', 'a2']);
+  assert.deepEqual(payload.products.map(product => product.id), ['p-a']);
+  assert.equal(Object.hasOwn(payload, 'advisories'), false);
+  assert.equal(Object.hasOwn(payload, 'results'), false);
+  const adminPayload = buildTeamInventoryReportPayload(db, { role: 'admin' }, 'team-b');
+  assert.deepEqual(adminPayload.inventory.map(row => row.id), ['b1']);
+});
+
+test('Super Admin accounts have no Remove action and cannot be deleted by API', () => {
+  assert.ok(frontend.includes('String(row.role || "").toLowerCase() !== "superadmin"'));
+  assert.ok(server.includes("if(target.role==='superadmin')return send(res,403,{error:'Super Admin accounts cannot be removed.'})"));
 });
