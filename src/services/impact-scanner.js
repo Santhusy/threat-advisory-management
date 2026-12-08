@@ -92,6 +92,41 @@ function impactIdentityKeys(record, norm = value => String(value || '').trim().t
   return [...keys];
 }
 
+
+function impactIdentityMatch(advisory, inventory, norm = value => String(value || '').trim().toLowerCase()) {
+  const exactNames = [
+    advisory?.component, advisory?.name,
+    inventory?.component, inventory?.componentName
+  ].map(norm).filter(Boolean);
+  if (exactNames.includes(norm(advisory?.component)) &&
+      exactNames.includes(norm(inventory?.component)) &&
+      norm(advisory?.component) && norm(advisory?.component) === norm(inventory?.component)) return 'Exact';
+
+  const cpeValues = record => [record?.cpe, record?.cpes, record?.cpeCriteria]
+    .flat(Infinity).map(value => String(value || '').trim().toLowerCase()).filter(Boolean);
+  const advisoryCpes = new Set(cpeValues(advisory));
+  if (cpeValues(inventory).some(value => advisoryCpes.has(value))) return 'Exact';
+
+  const purlIdentity = value => {
+    let result = String(value || '').trim().toLowerCase();
+    if (!result) return '';
+    result = result.split('?')[0].split('#')[0];
+    const versionMarker = result.lastIndexOf('@');
+    if (versionMarker > result.indexOf('/')) result = result.slice(0, versionMarker);
+    return result;
+  };
+  const purlValues = record => [record?.purl, record?.packageUrl, record?.packageURL]
+    .flat(Infinity).map(purlIdentity).filter(Boolean);
+  const advisoryPurls = new Set(purlValues(advisory));
+  if (purlValues(inventory).some(value => advisoryPurls.has(value))) return 'Exact';
+
+  const vendor = norm(advisory?.vendor || inventory?.componentVendor);
+  const product = norm(advisory?.product || inventory?.componentProduct);
+  if (vendor && product && norm(inventory?.componentVendor) === vendor &&
+      norm(inventory?.componentProduct) === product) return 'Exact';
+  return 'Partial';
+}
+
 function createImpactScanner(getContext) {
 
   if (typeof getContext !== 'function') throw new TypeError('Impact scanner requires a context provider.');
@@ -180,7 +215,7 @@ function createImpactScanner(getContext) {
    out.push({id:old?.id||crypto.randomUUID(),trackingKey,advisoryId:a.advisoryId||a.id,cve:a.cve,component:a.component,severity:a.severity,cvss:a.cvss,epss:a.epss,epssPercentile:a.epssPercentile,epssDate:a.epssDate,description:a.description||'',publishedDate:a.publishedDate||a.publishedAt||'',lastModifiedDate:a.lastModifiedDate||'',source:a.source||'',discoverySources:a.discoverySources||[],affected:a.affected||'',fixed:a.fixed||'',url:a.url||'',references:a.references||[],product:'—',matched:'—',version:'',environment:'unspecified',verdict:'NO PRODUCT USES THIS COMPONENT',versionCheck:'No exact inventory match',status:'N/A',notes:old?.notes||'',teamId:'',assignedTo:'',scope:'product',lastSeenAt:new Date().toISOString()});
   }
   for(const i of hits){__impactMatches++;if(__impactMatches%200===0){updateImpactScanProgress(__impactScanned,__impactTotal,__impactMatches);await new Promise(resolve=>setImmediate(resolve))}
-   const v=assess(a,i,'Exact'),trackingKey=resultTrackingKey(a.cve||a.advisoryId||a.id,i),legacy=legacyResultTrackingKey({cve:a.cve||a.advisoryId||a.id,product:i.product,matched:i.component,environment:i.environment,scope:i.scope||'product'}),old=previousByTracking.get(trackingKey)||previousByLegacy.get(legacy),productMaster=productByName.get(norm(i.product)),teamId=i.teamId||productMaster?.teamId||old?.teamId||'',owner=ownerByIdentity.get(norm(i.owner))||null,productSpoc=findActiveTeamUser(i.spocId||productMaster?.spocId,teamId),teamSpoc=teamSpocByTeamId.get(String(teamId)),assignedTo=productSpoc?.id||teamSpoc?.id||owner?.id||old?.assignedTo||'';
+   const matchConfidence=impactIdentityMatch(a,i,norm),v=assess(a,i,matchConfidence),trackingKey=resultTrackingKey(a.cve||a.advisoryId||a.id,i),legacy=legacyResultTrackingKey({cve:a.cve||a.advisoryId||a.id,product:i.product,matched:i.component,environment:i.environment,scope:i.scope||'product'}),old=previousByTracking.get(trackingKey)||previousByLegacy.get(legacy),productMaster=productByName.get(norm(i.product)),teamId=i.teamId||productMaster?.teamId||old?.teamId||'',owner=ownerByIdentity.get(norm(i.owner))||null,productSpoc=findActiveTeamUser(i.spocId||productMaster?.spocId,teamId),teamSpoc=teamSpocByTeamId.get(String(teamId)),assignedTo=productSpoc?.id||teamSpoc?.id||owner?.id||old?.assignedTo||'';
    const actionable=isActionableVerdict(v.verdict), fixedVersion=String(a.fixed||old?.fixed||'').trim(), reportedPatchedVersion=String(old?.patchedVersion||'').trim(), simpleVersion=/^v?\d+(?:\.\d+)*(?:[-+][0-9A-Za-z.-]+)?$/, reportedVersionComparable=simpleVersion.test(reportedPatchedVersion), fixedVersionComparable=simpleVersion.test(fixedVersion), inventoryVersionComparable=simpleVersion.test(String(i.version||'').trim()), fixedVersionConfirmed=v.versionCheck==='Version is at or above fixed version', rangeExclusionConfirmed=v.versionCheck==='Version is outside affected-version ranges', inventoryFixedConfirmed=fixedVersionComparable&&inventoryVersionComparable&&fixedVersionConfirmed&&verCmp(i.version,fixedVersion)>=0, reportedVersionReached=!!reportedPatchedVersion&&(reportedVersionComparable&&inventoryVersionComparable?verCmp(i.version,reportedPatchedVersion)>=0:norm(i.version)===norm(reportedPatchedVersion)), reportedPatchConfirmed=reportedVersionReached&&(rangeExclusionConfirmed||inventoryFixedConfirmed), oldStatus=old?.status||'', wasActionable=!!old&&isActionableVerdict(old.verdict), patchStatuses=['Patch Applied','Validation Pending','Patched','Verified Patched'];
    let status=oldStatus==='Patched'?'Patch Applied':(oldStatus||(actionable?'Open':'N/A')),autoReason='';
    if(v.verdict==='IMPACTED'||v.verdict==='LIKELY IMPACTED'){
@@ -224,4 +259,4 @@ out.push(result);
   return { scan };
 }
 
-module.exports = { createImpactScanner, impactIdentityKeys, buildAdvisoryIdentityIndex };
+module.exports = { createImpactScanner, impactIdentityKeys, impactIdentityMatch, buildAdvisoryIdentityIndex };
