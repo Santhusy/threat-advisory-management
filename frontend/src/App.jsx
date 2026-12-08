@@ -590,7 +590,7 @@ function DashboardPage({ user, onNavigate }) {
       {notice && <div className="success-notice">{notice}<button type="button" onClick={() => setNotice("")}>Dismiss</button></div>}
       {loading && !data ? <div className="legacy-kpi-grid">{[1, 2, 3, 4, 5, 6, 7].map(item => <div className="legacy-kpi-card skeleton-card" key={item} />)}</div> : <>
         <div className="legacy-kpi-grid">
-          <article className="legacy-kpi-card"><label>Advisories</label><strong>{metric(summary.advisories)}</strong></article>
+          <article className="legacy-kpi-card"><label>Assigned CVEs</label><strong>{metric(summary.advisories)}</strong></article>
           <article className="legacy-kpi-card"><label>Impacted</label><strong className="risk-red">{metric(summary.impacted)}</strong></article>
           <article className="legacy-kpi-card"><label>Likely / verify</label><strong className="risk-orange">{metric(summary.needsReview)}</strong></article>
           <article className="legacy-kpi-card"><label>Verified patched</label><strong className="risk-green">{metric(summary.verifiedPatched)}</strong></article>
@@ -618,7 +618,7 @@ function DashboardPage({ user, onNavigate }) {
               const kev = row.kev === true || ["yes", "true", "1"].includes(String(row.kev || "").toLowerCase());
               const epss = row.epss !== undefined && row.epss !== null && row.epss !== "";
               return <tr key={(row.cve || row.advisoryId || index) + "|" + (row.component || "") + "|" + (row.product || "")}>
-                <td><button className="legacy-link-button" type="button" onClick={() => onNavigate("results")}>{row.cve || row.advisoryId || "—"}</button></td>
+                <td><button className="legacy-link-button" type="button" title={(row.cves || []).join(", ")} onClick={() => onNavigate("results")}>{row.cve || row.advisoryId || "—"}</button>{row.cves?.length > 1 && <div className="table-sub">+{row.cves.length - 1} more CVE(s)</div>}</td>
                 <td>{row.component || "—"}</td><td>{row.product && row.product !== "—" ? row.product : "No inventory match"}</td>
                 <td>{row.cvss !== undefined && row.cvss !== null && row.cvss !== "" ? Number(row.cvss).toFixed(1) : "—"}</td>
                 <td>{epss ? (Number(row.epss) * 100).toFixed(2) + "%" : "—"}</td>
@@ -680,7 +680,7 @@ function DashboardPage({ user, onNavigate }) {
               <option value="status-asc">Status: A–Z</option><option value="cve-asc">CVE: A–Z</option>
             </select></label>
             <button className="legacy-link-button" type="button" onClick={() => { setLatestTeamFilter(""); setLatestProductFilter(""); setLatestStatusFilter(""); setLatestVerdictFilter(""); setLatestSort("updated-desc"); }}>Clear filters</button>
-            <span className="legacy-updated-label">{latestFindings.length} finding(s)</span>
+            <span className="legacy-updated-label">{latestFindings.length} component(s)</span>
           </div>
           {latestFindings.length ? <div className="table-scroll"><table className="legacy-table"><thead><tr><th>CVE</th><th>Component</th><th>Product</th><th>Verdict</th><th>Team</th><th>Action status</th><th>Latest comment</th><th>Updated</th><th>Audit history</th></tr></thead><tbody>
             {latestFindings.map(row => {
