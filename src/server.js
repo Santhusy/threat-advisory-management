@@ -737,10 +737,10 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
      advisories:advisories.length,
      critical:advisories.filter(row=>String(row.severity||'').toLowerCase()==='critical'||String(row.priority||'').toLowerCase()==='critical'||(numeric(row.cvss)&&Number(row.cvss)>=9)).length,
      inventoryComponents:Number(inventory.length+onPremInventory.length),
-     impacted:results.filter(row=>String(row.verdict||'').toUpperCase()==='IMPACTED').length,
-     needsReview:results.filter(row=>['LIKELY IMPACTED','VERIFY MATCH'].includes(String(row.verdict||'').toUpperCase())).length,
-     verifiedPatched:Number(remediation.patched??results.filter(row=>row.status==='Verified Patched').length),
-     awaitingVerification:Number((remediation.patchApplied||0)+(remediation.validationPending||0)),
+     impacted:uniqueComponentCount(results.filter(row=>String(row.verdict||'').toUpperCase()==='IMPACTED')),
+     needsReview:uniqueComponentCount(results.filter(row=>['LIKELY IMPACTED','VERIFY MATCH'].includes(String(row.verdict||'').toUpperCase()))),
+     verifiedPatched:uniqueComponentCount(results.filter(row=>String(row.status||'').toLowerCase()==='verified patched')),
+     awaitingVerification:uniqueComponentCount(results.filter(row=>['patch applied','validation pending'].includes(String(row.status||'').toLowerCase()))),
      naComponents:new Set(results.filter(row=>String(row.status||'').trim().toUpperCase()==='N/A').map(row=>{
       const inventoryId=String(row.inventoryItemId||'').trim();
       if(inventoryId)return 'inventory:'+inventoryId;
