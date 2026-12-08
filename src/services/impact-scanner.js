@@ -59,11 +59,11 @@ function impactIdentityKeys(record, norm = value => String(value || '').trim().t
     const cpe = String(raw || '').trim();
     if (!cpe) continue;
     add(cpe);
-    const parts = cpe.split(':');
-    if (parts[0] === 'cpe' && parts[3] && parts[4]) {
-      add(parts[3] + ' ' + parts[4]);
-      add(parts[3] + '/' + parts[4]);
-      add(parts[4].replace(/_/g, '-'));
+    const parts = parseCpe23(cpe);
+    if (parts[0] && parts[1] && parts[2] && parts[1] !== '*' && parts[2] !== '*') {
+      add(parts[1] + ' ' + parts[2]);
+      add(parts[1] + '/' + parts[2]);
+      add(parts[2].replace(/_/g, '-'));
     }
   }
 
@@ -95,9 +95,9 @@ function impactIdentityKeys(record, norm = value => String(value || '').trim().t
 }
 
 
-function cpeIdentity(value) {
+function parseCpe23(value) {
   const input = String(value || '').trim().toLowerCase();
-  if (!input.startsWith('cpe:2.3:')) return '';
+  if (!input.startsWith('cpe:2.3:')) return [];
   const fields = [];
   let field = '', escaped = false;
   for (const character of input.slice('cpe:2.3:'.length)) {
@@ -107,7 +107,11 @@ function cpeIdentity(value) {
     else escaped = false;
   }
   fields.push(field);
-  const [part, vendor, product] = fields;
+  return fields;
+}
+
+function cpeIdentity(value) {
+  const [part, vendor, product] = parseCpe23(value);
   if (!part || !vendor || !product || vendor === '*' || product === '*') return '';
   return [part, vendor, product].join(':');
 }
