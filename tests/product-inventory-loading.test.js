@@ -63,3 +63,15 @@ test('Administration directory refresh ignores stale responses after newer loads
   assert.match(page, /if \(requestId === directoryRequestSequence\.current\) \{/);
   assert.match(page, /directoryRequestSequence\.current \+= 1/);
 });
+
+test('Product Management ignores stale product-list responses after reload or unmount', () => {
+  const start = frontend.indexOf('function ProductsPage({ user })');
+  const end = frontend.indexOf('function ', start + 10);
+  const page = frontend.slice(start, end);
+  assert.match(page, /const loadRequestSequence = useRef\(0\)/);
+  assert.match(page, /const requestId = \+\+loadRequestSequence\.current/);
+  assert.match(page, /if \(requestId === loadRequestSequence\.current\) setData\(result\)/);
+  assert.match(page, /if \(requestId === loadRequestSequence\.current\) setError/);
+  assert.match(page, /if \(requestId === loadRequestSequence\.current\) setLoading\(false\)/);
+  assert.match(page, /return \(\) => \{ loadRequestSequence\.current \+= 1; \}/);
+});
