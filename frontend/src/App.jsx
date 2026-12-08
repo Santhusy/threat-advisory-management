@@ -50,6 +50,7 @@ export default function App() {
   const [googleSsoEnabled, setGoogleSsoEnabled] = useState(false);
   const [booting, setBooting] = useState(true);
   const [bootError, setBootError] = useState("");
+  const [bootFailure, setBootFailure] = useState(false);
   const [activePage, setActivePage] = useState("dashboard");
   const [dark, setDark] = useState(() => window.localStorage.getItem("tas_theme") === "dark");
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -129,28 +130,34 @@ export default function App() {
         setGoogleSsoEnabled(!!authConfig.googleSsoEnabled);
 
         if (window.localStorage.getItem("tas_token")) {
-          const lastActivityAt = Number(window.localStorage.getItem(LAST_ACTIVITY_KEY)) || 0;
-          if (lastActivityAt && Date.now() - lastActivityAt >= SESSION_IDLE_TIMEOUT_MS) {
-            clearToken();
-            window.localStorage.removeItem(LAST_ACTIVITY_KEY);
-            if (!cancelled) setBootError("Your session expired after 5 minutes of inactivity. Please sign in again.");
-          } else {
-            if (!lastActivityAt) window.localStorage.setItem(LAST_ACTIVITY_KEY, String(Date.now()));
-            try {
-              const identity = await api("/api/me");
-              if (!cancelled) setUser(identity.user);
-            } catch (error) {
-              if (error instanceof ApiError && error.status === 401) {
-                clearToken();
-                window.localStorage.removeItem(LAST_ACTIVITY_KEY);
-              } else if (!cancelled) {
-                setBootError(error.message || "Unable to validate the saved session.");
-              }
+          // The server is the source of truth for session expiry. A browser-side
+          // timestamp can be stale after sleep, refresh, or cross-tab activity.
+          try {
+            const identity = await api("/api/me");
+            if (!cancelled) {
+              const now = Date.now();
+              window.localStorage.setItem(LAST_ACTIVITY_KEY, String(now));
+              setUser(identity.user);
+              setBootError("");
+              // Refresh the server-side idle window after identity validation.
+              void api("/api/session/activity", { method: "POST", body: {} }).catch(() => {});
+            }
+          } catch (error) {
+            if (error instanceof ApiError && error.status === 401) {
+              clearToken();
+              window.localStorage.removeItem(LAST_ACTIVITY_KEY);
+            } else if (!cancelled) {
+              // Do not turn a temporary server/database failure into a sign-out.
+              setBootError(error.message || "Unable to validate the saved session.");
+              setBootFailure(true);
             }
           }
         }
       } catch (error) {
-        if (!cancelled) setBootError(error.message || "Application startup failed.");
+        if (!cancelled) {
+          setBootError(error.message || "Application startup failed.");
+          setBootFailure(true);
+        }
       } finally {
         if (!cancelled) setBooting(false);
       }
@@ -284,6 +291,7 @@ export default function App() {
   }, [user?.id, handleLogout]);
 
   if (booting) return <FullPageState title="Loading Threavise" detail="Checking your secure session…" />;
+  if (bootFailure) return <SessionRecoveryState detail={bootError} />;
   if (!user) {
     return (
       <LoginPage
@@ -356,6 +364,15 @@ export default function App() {
 
 function FullPageState({ title, detail }) {
   return <div className="full-page-state"><img className="brand-mark brand-logo-image" src="/threavise-logo.webp" alt="" /><h1>{title}</h1><p>{detail}</p><span className="loader" /></div>;
+}
+
+function SessionRecoveryState({ detail }) {
+  return <div className="full-page-state" role="alert">
+    <img className="brand-mark brand-logo-image" src="/threavise-logo.webp" alt="" />
+    <h1>Unable to verify your session</h1>
+    <p>{detail || "The server is temporarily unavailable. Your saved session has been retained."}</p>
+    <button className="primary-button" type="button" onClick={() => window.location.reload()}>Retry connection</button>
+  </div>;
 }
 
 function LoginPage({ setupRequired, googleSsoEnabled, initialError, onLogin }) {
