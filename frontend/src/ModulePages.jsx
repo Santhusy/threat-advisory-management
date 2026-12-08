@@ -1943,11 +1943,11 @@ function AdministrationPage({ user, initialTab = "users" }) {
   }, [refreshDirectory]);
 
   function editUser(item = null) {
-    setUserForm(item ? { id: item.id, username: item.username || "", email: item.email || "", password: "", role: item.role || "analyst", teamId: item.teamIds?.[0] || "", active: item.active !== false, isSpoc: !!item.isSpoc } : { username: "", email: "", password: "", role: "analyst", teamId: "", active: true, isSpoc: false });
+    setUserForm(item ? { id: item.id, username: item.username || "", email: item.email || "", password: "", role: item.role || "analyst", teamIds: [...(item.teamIds || [])], active: item.active !== false, isSpoc: !!item.isSpoc } : { username: "", email: "", password: "", role: "analyst", teamIds: [], active: true, isSpoc: false });
   }
   async function saveUser(event) {
     event.preventDefault(); setBusy(true); setError("");
-    const body = { ...userForm, teamIds: userForm.teamId ? [userForm.teamId] : [] }; delete body.id; delete body.teamId; delete body.displayName;
+    const body = { ...userForm, teamIds: [...new Set(userForm.teamIds || [])] }; delete body.id; delete body.displayName;
     if (userForm.id && !body.password) delete body.password;
     try {
       await api(userForm.id ? "/api/users/" + userForm.id : "/api/users", { method: userForm.id ? "PUT" : "POST", body });
@@ -1970,7 +1970,7 @@ function AdministrationPage({ user, initialTab = "users" }) {
     finally { setBusy(false); }
   }
   async function removeTeam(item) {
-    if (!window.confirm("Remove team " + item.name + "? Membership and finding assignments will be cleared.")) return;
+    if (!window.confirm("Delete team " + item.name + "? Teams linked to products, inventory components or impact findings cannot be deleted. Reassign those records first.")) return;
     try { await api("/api/teams/" + item.id, { method: "DELETE" }); setNotice("Team removed."); await load(); }
     catch (requestError) { setError(shortError(requestError)); }
   }
@@ -2075,7 +2075,7 @@ function AdministrationPage({ user, initialTab = "users" }) {
           <Field label="Email"><input type="email" value={userForm.email} onChange={e => setUserForm({ ...userForm, email: e.target.value })} /></Field>
           <Field label="Password"><input type="password" minLength="10" required={!userForm.id} value={userForm.password} onChange={e => setUserForm({ ...userForm, password: e.target.value })} placeholder={userForm.id ? "Leave blank to keep current" : "Minimum 10 characters"} /></Field>
           <Field label="Role"><select value={userForm.role} onChange={e => setUserForm({ ...userForm, role: e.target.value })}>{(superAdmin ? ["superadmin", "admin", "analyst", "viewer"] : ["analyst", "viewer"]).map(role => <option key={role}>{role}</option>)}</select></Field>
-          <Field label="Team"><select value={userForm.teamId} onChange={e => setUserForm({ ...userForm, teamId: e.target.value })}><option value="">No team</option>{teams.map(team => <option key={team.id} value={team.id}>{team.name}</option>)}</select></Field>
+          <div className="field-wide"><label className="field-label">Team membership</label><div className="team-membership-picker">{teams.map(team => <label className="inline-check" key={team.id}><input type="checkbox" checked={(userForm.teamIds || []).includes(team.id)} onChange={event => setUserForm(current => ({ ...current, teamIds: event.target.checked ? [...new Set([...(current.teamIds || []), team.id])] : (current.teamIds || []).filter(id => id !== team.id) }))} /> {team.name}</label>)}{!teams.length && <span className="subtle-note">Create a team before assigning users.</span>}</div><small className="field-hint">Users can belong to more than one team. Product access follows these team memberships.</small></div>
           <Field label="Account status"><select value={String(userForm.active)} onChange={e => setUserForm({ ...userForm, active: e.target.value === "true" })}><option value="true">Active</option><option value="false">Disabled</option></select></Field>
           <label className="inline-check"><input type="checkbox" checked={!!userForm.isSpoc} onChange={e => setUserForm({ ...userForm, isSpoc: e.target.checked })} /> Designate as team SPOC</label>
           <div className="field-wide"><FormActions busy={busy} onCancel={() => setUserForm(null)} /></div>
