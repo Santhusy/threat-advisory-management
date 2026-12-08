@@ -19,6 +19,7 @@ function buildReportsPayload(db, snapshotWarning) {
     onPremInventory: db.onPremInventory || [],
     products: db.products || [],
     teams: db.teams || [],
+    sbomDocuments: db.sbomDocuments || [],
     auditLog: db.auditLog || []
   };
 }
