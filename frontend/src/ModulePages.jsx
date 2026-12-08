@@ -1679,10 +1679,9 @@ function ReportsPage({ user }) {
             <MetricCardModule title="Lifecycle date missing" value={lifecycleCounts.unknown.toLocaleString()} detail="No EOL or end-of-support date recorded" />
             <MetricCardModule title="Missing CPE / PURL" value={missingIdentifiers.toLocaleString()} detail="Components without a machine-readable identifier" />
             <MetricCardModule title="Missing SPOC / owner" value={missingSpoc.toLocaleString()} detail="Inventory ownership is not assigned" />
-            <MetricCardModule title="Internet-facing assets" value={internetFacingAssets.toLocaleString()} detail="Only explicit SBOM exposure properties are counted" />
+            <MetricCardModule title="Internet-facing assets" value={internetFacingAssets.toLocaleString()} detail="Based on explicit exposure values recorded in inventory" />
             <MetricCardModule title="Critical internet-facing" value={criticalInternetFacingAssets.toLocaleString()} detail="Explicitly marked Critical or Tier 1 assets" />
             <MetricCardModule title="Exposure unknown" value={exposureUnknown.toLocaleString()} detail="No explicit internet exposure value recorded" />
-            <MetricCardModule title="SBOM-covered components" value={sbomComponentCount.toLocaleString()} detail={sbomDocuments.length.toLocaleString() + " SBOM document(s) imported"} />
 
           </div>
           <div className="reports-grid">
