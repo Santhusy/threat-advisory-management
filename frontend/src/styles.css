@@ -512,7 +512,6 @@ html[data-theme="dark"] .legacy-history-comment{background:#1b2c45;border-color:
 .sbom-preview>span{font-size:12px;color:var(--text-muted, #667085)}
 
 
-/* Analyst assistant */
 .assistant-mode-card{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px 16px;margin:14px 0;border:1px solid var(--border-color, #d9e0e8);border-radius:12px;background:var(--surface-muted, rgba(127,127,127,.05))}
 .assistant-mode-card strong{font-size:13px}
 .assistant-mode-card p{margin:5px 0 0;color:var(--text-muted, #667085);font-size:12px;line-height:1.5}
