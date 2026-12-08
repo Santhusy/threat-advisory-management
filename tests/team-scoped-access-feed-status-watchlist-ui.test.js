@@ -1,6 +1,6 @@
 'use strict';
 
-const { readFrontendSource, readServerSource } = require('./helpers/application-source');
+const { readFrontendSource, readServerSource, readModuleSource } = require('./helpers/application-source');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
@@ -38,4 +38,18 @@ test('React watchlist supports EPSS and CVSS sorting and responsive rendering', 
     'CVSS: High to low', 'CVSS: Low to high',
     'watchPageSize', 'watchPage', '@media(max-width:950px)'
   ]) assert.ok(frontend.includes(marker), 'Missing React watchlist behavior: ' + marker);
+});
+
+
+test('Impact findings supports action-status sorting for team-scoped and elevated users', () => {
+  const frontend = readFrontendSource();
+  const server = readServerSource();
+  const relational = readModuleSource('storage', 'relational-workspace-store.js');
+  assert.ok(frontend.includes('value="status-asc">Action status: A to Z'));
+  assert.ok(frontend.includes('value="status-desc">Action status: Z to A'));
+  assert.ok(server.includes("sort:String(u.searchParams.get('sort')||'updated_at')"));
+  assert.ok(server.includes("queryOptions.sort==='status'"));
+  assert.ok(server.includes("normalizeStatus(left.status).localeCompare(normalizeStatus(right.status)"));
+  assert.ok(relational.includes("['epss','cvss','updated_at','status'].includes(String(options.sort || ''))"));
+  assert.ok(relational.includes("LOWER(CASE WHEN status IN ('Patched','Validation Pending') THEN 'Patch Applied' ELSE COALESCE(status,'Open') END)"));
 });

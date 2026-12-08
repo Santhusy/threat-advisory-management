@@ -366,7 +366,7 @@ function createRelationalWorkspaceStore() {
     const page = Math.max(1, Number(options.page) || 1);
     const pageSize = Math.min(200, Math.max(1, Number(options.pageSize) || 50));
     const offset = (page - 1) * pageSize;
-    const sort = ['epss','cvss','updated_at'].includes(String(options.sort || '')) ? String(options.sort) : 'updated_at';
+    const sort = ['epss','cvss','updated_at','status'].includes(String(options.sort || '')) ? String(options.sort) : 'updated_at';
     const direction = String(options.direction || '').toLowerCase() === 'asc' ? 'asc' : 'desc';
     const countRows = await executor`
       SELECT COUNT(*)::integer AS total
@@ -392,6 +392,8 @@ function createRelationalWorkspaceStore() {
         CASE WHEN ${sort} = 'cvss' AND ${direction} = 'desc' THEN cvss END DESC NULLS LAST,
         CASE WHEN ${sort} = 'updated_at' AND ${direction} = 'asc' THEN updated_at END ASC,
         CASE WHEN ${sort} = 'updated_at' AND ${direction} = 'desc' THEN updated_at END DESC,
+        CASE WHEN ${sort} = 'status' AND ${direction} = 'asc' THEN LOWER(CASE WHEN status IN ('Patched','Validation Pending') THEN 'Patch Applied' ELSE COALESCE(status,'Open') END) END ASC,
+        CASE WHEN ${sort} = 'status' AND ${direction} = 'desc' THEN LOWER(CASE WHEN status IN ('Patched','Validation Pending') THEN 'Patch Applied' ELSE COALESCE(status,'Open') END) END DESC,
         sort_order DESC, id
       LIMIT ${pageSize} OFFSET ${offset}
     `;

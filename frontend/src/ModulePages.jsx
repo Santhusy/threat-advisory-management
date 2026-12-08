@@ -1084,6 +1084,7 @@ function ImpactResultsPage({ user }) {
           <label><span>Sort by</span>
             <select value={sortValue} onChange={event => { setPage(1); setSortValue(event.target.value); }}>
               <option value="updated_at-desc">Default / Newest</option>
+              <option value="status-asc">Action status: A to Z</option><option value="status-desc">Action status: Z to A</option>
               <option value="epss-desc">EPSS: High to low</option><option value="epss-asc">EPSS: Low to high</option>
               <option value="cvss-desc">CVSS: High to low</option><option value="cvss-asc">CVSS: Low to high</option>
             </select>
