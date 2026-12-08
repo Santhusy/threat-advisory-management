@@ -50,7 +50,7 @@ function createFakeClient(seed = {}, options = {}) {
         connection_count: 1
       }];
     }
-    if (query.startsWith('create table') || query.startsWith('create index')) return [];
+    if (query.startsWith('create table') || query.startsWith('create index') || query.startsWith('alter table')) return [];
     if (query.startsWith('select migration_key from threavise_schema_migrations')) {
       return relational.migrations.has('001-relational-workspace') ? [{migration_key:'001-relational-workspace'}] : [];
     }
@@ -124,10 +124,14 @@ function createFakeClient(seed = {}, options = {}) {
       return [...rows.entries()].map(([state_key, payload]) => ({ state_key, payload }));
     }
     if (query.startsWith('insert into threavise_app_sessions')) {
-      sessions.set(String(values[0]), { user_id: String(values[1]), expires_at: values[2] });
+      sessions.set(String(values[0]), {
+        user_id: String(values[1]),
+        expires_at: values[2],
+        last_activity_at: values[3] || new Date()
+      });
       return [];
     }
-    if (query.startsWith('select user_id, expires_at from threavise_app_sessions')) {
+    if (query.startsWith('select user_id, expires_at, last_activity_at from threavise_app_sessions')) {
       const record = sessions.get(String(values[0]));
       if (!record || new Date(record.expires_at).getTime() <= Date.now()) return [];
       return [{ ...record }];
@@ -332,13 +336,18 @@ test('PostgreSQL-backed sessions are shared across application instances and rev
   await firstInstance.initialize({});
   await secondInstance.initialize({});
   const expiry = Date.now() + 60_000;
-  await firstInstance.upsertSession('token-hash-one', 'user-1', expiry);
+  const lastActivityAt = Date.now() - 500;
+  await firstInstance.upsertSession('token-hash-one', 'user-1', expiry, lastActivityAt);
   await firstInstance.upsertSession('token-hash-two', 'user-2', expiry);
 
   assert.deepEqual(await secondInstance.getSession('token-hash-one'), {
     userId: 'user-1',
-    expiresAt: new Date(expiry).getTime()
+    expiresAt: new Date(expiry).getTime(),
+    lastActivityAt: new Date(lastActivityAt).getTime()
   });
+  const refreshedActivityAt = Date.now();
+  await secondInstance.upsertSession('token-hash-one', 'user-1', expiry, refreshedActivityAt);
+  assert.equal((await firstInstance.getSession('token-hash-one')).lastActivityAt, refreshedActivityAt);
 
   await secondInstance.deleteSession('token-hash-one');
   assert.equal(await firstInstance.getSession('token-hash-one'), null);
