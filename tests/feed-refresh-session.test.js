@@ -44,7 +44,7 @@ test('React feed and inventory-analysis status use the API client and EPSS refre
   assert.ok(frontend.includes('api("/api/feeds/status"'));
   assert.ok(frontend.includes('api("/api/inventory-analysis-status?ids="'));
   assert.ok(feedIngestion.includes("async function fetchEpssBatch(batch"));
-  assert.ok(sync.includes('batch.join'));
+  assert.ok(feedIngestion.includes('batch.join'));
   assert.ok(feedIngestion.includes('AbortSignal.timeout(60000)'));
   assert.equal(sync.includes('gunzipSync'), false);
   assert.equal(sync.includes('arrayBuffer()'), false);
