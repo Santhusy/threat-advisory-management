@@ -86,6 +86,9 @@ function createFeedIngestionService(dependencies = {}) {
     fetchImpl = globalThis.fetch
   } = dependencies;
   const fetch = fetchImpl;
+  if (!db || !settings || typeof saveDb !== 'function' || typeof saveSettings !== 'function' || typeof queueImpactScan !== 'function') {
+    throw new TypeError('Feed ingestion requires shared database, settings, persistence and impact-scan scheduling dependencies.');
+  }
   const DEFAULT_THREAT_NEWS_SOURCES = [
     ['news-bleepingcomputer', 'BleepingComputer', 'https://www.bleepingcomputer.com/feed/'],
     ['news-hacker-news', 'The Hacker News', 'https://feeds.feedburner.com/TheHackersNews'],
@@ -103,9 +106,6 @@ function createFeedIngestionService(dependencies = {}) {
     seededNewsSources = true;
   }
   if (seededNewsSources) saveSettings();
-  if (!db || !settings || typeof saveDb !== 'function' || typeof saveSettings !== 'function' || typeof queueImpactScan !== 'function') {
-    throw new TypeError('Feed ingestion requires shared database, settings, persistence and impact-scan scheduling dependencies.');
-  }
 
 async function fetchJson(url){const r=await fetch(url,{headers:{'user-agent':'ThreatAdvisoryImpactScanner/2.0','accept':'application/json'},signal:AbortSignal.timeout(30000)});if(!r.ok)throw Error('Upstream HTTP '+r.status);return r.json()}
 const URLS={
