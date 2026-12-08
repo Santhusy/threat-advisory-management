@@ -4,12 +4,12 @@ const { hash, setPassword, verify, safeSecretEqual } = require('./auth/passwords
 const { cleanUser } = require('./auth/user-serializer');
 const { readCookie } = require('./auth/cookies');
 const { norm, verCmp, assess } = require('./domain/versioning');
-const { csvEscape, csvBuffer, parseCsv } = require('./http/csv');
+
 const { cleanXml, feedItems, cvesIn, severity, rangesV5, parseCve5, parseNvdItem, parseEuvdIds, normalizeRecord } = require('./integrations/advisory-parsers');
 const { handleAuthenticationRoute } = require('./routes/authentication');
 const { handleReportsRoute } = require('./routes/reports');
 const { handleAdvisoryRoute } = require('./routes/advisory');
-const { handleInventoryTemplateRoute, handleInventoryStatusRoutes, buildInventoryImpactRefreshPayload } = require('./routes/inventory');
+
 const { createRemediationAudit, handleRemediationNotificationRoutes } = require('./routes/remediation');
 const { DEFAULT_SLA_POLICY, validateSlaPolicy, getRemediationSla, createSlaEscalationKey, shouldEscalate } = require('./services/remediation-sla');
 const { createTeamAccessService } = require('./services/team-access');
@@ -399,7 +399,7 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
   if(req.method==='POST'&&u.pathname==='/api/session/activity'){const refreshed=await refreshSessionActivity(a.sessionKey,a.user.id);if(!refreshed)return send(res,401,{error:'Please sign in again.'});return send(res,200,{ok:true,idleTimeoutMs:SESSION_IDLE_TIMEOUT_MS})}
   if(await handleReportsRoute({req,res,u,a,requireRole,recordReportSnapshot,db,send}))return;
   if(handleAdvisoryRoute({req,res,u,db,settings,send}))return;
-  if(handleInventoryTemplateRoute({req,res,u,download,csvBuffer}))return;
+
   if(handleInventoryStatusRoutes({req,res,u,a,send,impactScanStatusSnapshot:impactScanScheduler.snapshot}))return;
    if(await handleSbomRoutes({req,res,u,a,body,send,requireRole,db,teams,userTeamSet,isCrossTeamUser,crypto,persistInventoryAndQueueImpact,saveDb,teamScopedResults}))return;
    if(await handleFeedRoutes({req,res,u,a,requireRole,body,send,settings,db,saveSettings,saveDb,flushPersistence:()=>postgresStateStore.flush(),feedIngestion,feedRefreshScheduler,feedRefreshState,impactScanScheduler,crypto,feedItems,priorityFor,exploitationSignal}))return;
@@ -803,29 +803,6 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
   if(req.method==='GET'&&u.pathname==='/api/data'){return send(res,200,teamScopedDashboardData(a.user));}
   if(req.method==='GET'&&u.pathname==='/api/assignees')return send(res,200,{users:users.filter(x=>x.active!==false&&(isCrossTeamUser(a.user)||(x.teamIds||[]).some(id=>userTeamSet(a.user).has(String(id))))).map(cleanUser)});
   if(req.method==='GET'&&u.pathname==='/api/export-results'){const rows=teamScopedResults(a.user).map(r=>({...r,teamName:(teams.find(t=>t.id===r.teamId)||{}).name||'Unassigned',assignedUser:(users.find(x=>x.id===r.assignedTo)||{}).displayName||'',vulnerabilityDescription:r.description||'',affectedVersions:r.affected||'',fixedVersion:r.fixed||'',primaryReference:r.url||'',referenceLinks:(r.references||[]).map(x=>x.url).filter(Boolean).join('\n')}));return download(res,'threat-advisory-impact-report.csv',csvBuffer(rows), 'text/csv; charset=utf-8');}
-  if(req.method==='POST'&&u.pathname==='/api/inventory-upload'){
-   if(!requireRole(a,res,['admin','analyst']))return;
-   const b=await body(req);
-   const team=teams.find(t=>t.id===b.teamId);if(!team)return send(res,400,{error:'Select a valid team before uploading.'});
-   if(!isCrossTeamUser(a.user)&&!userTeamSet(a.user).has(String(team.id)))return send(res,403,{error:'You can only upload inventory for your assigned team.'});
-   const productMaster=(db.products||[]).find(p=>p.id===b.productId&&p.teamId===team.id&&p.status!=='Inactive');if(!productMaster)return send(res,400,{error:'Select a valid active product belonging to the selected team.'});
-   const spoc=users.find(u=>u.id===b.spocId&&u.active!==false&&(u.teamIds||[]).includes(team.id));if(!spoc)return send(res,400,{error:'Select an active SPOC who belongs to the selected team.'});
-   let csvText='';try{csvText=typeof b.csv==='string'?b.csv:(b.file?Buffer.from(String(b.file),'base64').toString('utf8'):'')}catch{return send(res,400,{error:'Unable to read CSV file.'})}
-   if(!csvText.trim())return send(res,400,{error:'Select a CSV file containing inventory rows.'});
-   if(Buffer.byteLength(csvText,'utf8')>10*1024*1024)return send(res,413,{error:'The inventory CSV is larger than the 10 MB upload limit. Split it into smaller files.'});
-   let rows;try{rows=parseCsv(csvText.replace(/^\uFEFF/,''))}catch{return send(res,400,{error:'Unable to read CSV file.'})}
-   if(!rows.length)return send(res,400,{error:'The CSV does not contain any inventory rows.'});
-   if(rows.length>10000)return send(res,400,{error:'The CSV contains more than 10,000 inventory rows. Split it into smaller files.'});
-   const existing=new Set((db.inventory||[]).filter(item=>norm(item.product)===norm(productMaster.name)).map(item=>norm(item.component))),seen=new Set(),added=[],errors=[];
-   rows.forEach((row,index)=>{const values=new Map(Object.entries(row||{}).map(([key,value])=>[String(key).trim().toLowerCase(),String(value||'').trim()]));const read=(...keys)=>{for(const key of keys){const value=values.get(key.toLowerCase());if(value!==undefined)return value}return ''};const component=read('component','component name');
-    if(!component){errors.push({row:index+2,error:'Component is required'});return}
-    const key=norm(component);if(existing.has(key)||seen.has(key)){errors.push({row:index+2,error:'Duplicate component for '+productMaster.name+': '+component});return}seen.add(key);
-    added.push({id:crypto.randomUUID(),productId:productMaster.id,product:productMaster.name,component,version:read('version'),usedFor:read('usedfor','used for'),environment:read('environment'),owner:read('owner'),teamId:team.id,spocId:spoc.id,scope:'product'});
-   });
-   if(errors.length)return send(res,400,{error:'Inventory file validation failed. Correct the listed rows and upload again.',errors,validRows:added.length});
-   db.inventory.push(...added);const analysisJobs=await persistInventoryAndQueueImpact(added,'inventory-csv-upload');
-   return send(res,201,{ok:true,imported:added.length,analysisQueued:true,analysisJobs,product:productMaster.name,team:team.name,spoc:spoc.displayName,items:added});
-  }
   /* inventory-delta-import-with-automatic-analysis-v2 */
   if(req.method==='POST'&&u.pathname==='/api/data'){
    if(!requireRole(a,res,['admin','analyst']))return;
