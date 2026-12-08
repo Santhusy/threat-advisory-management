@@ -171,17 +171,23 @@ export default function App() {
     setBootError("");
   }, [setupRequired]);
 
-  const handleLogout = useCallback(async (reason = "") => {
-    try {
-      if (window.localStorage.getItem("tas_token")) await api("/api/logout", { method: "POST", body: {} });
-    } catch {
-      // Local sign-out must still work if the server is temporarily unavailable.
-    }
+  const handleLogout = useCallback((reason = "") => {
+    // Clear local authentication immediately so the login page is never held
+    // hostage by a slow or unavailable logout endpoint.
+    const hadSession = !!window.localStorage.getItem("tas_token");
     clearToken();
     window.localStorage.removeItem(LAST_ACTIVITY_KEY);
     setUser(null);
     setActivePage("dashboard");
+    setMobileNavOpen(false);
+    setNotificationOpen(false);
+    setNotifications([]);
     setBootError(reason);
+    if (hadSession) {
+      void api("/api/logout", { method: "POST", body: {} }).catch(() => {
+        // Server-side revocation is best-effort; the local session is already cleared.
+      });
+    }
   }, []);
 
   useEffect(() => {
