@@ -7,6 +7,11 @@ const str = value => value === undefined || value === null ? '' : String(value);
 const nullable = value => str(value).trim() || null;
 const numeric = value => value === '' || value === null || value === undefined || !Number.isFinite(Number(value)) ? null : Number(value);
 const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+function uniqueBy(rows, keyOf) {
+  const unique = new Map();
+  for (const row of rows) unique.set(String(keyOf(row)), row);
+  return [...unique.values()];
+}
 function jsonParameter(executor, value) {
   const serialized = JSON.stringify(value);
   if (serialized === undefined) throw new TypeError('Relational database values must be JSON serializable.');
@@ -15,24 +20,25 @@ function jsonParameter(executor, value) {
 
 function prepareSnapshot(snapshot = {}) {
   const workspace = snapshot.workspace && typeof snapshot.workspace === 'object' ? snapshot.workspace : {};
-  const users = arr(snapshot.users).filter(x => x && str(x.id));
-  const teams = arr(snapshot.teams).filter(x => x && str(x.id));
-  const products = arr(workspace.products).filter(x => x && str(x.id));
+  const users = uniqueBy(arr(snapshot.users).filter(x => x && str(x.id)), x => x.id);
+  const teams = uniqueBy(arr(snapshot.teams).filter(x => x && str(x.id)), x => x.id);
+  const products = uniqueBy(arr(workspace.products).filter(x => x && str(x.id)), x => x.id);
   const inventory = [
     ...arr(workspace.inventory).map(x => ({ ...x, scope: x.scope || 'product' })),
     ...arr(workspace.onPremInventory).map(x => ({ ...x, scope: 'onprem' }))
   ].filter(x => x && str(x.id));
-  const advisories = arr(workspace.advisories).filter(x => x && str(x.id));
-  const results = arr(workspace.results).filter(x => x && str(x.id));
-  const audit = arr(workspace.auditLog).filter(x => x && str(x.id));
-  const reports = arr(workspace.reportSnapshots).filter(x => x && str(x.date));
+  const uniqueInventory = uniqueBy(inventory, x => x.id);
+  const advisories = uniqueBy(arr(workspace.advisories).filter(x => x && str(x.id)), x => x.id);
+  const results = uniqueBy(arr(workspace.results).filter(x => x && str(x.id)), x => x.id);
+  const audit = uniqueBy(arr(workspace.auditLog).filter(x => x && str(x.id)), x => x.id);
+  const reports = uniqueBy(arr(workspace.reportSnapshots).filter(x => x && str(x.date)), x => x.date);
 
   const records = {
     users: users.map((x,i) => ({ id:str(x.id),username:str(x.username),email:str(x.email),role:str(x.role),active:x.active!==false,display_name:str(x.displayName||x.username),created_at:str(x.createdAt),ordinal:i,payload:x })),
     teams: teams.map((x,i) => ({ id:str(x.id),name:str(x.name),description:str(x.description),created_at:str(x.createdAt),ordinal:i,payload:x })),
-    memberships: users.flatMap(x => arr(x.teamIds).filter(Boolean).map(teamId => ({ user_id:str(x.id),team_id:str(teamId),is_spoc:x.isSpoc===true }))),
+    memberships: uniqueBy(users.flatMap(x => [...new Set(arr(x.teamIds).filter(Boolean).map(String))].map(teamId => ({ user_id:str(x.id),team_id:teamId,is_spoc:x.isSpoc===true }))), x => x.user_id + '\\u0000' + x.team_id),
     products: products.map((x,i) => ({ id:str(x.id),name:str(x.name),team_id:nullable(x.teamId),spoc_user_id:nullable(x.spocId),status:str(x.status||'Active'),updated_at:str(x.updatedAt||x.createdAt),ordinal:i,payload:x })),
-    inventory: inventory.map((x,i) => ({ id:str(x.id),scope:str(x.scope||'product'),product_id:nullable(x.productId||x.productMasterId),product_name:str(x.product),component:str(x.component),component_normalized:str(x.component).trim().toLowerCase(),version:str(x.version),environment:str(x.environment),team_id:nullable(x.teamId),spoc_user_id:nullable(x.spocId),analysis_status:str(x.analysisStatus),updated_at:str(x.updatedAt),ordinal:i,payload:x })),
+    inventory: uniqueInventory.map((x,i) => ({ id:str(x.id),scope:str(x.scope||'product'),product_id:nullable(x.productId||x.productMasterId),product_name:str(x.product),component:str(x.component),component_normalized:str(x.component).trim().toLowerCase(),version:str(x.version),environment:str(x.environment),team_id:nullable(x.teamId),spoc_user_id:nullable(x.spocId),analysis_status:str(x.analysisStatus),updated_at:str(x.updatedAt),ordinal:i,payload:x })),
     advisories: advisories.map((x,i) => ({ id:str(x.id),advisory_id:str(x.advisoryId||x.id),cve:str(x.cve).toUpperCase(),component:str(x.component),source:str(x.source),severity:str(x.severity),cvss:numeric(x.cvss),epss:numeric(x.epss),published_at:str(x.publishedDate),last_modified_at:str(x.lastModifiedDate),ordinal:i,payload:x })),
     results: results.map((x,i) => ({ id:str(x.id),advisory_id:str(x.advisoryId),cve:str(x.cve||x.advisoryId).toUpperCase(),inventory_item_id:nullable(x.inventoryItemId),product_id:nullable(x.productId),product:str(x.product),component:str(x.component),matched:str(x.matched),team_id:nullable(x.teamId),assigned_to_user_id:nullable(x.assignedTo),verdict:str(x.verdict),status:str(x.status||'Open'),severity:str(x.severity),priority:str(x.priority),cvss:numeric(x.cvss),epss:numeric(x.epss),updated_at:str(x.updatedAt||x.lastSeenAt),ordinal:i,payload:x })),
     auditEvents: audit.map((x,i) => ({ id:str(x.id),result_id:nullable(x.resultId),event:str(x.event),team_id:nullable(x.teamId),changed_by:str(x.changedBy),changed_at:str(x.changedAt),ordinal:i,payload:x })),
