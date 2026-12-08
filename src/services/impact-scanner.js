@@ -34,7 +34,7 @@ function impactIdentityKeys(record, norm = value => String(value || '').trim().t
     if (key) keys.add(key);
   };
   const addAliases = value => {
-    for (const alias of String(value || '').split(/[,;|\\n]/)) add(alias);
+    for (const alias of String(value || '').split(/[,;|\n]/)) add(alias);
   };
 
   add(record.component);
