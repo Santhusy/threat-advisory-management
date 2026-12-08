@@ -618,7 +618,6 @@ function DashboardPage({ user, onNavigate }) {
               const kev = row.kev === true || ["yes", "true", "1"].includes(String(row.kev || "").toLowerCase());
               const epss = row.epss !== undefined && row.epss !== null && row.epss !== "";
               return <tr key={(row.cve || row.advisoryId || index) + "|" + (row.component || "") + "|" + (row.product || "")}>
-                <td><button className="legacy-link-button" type="button" title={(row.cves || []).join(", ")} onClick={() => onNavigate("results")}>{row.cve || row.advisoryId || "—"}</button>{row.cves?.length > 1 && <div className="table-sub">+{row.cves.length - 1} more CVE(s)</div>}</td>
                 <td>{row.component || "—"}</td><td>{row.product && row.product !== "—" ? row.product : "No inventory match"}</td>
                 <td>{row.cvss !== undefined && row.cvss !== null && row.cvss !== "" ? Number(row.cvss).toFixed(1) : "—"}</td>
                 <td>{epss ? (Number(row.epss) * 100).toFixed(2) + "%" : "—"}</td>
