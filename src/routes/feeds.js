@@ -79,7 +79,7 @@ async function handleFeedRoutes(context = {}) {
     if (values.nvdApiKey !== undefined && values.nvdApiKey !== '********') {
       settings.nvdApiKey = values.nvdApiKey;
     }
-    settings.refreshMinutes = Number(settings.refreshMinutes) || 10;
+    settings.refreshMinutes = Number(settings.refreshMinutes) || 15;
     settings.rssFeeds = (settings.rssFeeds || [])
       .filter(item => item && /^https?:\/\//i.test(item.url || ''))
       .map(item => ({
