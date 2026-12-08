@@ -293,16 +293,25 @@ function InventoryPage({ user }) {
   const [sbomBusy, setSbomBusy] = useState(false);
   const [sbomKey, setSbomKey] = useState(0);
   const writable = canEdit(user);
+  const loadRequestSequence = useRef(0);
 
   const load = useCallback(async () => {
+    const requestId = ++loadRequestSequence.current;
     setLoading(true); setError("");
     try {
       const qs = queryString({ page, pageSize: 50, q: search, teamId: teamFilter, productId: productFilter });
-      setData(await api("/api/inventory-items?" + qs));
-    } catch (requestError) { setError(shortError(requestError)); }
-    finally { setLoading(false); }
+      const result = await api("/api/inventory-items?" + qs);
+      if (requestId === loadRequestSequence.current) setData(result);
+    } catch (requestError) {
+      if (requestId === loadRequestSequence.current) setError(shortError(requestError));
+    } finally {
+      if (requestId === loadRequestSequence.current) setLoading(false);
+    }
   }, [page, search, teamFilter, productFilter]);
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    void load();
+    return () => { loadRequestSequence.current += 1; };
+  }, [load]);
 
   const pendingIds = data.inventory.filter(item => ["Pending", "Processing", "Queued"].includes(String(item.analysisStatus || ""))).map(item => String(item.id));
   const pendingKey = pendingIds.join(",");
