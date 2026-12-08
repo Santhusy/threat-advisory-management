@@ -71,6 +71,9 @@ test('Dashboard includes a distinct N/A components KPI counted by unique invento
   assert.ok(server.includes("String(row.status||'').trim().toUpperCase()==='N/A'"));
   assert.ok(server.includes(".map(row=>'inventory:'+String(row.inventoryItemId).trim())"));
   assert.ok(server.includes('Historical/orphaned results remain available in Impact Results'));
+  assert.ok(server.includes("if(status.trim().toUpperCase()==='N/A')"));
+  assert.ok(server.includes('if(!inventoryId||!currentInventoryIds.has(inventoryId))continue;'),
+    'remediation distribution must exclude historical/orphaned N/A results');
 });
 
 
