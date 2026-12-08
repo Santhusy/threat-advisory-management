@@ -191,6 +191,9 @@ test('PostgreSQL storage imports JSON-backed state only when the database key is
   assert.deepEqual(store.get('workspace').results, []);
   assert.deepEqual(store.get('workspace').inventory, []);
   assert.deepEqual(store.get('teams'), [{ id: 'team-1' }]);
+  assert.deepEqual(client.rows.get('teams'), [{ id: 'team-1' }], 'legacy team state must mirror the normalized teams table');
+  assert.deepEqual(client.rows.get('workspace').advisories, [{ id: 'json-advisory' }], 'legacy workspace state must mirror normalized workspace collections');
+  assert.deepEqual(client.rows.get('workspace').products, []);
   assert.deepEqual(result.importedKeys.sort(), ['teams', 'workspace']);
   assert.equal(client.rows.size, 3);
 });

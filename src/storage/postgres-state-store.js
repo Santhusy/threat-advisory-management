@@ -292,6 +292,17 @@ function createPostgresStateStore(options = {}) {
         documents.set('workspace', relational.workspace);
         documents.set('users', relational.users);
         documents.set('teams', relational.teams);
+        // Keep the legacy JSON state documents as mirrors of the normalized source of truth.
+        // Older deployments and operational diagnostics may still inspect these keys.
+        for (const [key, value] of [['workspace', relational.workspace], ['users', relational.users], ['teams', relational.teams]]) {
+          const payload = JSON.stringify(value);
+          if (payload === undefined) throw new TypeError('State document ' + key + ' cannot be serialized.');
+          await transaction`
+            INSERT INTO threavise_app_state (state_key, payload, updated_at)
+            VALUES (${key}, ${jsonParameter(transaction, payload, 'State document ' + key)}::jsonb, NOW())
+            ON CONFLICT (state_key) DO UPDATE SET payload = EXCLUDED.payload, updated_at = NOW()
+          `;
+        }
       });
       return importedThisAttempt;
     });
@@ -352,6 +363,13 @@ function createPostgresStateStore(options = {}) {
       const changed = relationalWorkspaceStore.changedCollections(prepared);
       await withConnectionRetry('persist-relational-workspace-and-impact-jobs', () => sql.begin(async transaction => {
         if (changed.length) await relationalWorkspaceStore.writePrepared(transaction, prepared, changed);
+        const mirrorPayload = JSON.stringify(value);
+        if (mirrorPayload === undefined) throw new TypeError('State document workspace cannot be serialized.');
+        await transaction`
+          INSERT INTO threavise_app_state (state_key, payload, updated_at)
+          VALUES ('workspace', ${jsonParameter(transaction, mirrorPayload, 'State document workspace')}::jsonb, NOW())
+          ON CONFLICT (state_key) DO UPDATE SET payload = EXCLUDED.payload, updated_at = NOW()
+        `;
         await insertImpactJobs(transaction, items);
       }));
       relationalWorkspaceStore.markCommitted(prepared);
@@ -527,7 +545,10 @@ function createPostgresStateStore(options = {}) {
     if (!initialized) throw new Error('PostgreSQL state store has not been initialized.');
     const stateKey = String(key);
     if (['workspace', 'users', 'teams'].includes(stateKey)) {
+      const payload = JSON.stringify(value);
+      if (payload === undefined) throw new TypeError('State document ' + stateKey + ' cannot be serialized.');
       documents.set(stateKey, value);
+      pending.set(stateKey, payload);
       relationalPending = true;
       return true;
     }
