@@ -515,13 +515,46 @@ function ThreatIntelligencePage({ user, section = "feeds" }) {
   }, [admin, isFeeds, isSources, isPriority]);
   useEffect(() => { load(); }, [load]);
   useEffect(() => {
-    if (!isFeeds || !status?.running) return undefined;
-    const timer = window.setInterval(async () => {
-      if (document.visibilityState !== "visible") return;
-      try { setStatus(await api("/api/feeds/status")); } catch { /* keep the last known refresh state */ }
-    }, 5000);
-    return () => window.clearInterval(timer);
-  }, [isFeeds, status?.running]);
+    if (!isFeeds) return undefined;
+    let active = true;
+    let inFlight = false;
+    const refreshFeedState = async () => {
+      if (!active || inFlight || document.visibilityState !== "visible") return;
+      inFlight = true;
+      try {
+        const [latestStatus, latestSchedule] = await Promise.all([
+          api("/api/feeds/status"),
+          admin ? api("/api/schedule") : Promise.resolve(null)
+        ]);
+        if (!active) return;
+        setStatus(latestStatus || {});
+        // lastRun is persisted by the backend after a completed feed collection.
+        // Refresh only the timestamp fields so polling never overwrites unsaved form edits.
+        if (latestSchedule) {
+          setSchedule(current => ({
+            ...current,
+            lastRun: latestSchedule.lastRun || null,
+            nextRun: latestSchedule.nextRun || null
+          }));
+        }
+      } catch {
+        // Keep the last known values during transient API failures.
+      } finally {
+        inFlight = false;
+      }
+    };
+    void refreshFeedState();
+    const timer = window.setInterval(refreshFeedState, 15000);
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") void refreshFeedState();
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
+  }, [admin, isFeeds]);
 
   async function refreshFeeds() {
     setBusy(true); setError(""); setNotice("");
@@ -670,7 +703,7 @@ function ThreatIntelligencePage({ user, section = "feeds" }) {
           <MetricCardModule title="Refresh status" value={status.running ? "Running" : status.lastError ? "Needs attention" : "Idle"} detail={status.phase || status.lastStatus || "No refresh currently running"} />
           <MetricCardModule title="New advisories" value={status.lastResult?.added ?? 0} detail="Added in the latest completed refresh" />
           <MetricCardModule title="Updated advisories" value={status.lastResult?.updated ?? 0} detail="Updated in the latest completed refresh" />
-          <MetricCardModule title="Last completed" value={dateLabel(status.finishedAt || status.lastFinishedAt || schedule.lastRun)} detail={status.lastError || "Feed status reported by the backend"} />
+          <MetricCardModule title="Last completed" value={dateLabel(schedule.lastRun || status.lastCompletedAt)} detail={status.lastError || "Last successful threat-feed collection"} />
         </div>
         {status.running && <div className="refresh-progress"><span className="loader" /><div><strong>Feed refresh in progress</strong><p>{status.phase || "Fetching advisory sources and updating EPSS scores."}</p></div></div>}
         {admin && <Card title="Automatic refresh schedule" description="Configure background collection. The supported interval is 15–1,440 minutes; EPSS synchronization runs independently every 24 hours.">
