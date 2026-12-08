@@ -13,7 +13,7 @@ const reportingService = readServiceSource('reporting.js');
 test('Admin Reports remain elevated while team users receive a dedicated scoped report module', () => {
   const app = frontend.slice(frontend.indexOf('const NAV_ITEMS'), frontend.indexOf('const EMPTY_SUMMARY'));
   assert.ok(app.includes('id: "reports"'));
-  assert.ok(!app.includes('admin: true'));
+  assert.match(app, /\{ id: \"reports\", label: \"Reports\", icon: \"▥\" \}/);
   assert.ok(frontend.includes('function ReportsPage({ user })'));
   assert.ok(reportsRoute.includes("u.pathname !== '/api/reports/data'"));
   assert.ok(reportsRoute.includes("requireRole(a, res, ['admin'])"));
