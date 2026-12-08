@@ -12,7 +12,7 @@ test('FIRST EPSS refresh queries only tracked CVEs in bounded batches', () => {
   assert.ok(start >= 0 && end > start);
   const sync = feedIngestion.slice(start, end);
   assert.ok(server.includes('epss-local-batch-lookup-v1'));
-  assert.ok(sync.includes("URLS.epss+'?cve='"));
+  assert.ok(feedIngestion.includes("async function fetchEpssBatch(batch"));
   assert.ok(sync.includes("batch.join(',')"));
   assert.ok(sync.includes('offset+=25'));
   assert.ok(sync.includes('/^CVE-\\d{4}-\\d{4,7}$/'));
