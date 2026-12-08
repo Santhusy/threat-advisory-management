@@ -4,13 +4,16 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { readFrontendSource, readServerSource } = require('./helpers/application-source');
 
-test('team deletion refuses to orphan products, inventory, or impact findings', () => {
+test('team deletion blocks live dependencies but archives historical inventory-removed findings', () => {
   const server = readServerSource();
   assert.ok(server.includes("const linkedProducts=(db.products||[]).filter(item=>String(item.teamId||'')===id)"));
   assert.ok(server.includes("productIds.has(String(item.productId||item.productMasterId||''))"));
   assert.ok(server.includes("const linkedFindings=(db.results||[]).filter(item=>String(item.teamId||'')===id)"));
-  assert.ok(server.includes('No data has been deleted.'));
-  assert.ok(server.includes('Reassign these records to another team first.'));
+  assert.ok(server.includes("String(item.verdict||'').toUpperCase()==='INVENTORY REMOVED'||!!item.inventoryRemovedAt"));
+  assert.ok(server.includes('const activeFindings=linkedFindings.filter(item=>!archivedFindings.includes(item))'));
+  assert.ok(server.includes('finding.historicalTeamName=team.name'));
+  assert.ok(server.includes('finding.teamDeletedAt=archivedAt'));
+  assert.ok(server.includes('archivedHistoricalFindings:archivedFindings.length'));
 });
 
 test('product deletion checks inventory by product ID as well as product name', () => {
