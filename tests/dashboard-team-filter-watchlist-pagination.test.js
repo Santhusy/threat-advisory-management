@@ -148,3 +148,14 @@ test('Admin and Super Admin dashboards retain global advisories, inventory, and 
   assert.ok(app.includes('Recent feed activity'));
   assert.ok(app.includes('data.feedStatus?.lastCompletedAt'));
 });
+
+
+test('High-risk CVE / EPSS watchlist uses global advisories for every role without widening inventory scope', () => {
+  const server = readServerSource();
+  const app = readFrontendSource();
+  assert.ok(server.includes('const watchlistAdvisories=Array.isArray(db.advisories)?db.advisories:advisories'));
+  assert.ok(server.includes('watchlistAdvisories.forEach(row=>'));
+  assert.ok(server.includes('results.forEach(row=>'));
+  assert.ok(app.includes('High-risk CVE / EPSS watchlist'));
+  assert.ok(!app.includes('{isElevated(user) && <section className="legacy-panel legacy-watchlist-panel">'));
+});
