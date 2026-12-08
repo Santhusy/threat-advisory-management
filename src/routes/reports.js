@@ -18,10 +18,8 @@ function buildReportsPayload(db, snapshotWarning, user) {
 
   const inventory = allInventory.concat(allOnPremInventory);
   const productIds = new Set(inventory.flatMap(row => [row.productId, row.productMasterId].filter(Boolean).map(String)));
-  const productNames = new Set(inventory.map(row => String(row.product || '').trim().toLowerCase()).filter(Boolean));
   const products = (db.products || []).filter(row => elevated ||
-    owns(row) || productIds.has(String(row.id || '')) ||
-    productNames.has(String(row.name || '').trim().toLowerCase()));
+    owns(row) || productIds.has(String(row.id || '')));
   const cves = new Set(results.map(row => String(row.cve || row.advisoryId || '').trim().toUpperCase()).filter(Boolean));
   const components = new Set(inventory.map(row => String(row.component || '').trim().toLowerCase()).filter(Boolean));
   const advisories = (db.advisories || []).filter(row => {
