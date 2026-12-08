@@ -26,8 +26,7 @@ test('Admin Reports remain elevated while team users receive a dedicated scoped 
 
 test('React Reports includes security posture and inventory health metrics', () => {
   const start = frontend.indexOf('function ReportsPage({ user })');
-  const end = frontend.indexOf('
-function AdministrationPage', start);
+  const end = frontend.indexOf('\\nfunction AdministrationPage', start);
   const reports = frontend.slice(start, end);
   for (const marker of [
     'Security Posture', 'Inventory Health', 'Total findings',
@@ -46,8 +45,7 @@ function AdministrationPage', start);
 
 test('Vulnerability trends support monthly, quarterly, yearly and custom date ranges', () => {
   const start = frontend.indexOf('function ReportsPage({ user })');
-  const end = frontend.indexOf('
-function AdministrationPage', start);
+  const end = frontend.indexOf('\\nfunction AdministrationPage', start);
   const reports = frontend.slice(start, end);
   for (const marker of [
     'Monthly', 'Quarterly', 'Yearly', 'Custom date range',
@@ -66,8 +64,7 @@ test('Historical backlog uses daily snapshots and never fabricates older periods
 
 test('Reports exports CSV and Excel and supports print-to-PDF', () => {
   const start = frontend.indexOf('function ReportsPage({ user })');
-  const end = frontend.indexOf('
-function AdministrationPage', start);
+  const end = frontend.indexOf('\\nfunction AdministrationPage', start);
   const reports = frontend.slice(start, end);
   for (const marker of ['Download CSV', 'Export Excel', 'Print / Save PDF', 'application/vnd.ms-excel', 'text/csv;charset=utf-8', 'window.print()']) {
     assert.ok(reports.includes(marker), 'Missing report export: ' + marker);
