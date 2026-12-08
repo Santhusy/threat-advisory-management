@@ -1357,6 +1357,33 @@ function ReportsPage({ user }) {
     const value = row.epss ?? advisory.epss;
     return value !== undefined && value !== null && value !== "" && Number(value) >= 0.1;
   }).length;
+  const slaStateOf = row => {
+    const status = String(row.status || "").trim().toLowerCase();
+    const exception = row.slaException || {};
+    const expiry = Date.parse(exception.expiresAt || "");
+    if (["verified patched", "not affected", "false positive", "n/a", "closed"].includes(status) ||
+      (status === "accepted risk" && String(exception.status).toLowerCase() === "approved" && Number.isFinite(expiry) && expiry > Date.now())) return "Completed";
+    if (String(exception.status).toLowerCase() === "approved" && Number.isFinite(expiry) && expiry > Date.now()) return "Paused";
+    const due = Date.parse(row.slaDueAt || "");
+    if (!Number.isFinite(due)) return "Unconfigured";
+    if (due <= Date.now()) return "Overdue";
+    if (due - Date.now() <= 86400000) return "Due Soon";
+    return "On Track";
+  };
+  const slaSummary = ["Overdue", "Due Soon", "On Track", "Paused", "Completed", "Unconfigured"].map(state => [state, rows.filter(row => slaStateOf(row) === state).length]);
+  const pendingExceptions = rows.filter(row => String(row.slaException?.status || "").toLowerCase() === "pending").length;
+  const approvedExceptions = rows.filter(row => String(row.slaException?.status || "").toLowerCase() === "approved" && Date.parse(row.slaException?.expiresAt || "") > Date.now()).length;
+  const findingAge = row => {
+    const stamp = Date.parse(row.identifiedAt || row.slaStartedAt || row.createdAt || row.firstSeenAt || "");
+    return Number.isFinite(stamp) ? Math.max(0, (Date.now() - stamp) / 86400000) : null;
+  };
+  const agingSummary = [
+    ["Over 30 days", rows.filter(row => findingAge(row) > 30).length],
+    ["Over 60 days", rows.filter(row => findingAge(row) > 60).length],
+    ["Over 90 days", rows.filter(row => findingAge(row) > 90).length],
+    ["Age unknown", rows.filter(row => findingAge(row) === null).length]
+  ];
+
   const complete = inventory.filter(row => (row.product || row.productId) && row.component && row.version && row.environment && row.teamId).length;
   const incomplete = inventory.length - complete;
   const completeness = inventory.length ? Math.round(complete / inventory.length * 100) : 0;
@@ -1548,7 +1575,7 @@ function ReportsPage({ user }) {
         ["Security Posture Metric", "Value"], ["Identified / affected", identified.length], ["Tracked affected + patched", rows.length],
         ["Critical findings", critical], ["High findings", high], ["Open / actionable findings", active.length],
         ["Verified patched findings", rows.filter(row => String(row.status || "").toLowerCase() === "verified patched").length],
-        ["CISA KEV findings", kevCount], ["High EPSS findings (>=0.10)", highEpss], [""], ["Severity", "Findings"], ...severityRows,
+        ["CISA KEV findings", kevCount], ["High EPSS findings (>=0.10)", highEpss], ["SLA overdue", slaSummary.find(item => item[0] === "Overdue")?.[1] || 0], ["SLA due soon", slaSummary.find(item => item[0] === "Due Soon")?.[1] || 0], ["SLA paused", slaSummary.find(item => item[0] === "Paused")?.[1] || 0], ["Pending exceptions", pendingExceptions], ["Approved active exceptions", approvedExceptions], ["Findings older than 30 days", agingSummary[0][1]], ["Findings older than 60 days", agingSummary[1][1]], ["Findings older than 90 days", agingSummary[2][1]], [""], ["Severity", "Findings"], ...severityRows,
         [""], ["Team", "Findings"], ...teamCounts, [""], ["Product", "Findings"], ...productCounts,
         [""], ["Period", "Tracked", "Identified", "Critical", "High", "Open", "Verified patched", "KEV", "High EPSS", "Snapshot date"],
         ...postureHistory.map(item => [item.period, item.total, item.identified, item.critical, item.high, item.open, item.patched, item.kev, item.epss, item.snapshotDate]),
@@ -1670,8 +1697,19 @@ function ReportsPage({ user }) {
             <MetricCardModule title="Verified patched" value={(rows.length - identified.length).toLocaleString()} detail="Verified through inventory confirmation" />
             <MetricCardModule title="CISA KEV" value={kevCount.toLocaleString()} detail="Known exploited vulnerability matches" />
             <MetricCardModule title="High EPSS" value={highEpss.toLocaleString()} detail="EPSS score ≥ 0.10" />
+            <MetricCardModule title="SLA overdue" value={slaSummary.find(item => item[0] === "Overdue")?.[1] || 0} detail="Open findings past their remediation due date" />
+            <MetricCardModule title="SLA due soon" value={slaSummary.find(item => item[0] === "Due Soon")?.[1] || 0} detail="Open findings due within 24 hours" />
+            <MetricCardModule title="SLA paused" value={slaSummary.find(item => item[0] === "Paused")?.[1] || 0} detail="Covered by an active approved exception" />
+            <MetricCardModule title="Pending exceptions" value={pendingExceptions.toLocaleString()} detail="Awaiting an Admin decision" />
+
           </div>
           <div className="reports-grid">
+            <Card title="Remediation SLA position" description="Current finding counts by the persisted SLA due date and active exception state.">
+              <DataTable columns={[{ key: "state", label: "SLA state" }, { key: "count", label: "Findings" }]} rows={slaSummary.map(item => ({ state: item[0], count: item[1] }))} />
+            </Card>
+            <Card title="Finding age profile" description="Age is calculated from the recorded identification or first-seen timestamp; missing timestamps remain unknown.">
+              <DataTable columns={[{ key: "age", label: "Age band" }, { key: "count", label: "Findings" }]} rows={agingSummary.map(item => ({ age: item[0], count: item[1] }))} />
+            </Card>
             <Card title="Severity distribution" description="Current finding counts grouped by severity and CVSS.">
               <div className="reports-bar-list">{severityRows.map(item => <div className="reports-bar-row" key={item[0]}><span className="reports-bar-label">{item[0]}</span><span className="reports-bar-track"><i style={{ width: ((item[1] / Math.max(1, ...severityRows.map(value => value[1]))) * 100) + "%" }} /></span><strong className="reports-bar-value">{item[1]}</strong></div>)}</div>
             </Card>

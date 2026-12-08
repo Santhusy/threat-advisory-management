@@ -29,7 +29,7 @@ test('React Reports includes security posture and inventory health metrics', () 
     'Verified patched findings', 'CISA KEV', 'High EPSS', 'Data completeness',
     'Potential duplicates', 'Missing inventory information', 'Component support lifecycle',
     'End of support passed', 'Support due within 90 days', 'Lifecycle date missing', 'Missing CPE / PURL',
-    'Not updated in 90 days', 'Download CSV', 'Export Excel', 'Print / Save PDF'
+    'Not updated in 90 days', 'Remediation SLA position', 'Finding age profile', 'SLA overdue', 'SLA due soon', 'SLA paused', 'Pending exceptions', 'Download CSV', 'Export Excel', 'Print / Save PDF'
   ]) assert.ok(reports.includes(marker), 'Missing report content: ' + marker);
   assert.ok(reportingService.includes('reportsMetricSnapshot'));
   assert.ok(reportingService.includes('missingInventoryFields'));
@@ -124,4 +124,28 @@ test('inventory coverage reports CPE/PURL identifier gaps, ownership gaps and li
   assert.equal(result.missingCpe, 1);
   assert.equal(result.missingPurl, 2);
   assert.equal(result.missingSpoc, 1);
+});
+
+
+test('report snapshots include remediation SLA, exception and finding-age metrics', () => {
+  const now = Date.now();
+  const db = {
+    advisories: [],
+    results: [
+      { id: 'overdue', cve: 'CVE-2026-1111', verdict: 'Impacted', status: 'Open', slaDueAt: new Date(now - 86400000).toISOString(), identifiedAt: new Date(now - 100 * 86400000).toISOString() },
+      { id: 'soon', cve: 'CVE-2026-2222', verdict: 'Impacted', status: 'Acknowledged', slaDueAt: new Date(now + 3600000).toISOString(), identifiedAt: new Date(now - 45 * 86400000).toISOString() },
+      { id: 'paused', cve: 'CVE-2026-3333', verdict: 'Impacted', status: 'In Progress', slaDueAt: new Date(now - 86400000).toISOString(), slaException: { status: 'Approved', expiresAt: new Date(now + 86400000).toISOString() } },
+      { id: 'pending', cve: 'CVE-2026-4444', verdict: 'Impacted', status: 'Open', slaDueAt: new Date(now + 10 * 86400000).toISOString(), slaException: { status: 'Pending', expiresAt: new Date(now + 86400000).toISOString() } }
+    ],
+    inventory: [], onPremInventory: []
+  };
+  const metrics = createReportingService({ getDb: () => db, saveDb: () => {} }).reportsMetricSnapshot();
+  assert.equal(metrics.slaOverdue, 1);
+  assert.equal(metrics.slaDueSoon, 1);
+  assert.equal(metrics.slaPaused, 1);
+  assert.equal(metrics.pendingExceptions, 1);
+  assert.equal(metrics.approvedExceptions, 1);
+  assert.equal(metrics.agingOver30Days, 2);
+  assert.equal(metrics.agingOver60Days, 1);
+  assert.equal(metrics.agingOver90Days, 1);
 });
