@@ -20,7 +20,7 @@ function createAnalystAssistantService({ getDb, teamScopedResults, getVisibleInv
     const db = getDb() || {};
     const query = String(question || '').trim().slice(0, 1200);
     const terms = termsOf(query);
-    const cves = [...new Set(Array.from(query.matchAll(/\\bCVE-\\d{4}-\\d{4,7}\\b/gi), match => match[0].toUpperCase()))];
+    const cves = [...new Set(query.toUpperCase().match(/CVE-[0-9]{4}-[0-9]{4,7}/g) || [])];
     const matches = (record, fields) => {
       const haystack = fields.map(field => record?.[field]).filter(Boolean).join(' ').toLowerCase();
       const recordCves = [record?.cve, record?.advisoryId, record?.id].map(value => String(value || '').toUpperCase());
