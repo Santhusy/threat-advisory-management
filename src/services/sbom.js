@@ -13,7 +13,7 @@ function normalizePurl(value) {
 
 function normalizeCpe(value) {
   const cpe = clean(value, 2000);
-  return /^(?:cpe:2\.3:|cpe:/)/i.test(cpe) ? cpe : '';
+  return /^cpe:2\\.3:/i.test(cpe) || cpe.toLowerCase().startsWith('cpe:/') ? cpe : '';
 }
 
 function parseSbomDocument(document) {
