@@ -26,7 +26,7 @@ async function handleFeedRoutes(context = {}) {
     if (!requireRole(a, res, ['admin'])) return true;
     return send(res, 200, {
       autoRefresh: !!settings.autoRefresh,
-      refreshMinutes: Number(settings.refreshMinutes) || 10,
+      refreshMinutes: Number(settings.refreshMinutes) || 15,
       lastRun: settings.lastFeedRun || null,
       nextRun: settings.nextFeedRun || null
     }), true;
@@ -263,7 +263,7 @@ async function handleFeedRoutes(context = {}) {
           }
           settings.lastFeedRun = new Date().toISOString();
           settings.nextFeedRun = settings.autoRefresh
-            ? new Date(Date.now() + Math.max(15, Number(settings.refreshMinutes) || 60) * 60000).toISOString()
+            ? new Date(Date.now() + Math.max(15, Number(settings.refreshMinutes) || 15) * 60000).toISOString()
             : null;
           feedRefreshState.setLastResult({
             candidates: Number(result.candidates) || 0,
