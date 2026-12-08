@@ -30,6 +30,11 @@ test('configured RSS and custom sources report the current item and position', (
   assert.match(ingestion, /Math\.min\(4,enabledCustomSources\.length\)/);
 });
 
+test('upstream retry delays are capped and visible in refresh progress', () => {
+  assert.match(ingestion, /Math\.min\(60000,Math\.max\(retryAfter\*1000/);
+  assert.match(ingestion, /Retrying \\$\{host\} after HTTP/);
+});
+
 test('CVE detail fallback failures are retained in the refresh log', () => {
   assert.match(ingestion, /async function getCveRecord\(id,log=\[\]\)/);
   assert.match(ingestion, /CVE detail retrieval failed for '\+id/);
