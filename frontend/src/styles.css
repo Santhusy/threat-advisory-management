@@ -506,8 +506,4 @@ html[data-theme="dark"] .legacy-history-comment{background:#1b2c45;border-color:
 .news-filter-toggle input{width:auto;accent-color:var(--accent, #5267d8)}
 
 
-/* SBOM preview and security coverage */
-.sbom-preview{display:grid;gap:10px;margin-top:16px;padding-top:14px;border-top:1px solid var(--border-color, #d9e0e8)}
-.sbom-preview>strong{font-size:14px}
-.sbom-preview>span{font-size:12px;color:var(--text-muted, #667085)}
 
