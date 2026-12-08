@@ -10,7 +10,7 @@ test('Product Management integrates Products and Product Inventory as sections o
   assert.ok(app.includes('id: "products"'));
   assert.equal(app.includes('id: "inventory"'), false);
   assert.ok(app.includes('function ProductManagementPage({ user, initialTab })'));
-  assert.ok(app.includes('>Product Management</button>'));
+  assert.ok(app.includes('>Products</button>'));
   assert.ok(app.includes('>Product Inventory</button>'));
   assert.ok(app.includes('<ProductsPage user={user} />'));
   assert.ok(app.includes('<InventoryPage user={user} />'));
