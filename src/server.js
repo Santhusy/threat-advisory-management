@@ -21,6 +21,7 @@ const { createReportingService } = require('./services/reporting');
 const { createFeedIngestionService } = require('./services/feed-ingestion');
 const { createFeedRefreshScheduler } = require('./services/feed-refresh-scheduler');
 const { handleFeedRoutes } = require('./routes/feeds');
+const { handleSbomRoutes } = require('./routes/sbom');
 const { resolvePublicDirectory } = require('./http/public-directory');
 const { createPostgresStateStore } = require('./storage/postgres-state-store');
 const PORT=Number(process.env.PORT||3000),HOST=process.env.HOST||'0.0.0.0',ROOT=path.resolve(__dirname,'..'),PUBLIC=resolvePublicDirectory(ROOT,__dirname),DATA=process.env.DATA_DIR||path.join(ROOT,'data');
@@ -399,6 +400,7 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
   if(handleAdvisoryRoute({req,res,u,db,settings,send}))return;
   if(handleInventoryTemplateRoute({req,res,u,download,csvBuffer}))return;
   if(handleInventoryStatusRoutes({req,res,u,a,send,impactScanStatusSnapshot:impactScanScheduler.snapshot}))return;
+   if(await handleSbomRoutes({req,res,u,a,body,send,requireRole,db,teams,userTeamSet,isCrossTeamUser,crypto,persistInventoryAndQueueImpact,saveDb,teamScopedResults}))return;
    if(await handleFeedRoutes({req,res,u,a,requireRole,body,send,settings,db,saveSettings,saveDb,flushPersistence:()=>postgresStateStore.flush(),feedIngestion,feedRefreshScheduler,feedRefreshState,impactScanScheduler,crypto,feedItems,priorityFor,exploitationSignal}))return;
    if(await handleRemediationNotificationRoutes({req,res,u,a,send,requireRole,body,assignedNotifications,getImpactNotificationSettings,smtpIsConfigured:()=>smtpIsConfigured(),getDb:()=>db,getUsers:()=>users,getTeams:()=>teams,saveDb,processImpactEmailOutbox,queueImpactEmailForUser,crypto}))return;
   if(req.method==='POST'&&u.pathname==='/api/logout'){await revokeSession(a.sessionKey);return send(res,200,{ok:true})}
