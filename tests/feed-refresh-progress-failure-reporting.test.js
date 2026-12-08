@@ -1,0 +1,46 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+
+const ingestion = fs.readFileSync('src/services/feed-ingestion.js', 'utf8');
+const scheduler = fs.readFileSync('src/services/feed-refresh-scheduler.js', 'utf8');
+const routes = fs.readFileSync('src/routes/feeds.js', 'utf8');
+
+test('feed refresh reports progress after custom-source collection during CVE enrichment and persistence', () => {
+  for (const phase of [
+    'Preparing CVE enrichment',
+    'Fetching CVE Program details:',
+    'Fetched CVE Program details:',
+    'Preparing EPSS lookups',
+    'Applying vulnerability intelligence:',
+    'Reconciling advisory retention',
+    'Queueing inventory impact analysis',
+    'Persisting feed results to PostgreSQL',
+    'Threat feed collection complete'
+  ]) assert.ok(ingestion.includes(phase), 'Missing refresh phase: ' + phase);
+});
+
+test('configured RSS and custom sources report the current item and position', () => {
+  assert.match(ingestion, /Fetching RSS feed \$\{rssIndex\}\/\$\{enabledRssFeeds\.length\}/);
+  assert.match(ingestion, /Fetching custom source \$\{customIndex\}\/\$\{enabledCustomSources\.length\}/);
+  assert.match(ingestion, /Fetching \$\{source\.name\} details: \$\{completedDetails\}\/\$\{detailRows\.length\}/);
+});
+
+test('CVE detail fallback failures are retained in the refresh log', () => {
+  assert.match(ingestion, /async function getCveRecord\(id,log=\[\]\)/);
+  assert.match(ingestion, /CVE detail retrieval failed for '\+id/);
+  assert.match(ingestion, /getCveRecord\(id,log\)/);
+});
+
+test('automatic scheduler reports failed runs instead of always marking them completed', () => {
+  assert.match(scheduler, /let failure = null;/);
+  assert.match(scheduler, /failure = error;/);
+  assert.match(scheduler, /finishFeedRefreshStatus\(failure\)/);
+});
+
+test('manual source-test endpoints have bounded request timeouts', () => {
+  assert.match(routes, /ThreatAdvisoryImpactScanner\/2\.1'\}, signal: AbortSignal\.timeout\(15000\)/);
+  assert.match(routes, /signal: AbortSignal\.timeout\(15000\)/);
+});
