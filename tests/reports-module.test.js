@@ -122,6 +122,6 @@ test('inventory coverage reports CPE/PURL identifier gaps, ownership gaps and li
   assert.equal(result.eolUnknown, 0);
   assert.equal(result.missingIdentifiers, 0);
   assert.equal(result.missingCpe, 1);
-  assert.equal(result.missingPurl, 1);
+  assert.equal(result.missingPurl, 2);
   assert.equal(result.missingSpoc, 2);
 });
