@@ -567,9 +567,14 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
    if(reason.length<10)return send(res,400,{error:'Provide a clear exception reason of at least 10 characters.'});
    if(!Number.isFinite(expiry)||expiry<=Date.now()||expiry>Date.now()+365*86400000)return send(res,400,{error:'Exception expiry must be a future date within 365 days.'});
    if(finding.slaException?.status==='Approved'&&Date.parse(finding.slaException.expiresAt||'')>Date.now())return send(res,409,{error:'An active approved exception already exists for this finding.'});
-   finding.slaException={status:'Pending',reason,expiresAt:new Date(expiry).toISOString(),requestedBy:a.user.displayName||a.user.username||'User',requestedById:a.user.id||'',requestedAt:new Date().toISOString()};
+   const previous=finding.slaException||null;
+   finding.slaException={status:'Pending',reason,expiresAt:new Date(expiry).toISOString(),requestedBy:a.user.displayName||a.user.username||'User',requestedById:a.user.id||'',requestedAt:new Date().toISOString(),requestHistory:[...(previous?.requestHistory||[]),{status:'Pending',reason,expiresAt:new Date(expiry).toISOString(),requestedById:a.user.id||'',requestedAt:new Date().toISOString()}]};
    appendRemediationAudit(finding,'SLA exception requested',{changedBy:a.user.displayName||a.user.username,changedById:a.user.id,reason,source:'Remediation SLA'});
-   saveDb();return send(res,200,{ok:true,exception:finding.slaException});
+   const recipients=users.filter(user=>user.active!==false&&['admin','superadmin'].includes(String(user.role||'').toLowerCase()));
+   db.slaExceptionNotifications=Array.isArray(db.slaExceptionNotifications)?db.slaExceptionNotifications:[];
+   const message='SLA exception requested for '+(finding.cve||finding.advisoryId||finding.id)+' · '+(finding.product||'Product')+'. Requested by '+(a.user.displayName||a.user.username||'User')+'.';
+   for(const recipient of recipients){db.slaExceptionNotifications.unshift({id:crypto.randomUUID(),userId:recipient.id,resultId:finding.id,type:'requested',message,createdAt:new Date().toISOString(),read:false});queueImpactEmailForUser(recipient,'sla-exception','SLA exception requires review',message,'sla-exception:requested:'+finding.id+':'+finding.slaException.requestedAt+':'+recipient.id);}
+   saveDb();processImpactEmailOutbox().catch(()=>{});return send(res,200,{ok:true,exception:finding.slaException});
   }
   if(req.method==='POST'&&u.pathname.startsWith('/api/admin/remediation-exceptions/')){
    if(!requireRole(a,res,['admin']))return;
@@ -582,7 +587,20 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
    if(b.decision==='approve'&&Date.parse(finding.slaException.expiresAt||'')<=Date.now())return send(res,409,{error:'The requested exception has expired. Ask the owner to submit a new request.'});
    finding.slaException={...finding.slaException,status:b.decision==='approve'?'Approved':'Rejected',decisionReason,decidedBy:a.user.displayName||a.user.username||'Admin',decidedById:a.user.id||'',decidedAt:new Date().toISOString()};
    appendRemediationAudit(finding,b.decision==='approve'?'SLA exception approved':'SLA exception rejected',{changedBy:a.user.displayName||a.user.username,changedById:a.user.id,reason:decisionReason,source:'Remediation SLA'});
-   saveDb();return send(res,200,{ok:true,exception:finding.slaException});
+   const requester=users.find(user=>user.id===finding.slaException.requestedById&&user.active!==false);
+   if(requester){const message='Your SLA exception for '+(finding.cve||finding.advisoryId||finding.id)+' was '+(b.decision==='approve'?'approved':'rejected')+'. Decision: '+decisionReason;db.slaExceptionNotifications=Array.isArray(db.slaExceptionNotifications)?db.slaExceptionNotifications:[];db.slaExceptionNotifications.unshift({id:crypto.randomUUID(),userId:requester.id,resultId:finding.id,type:b.decision,message,createdAt:new Date().toISOString(),read:false});queueImpactEmailForUser(requester,'sla-exception','SLA exception '+(b.decision==='approve'?'approved':'rejected'),message,'sla-exception:'+b.decision+':'+finding.id+':'+finding.slaException.decidedAt+':'+requester.id);}
+   saveDb();processImpactEmailOutbox().catch(()=>{});return send(res,200,{ok:true,exception:finding.slaException});
+  }
+  if(req.method==='GET'&&u.pathname==='/api/remediation/sla-exceptions'){
+   const elevated=isCrossTeamUser(a.user),allowed=userTeamSet(a.user);
+   const items=(db.results||[]).filter(row=>row.slaException&& (elevated||allowed.has(String(row.teamId||'')))).map(row=>({id:row.id,cve:row.cve||row.advisoryId||'',product:row.product||'',component:row.matched||row.component||'',teamId:row.teamId||'',status:row.status||'Open',severity:row.severity||'',slaException:row.slaException,sla:getRemediationSla(row,{policy:{...DEFAULT_SLA_POLICY,...(db.remediationSlaPolicy||{})}})})).sort((x,y)=>Date.parse(y.slaException.requestedAt||0)-Date.parse(x.slaException.requestedAt||0));
+   const notifications=(db.slaExceptionNotifications||[]).filter(item=>item.userId===a.user.id).slice(0,100);
+   return send(res,200,{items,notifications});
+  }
+  if(req.method==='POST'&&u.pathname==='/api/remediation/sla-exceptions/read'){
+   const b=await body(req),ids=new Set((Array.isArray(b.ids)?b.ids:[]).map(String));
+   for(const item of db.slaExceptionNotifications||[])if(item.userId===a.user.id&&ids.has(String(item.id)))item.read=true;
+   saveDb();return send(res,200,{ok:true});
   }
   if(req.method==='GET'&&u.pathname==='/api/remediation/sla-summary'){
    const policy={...DEFAULT_SLA_POLICY,...(db.remediationSlaPolicy||{})};
@@ -932,6 +950,23 @@ async function startServer(){
  await initializeStorage();
  getImpactNotificationSettings();
  setInterval(()=>processImpactEmailOutbox().catch(()=>{}),15000).unref?.();
+ setInterval(()=>{
+  const now=Date.now();let changed=false;
+  db.slaExceptionNotifications=Array.isArray(db.slaExceptionNotifications)?db.slaExceptionNotifications:[];
+  for(const finding of db.results||[]){
+   const ex=finding.slaException;if(!ex||ex.status!=='Approved')continue;
+   const expiry=Date.parse(ex.expiresAt||'');if(!Number.isFinite(expiry))continue;
+   const recipients=[...new Map([users.find(user=>user.id===ex.requestedById),users.find(user=>user.id===finding.assignedTo),...users.filter(user=>user.active!==false&&['admin','superadmin'].includes(String(user.role||'').toLowerCase()))].filter(user=>user&&user.active!==false).map(user=>[user.id,user])).values()];
+   for(const [label,offset] of [['24h',86400000],['1h',3600000]]){
+    if(expiry>now&&expiry-now<=offset&&expiry-now>offset-60000&&!Array.isArray(ex.reminderKeys))ex.reminderKeys=[];
+    if(expiry>now&&expiry-now<=offset&&expiry-now>offset-60000&&!(ex.reminderKeys||[]).includes(label)){
+     ex.reminderKeys=[...(ex.reminderKeys||[]),label];const message='Approved SLA exception for '+(finding.cve||finding.advisoryId||finding.id)+' expires in '+label+'.';for(const recipient of recipients){db.slaExceptionNotifications.unshift({id:crypto.randomUUID(),userId:recipient.id,resultId:finding.id,type:'expiry-reminder',message,createdAt:new Date().toISOString(),read:false});queueImpactEmailForUser(recipient,'sla-exception','SLA exception expires in '+label,message,'sla-exception:reminder:'+finding.id+':'+label+':'+recipient.id);}changed=true;
+    }
+   }
+   if(expiry<=now){ex.status='Expired';ex.expiredAt=new Date().toISOString();appendRemediationAudit(finding,'SLA exception expired',{changedBy:'System',reason:'Approved exception reached its expiry; original SLA tracking resumed.',source:'Remediation SLA'});const message='SLA exception expired for '+(finding.cve||finding.advisoryId||finding.id)+'. Original SLA tracking has resumed.';for(const recipient of recipients){db.slaExceptionNotifications.unshift({id:crypto.randomUUID(),userId:recipient.id,resultId:finding.id,type:'expired',message,createdAt:new Date().toISOString(),read:false});queueImpactEmailForUser(recipient,'sla-exception','SLA exception expired',message,'sla-exception:expired:'+finding.id+':'+recipient.id);}changed=true;}
+  }
+  if(changed){db.slaExceptionNotifications=db.slaExceptionNotifications.slice(0,5000);saveDb();processImpactEmailOutbox().catch(()=>{});}
+ },60000).unref?.();
  if(postgresStateStore.enabled){
   let lastFlushError='';
   setInterval(()=>postgresStateStore.flush().catch(error=>{
