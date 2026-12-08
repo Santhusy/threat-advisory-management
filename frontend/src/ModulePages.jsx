@@ -16,6 +16,11 @@ function dateLabel(value) {
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? "—" : date.toLocaleString();
 }
+function dateInput(value) {
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.getFullYear() + "-" + String(date.getMonth() + 1).padStart(2, "0") + "-" + String(date.getDate()).padStart(2, "0");
+}
 function shortError(error) {
   return error?.message || "The request could not be completed.";
 }
@@ -1061,6 +1066,13 @@ function ImpactResultsPage({ user }) {
     const normalized = String(value ?? "").toLowerCase();
     return value === true || ["yes", "true", "listed"].includes(normalized) ? "Yes" : "No";
   }
+  function vulnerabilitySourceUrl(row) {
+    const candidates = [row?.url, ...(Array.isArray(row?.references) ? row.references.map(reference => reference?.url) : [])];
+    const sourceUrl = candidates.find(value => typeof value === "string" && /^https?:\/\//i.test(value));
+    if (sourceUrl) return sourceUrl;
+    const cve = String(row?.cve || row?.advisoryId || "").trim();
+    return /^CVE-\d{4}-\d{4,}$/i.test(cve) ? "https://www.cve.org/CVERecord?id=" + encodeURIComponent(cve) : "";
+  }
   function findingDraft(row) {
     return drafts[row.id] || { status: row.status || "Open", patchedVersion: row.patchedVersion || "", notes: row.notes || "" };
   }
@@ -1138,7 +1150,7 @@ function ImpactResultsPage({ user }) {
                 const availableStatuses = [...new Set([...RESULT_STATUSES, ...(row.status ? [row.status] : [])])];
                 return (
                   <tr key={row.id}>
-                    <td><strong className="cve-cell">{row.cve || row.advisoryId || "—"}</strong></td>
+                    <td>{vulnerabilitySourceUrl(row) ? <a className="cve-cell" href={vulnerabilitySourceUrl(row)} target="_blank" rel="noopener noreferrer" title="Open the source vulnerability record">{row.cve || row.advisoryId || "—"}</a> : <strong className="cve-cell">{row.cve || row.advisoryId || "—"}</strong>}</td>
                     <td>{row.publishedDate ? dateLabel(row.publishedDate).split(",")[0] : "—"}</td>
                     <td>{row.source || "—"}</td><td>{row.component || "—"}</td><td><strong>{row.product || "—"}</strong></td>
                     <td className="numeric-cell">{row.cvss ?? "—"}</td><td className="numeric-cell">{percentLabel(row.epss)}</td>
@@ -1192,7 +1204,7 @@ function ImpactResultsPage({ user }) {
               <div className="impact-detail-wide"><span>Vulnerability description</span><p>{selectedFinding.description || "Description not available in source record."}</p></div>
               <div className="impact-detail-wide"><span>Source and vendor references</span>
                 <p>{/^https?:\/\//i.test(selectedFinding.url || "") ? <a href={selectedFinding.url} target="_blank" rel="noopener noreferrer">Open primary vulnerability record ↗</a> : "No primary reference URL supplied."}</p>
-                {(selectedFinding.references || []).filter(reference => /^https?:\/\//i.test(reference?.url || "")).map((reference, index) => <p key={reference.url + index}><a href={reference.url} target="_blank" rel="noopener noreferrer">{reference.name || reference.url} ↗</a>{reference.tags?.length ? " · " + reference.tags.join(", ") : ""}</p>)}
+                {(Array.isArray(selectedFinding.references) ? selectedFinding.references : []).filter(reference => /^https?:\/\//i.test(reference?.url || "")).map((reference, index) => <p key={reference.url + index}><a href={reference.url} target="_blank" rel="noopener noreferrer">{reference.name || reference.url} ↗</a>{Array.isArray(reference.tags) && reference.tags.length ? " · " + reference.tags.join(", ") : ""}</p>)}
               </div>
               <div className="impact-detail-wide"><span>Latest scan assessment</span><p>{selectedFinding.versionCheck || "—"}</p><StatusTag value={selectedFinding.verdict || "Unknown"} /></div>
               <div className="impact-detail-wide"><span>SLA exception management</span>
@@ -1356,7 +1368,6 @@ function ReportsPage({ user }) {
   const [period, setPeriod] = useState("12");
   const [granularity, setGranularity] = useState("monthly");
   const [report, setReport] = useState("posture");
-  const dateInput = value => value.getFullYear() + "-" + String(value.getMonth() + 1).padStart(2, "0") + "-" + String(value.getDate()).padStart(2, "0");
   const [customFrom, setCustomFrom] = useState(() => {
     const date = new Date(); date.setMonth(date.getMonth() - 11, 1); return dateInput(date);
   });
@@ -1440,9 +1451,15 @@ function ReportsPage({ user }) {
     values.forEach(([label, key]) => counts.set(label, (counts.get(label) || 0) + 1));
     return [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10);
   };
+  const teamNameOf = id => {
+    const key = String(id || "").trim();
+    if (!key) return "";
+    const team = teams.find(item => [item.id, item.teamId, item.team_id, item.uuid]
+      .some(value => value !== undefined && value !== null && String(value).trim() === key));
+    return String(team?.name || team?.displayName || team?.teamName || "").trim();
+  };
   const teamCounts = countRows(rows.map(row => {
-    const team = teams.find(item => String(item.id) === String(row.teamId || ""));
-    return [team?.name || row.teamName || "Unassigned", row.teamId];
+    return [teamNameOf(row.teamId) || row.teamName || "Unassigned", row.teamId];
   }));
   const productCounts = countRows(rows.map(row => [row.product || "Unspecified product", row.product]));
   const productNameOf = row => {
@@ -1455,8 +1472,8 @@ function ReportsPage({ user }) {
   const productRecords = new Map();
   (data?.products || []).forEach(product => {
     const name = product.name || (product.id ? "Product " + product.id : "Unspecified product");
-    const owningTeam = teams.find(team => String(team.id) === String(product.teamId));
-    productRecords.set(name, { product: name, affected: 0, pending: 0, inProgress: 0, closed: 0, critical: 0, high: 0, medium: 0, low: 0, overdue: 0, teams: new Set(owningTeam?.name ? [owningTeam.name] : []) });
+    const owningTeamName = teamNameOf(product.teamId);
+    productRecords.set(name, { product: name, affected: 0, pending: 0, inProgress: 0, closed: 0, critical: 0, high: 0, medium: 0, low: 0, overdue: 0, teams: new Set(owningTeamName ? [owningTeamName] : []) });
   });
   rows.forEach(row => {
     const name = productNameOf(row);
@@ -1473,8 +1490,9 @@ function ReportsPage({ user }) {
     else if (severity === "Medium") item.medium++;
     else if (severity === "Low") item.low++;
     if (row.teamId || row.teamName) {
-      const team = teams.find(entry => String(entry.id) === String(row.teamId));
-      item.teams.add(team?.name || row.teamName || String(row.teamId));
+      const resolvedTeamName = teamNameOf(row.teamId) || String(row.teamName || "").trim();
+      if (resolvedTeamName) item.teams.add(resolvedTeamName);
+      else if (!item.teams.size) item.teams.add("Unassigned");
     }
     if (slaStateOf(row) === "Overdue") item.overdue++;
   });
