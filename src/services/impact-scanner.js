@@ -79,7 +79,7 @@ function impactIdentityKeys(record, norm = value => String(value || '').trim().t
       let decodedPath = packagePath;
       try { decodedPath = decodeURIComponent(packagePath); } catch {}
       add(decodedPath);
-      add(decodedPath.replace(/^\\//, ''));
+      add(decodedPath.startsWith('/') ? decodedPath.slice(1) : decodedPath);
       add(decodedPath.split('/').pop());
       const namespaceParts = decodedPath.split('/').filter(Boolean);
       if (namespaceParts.length > 1) {
