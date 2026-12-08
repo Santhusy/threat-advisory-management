@@ -686,14 +686,14 @@ function DashboardPage({ user, onNavigate }) {
               const expanded = expandedFindingId === row.id;
               const history = historyByFinding[row.id] || [];
               return <Fragment key={row.id}>
-                <tr><td><button className="legacy-link-button" type="button" onClick={() => onNavigate("results")}>{row.cve || row.advisoryId || "—"}</button></td>
-                  <td>{row.component || "—"}</td><td>{row.product || "—"}</td><td><StatusPill value={row.verdict} /></td><td>{row.teamName || teamName(row.teamId)}</td>
+                <tr><td><button className="legacy-link-button" type="button" onClick={() => onNavigate("results")}>{row.component || "—"}</button></td>
+                  <td>{row.product || "—"}</td><td><StatusPill value={row.verdict} /></td><td>{row.teamName || teamName(row.teamId)}</td>
                   <td><StatusPill value={row.status || "Open"} /></td><td>{row.notes || "—"}</td><td>{formatDate(row.updatedAt)}</td>
                   <td><button className="legacy-link-button" type="button" aria-expanded={expanded} onClick={() => toggleFindingHistory(row)}>{expanded ? "Hide history" : "View history"}</button></td>
                 </tr>
                 {expanded && <tr key={row.id + "-audit"} className="legacy-history-row"><td colSpan={8}>
-                  <section className="legacy-history-expanded" aria-label={"Audit history for " + (row.cve || row.advisoryId || row.id)}>
-                    <div className="legacy-history-heading"><div><strong>Remediation audit history · {row.cve || row.advisoryId || row.id}</strong><p>Ownership, status, comments and patch changes recorded for this finding.</p></div>
+                  <section className="legacy-history-expanded" aria-label={"Audit history for " + (row.component || row.id)}>
+                    <div className="legacy-history-heading"><div><strong>Remediation audit history · {row.component || row.id}</strong><p>Ownership, status, comments and patch changes recorded for this finding.</p></div>
                       <span className="legacy-history-current">Current status <StatusPill value={row.status || "Open"} /></span>
                     </div>
                     {historyLoadingId === row.id ? <div className="legacy-empty">Loading audit history…</div>
