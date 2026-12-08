@@ -31,8 +31,8 @@ test('impact scan yields to the Node.js event loop in bounded batches', () => {
   assert.ok(scanner.includes('async function buildAdvisoryIdentityIndex'), 'large advisory identity indexes must be built asynchronously');
   assert.ok(scanner.includes('await buildAdvisoryIdentityIndex(rows, norm)'), 'component backfills must wait for the yielding index builder');
   assert.ok(scan.includes('impactIdentityKeys'), 'component matching should include normalized identity aliases');
-  assert.ok(scan.includes('const slaStartedAt=old?.slaStartedAt||old?.identifiedAt||new Date().toISOString()'), 'the SLA clock must start once when a finding is first identified and survive rescans');
-  assert.ok(scan.includes('slaDueAt=old?.slaDueAt||calculateSlaDueAt'), 'the SLA due date must be preserved on rescans');
+  assert.equal(/slaStartedAt|slaDueAt|calculateSlaDueAt/.test(scan), false, 'impact scans must not create or maintain SLA tracking fields');
+  assert.ok(scan.includes('identifiedAt:old?.identifiedAt||new Date().toISOString()'), 'finding identification timestamps must remain stable across rescans');
   assert.ok(
     scan.includes('await forEachWithYield(db.inventory||[]') && scan.includes('await forEachWithYield(db.onPremInventory||[]'),
     'targeted scans should index only uploaded inventory components in bounded batches'
