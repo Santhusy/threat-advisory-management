@@ -415,7 +415,7 @@ async function handleFeedRoutes(context = {}) {
     if (values.customSources) {
       const legacy = (settings.rssFeeds || []).map(item => ({
         ...item, type: 'RSS / Atom', parser: 'generic-rss',
-        intervalMinutes: settings.refreshMinutes || 60
+        intervalMinutes: Number(settings.refreshMinutes) || 15
       }));
       settings.customSources = [
         ...values.customSources.filter(item => item && item.name && item.url),

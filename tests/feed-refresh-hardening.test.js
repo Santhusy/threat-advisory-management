@@ -53,6 +53,7 @@ test('feed refresh API fallback interval matches the 15-minute scheduler minimum
   assert.ok(routes.includes('Number(settings.refreshMinutes) || 15'));
   assert.equal(routes.includes('Number(settings.refreshMinutes) || 10'), false);
   assert.equal(routes.includes('Number(settings.refreshMinutes) || 60'), false);
+  assert.ok(routes.includes('intervalMinutes: Number(settings.refreshMinutes) || 15'));
 });
 
 test('React Threat Feeds uses the 15-minute default and API fallback', () => {
