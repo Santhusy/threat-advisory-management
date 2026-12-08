@@ -86,6 +86,23 @@ function createFeedIngestionService(dependencies = {}) {
     fetchImpl = globalThis.fetch
   } = dependencies;
   const fetch = fetchImpl;
+  const DEFAULT_THREAT_NEWS_SOURCES = [
+    ['news-bleepingcomputer', 'BleepingComputer', 'https://www.bleepingcomputer.com/feed/'],
+    ['news-hacker-news', 'The Hacker News', 'https://feeds.feedburner.com/TheHackersNews'],
+    ['news-krebs', 'Krebs on Security', 'https://krebsonsecurity.com/feed/'],
+    ['news-unit42', 'Unit 42', 'https://unit42.paloaltonetworks.com/feed/'],
+    ['news-project-zero', 'Project Zero', 'https://googleprojectzero.blogspot.com/feeds/posts/default'],
+    ['news-zdi', 'Zero Day Initiative', 'https://www.zerodayinitiative.com/rss/published/'],
+    ['news-cisa-advisories', 'CISA Advisories', 'https://www.cisa.gov/cybersecurity-advisories/all.xml']
+  ];
+  settings.customSources = Array.isArray(settings.customSources) ? settings.customSources : [];
+  let seededNewsSources = false;
+  for (const [id, name, url] of DEFAULT_THREAT_NEWS_SOURCES) {
+    if (settings.customSources.some(item => item.id === id || item.url === url)) continue;
+    settings.customSources.push({ id, name, url, type: 'RSS / Atom', parser: 'generic-rss', intervalMinutes: 15, enabled: true });
+    seededNewsSources = true;
+  }
+  if (seededNewsSources) saveSettings();
   if (!db || !settings || typeof saveDb !== 'function' || typeof saveSettings !== 'function' || typeof queueImpactScan !== 'function') {
     throw new TypeError('Feed ingestion requires shared database, settings, persistence and impact-scan scheduling dependencies.');
   }
