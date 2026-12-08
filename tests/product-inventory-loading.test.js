@@ -7,20 +7,21 @@ const { readFrontendSource, readServerSource } = require('./helpers/application-
 const frontend = readFrontendSource();
 const server = readServerSource();
 
-test('Product and Inventory tabs reload their own data when selected', () => {
-  assert.match(frontend, /function showModuleTab\(parent,tab\)[\s\S]*?if\(parent==='products'\)[\s\S]*?renderProducts\(\)[\s\S]*?loadInventoryData\(\)/);
-  assert.match(frontend, /async function renderProducts\(\)[\s\S]*?api\('\/api\/products',undefined,'GET',15000\)/);
-  assert.match(frontend, /async function loadInventoryData\(\)[\s\S]*?renderInventoryTable\(\)/);
-  assert.match(frontend, /async function renderInventoryTable\(\)[\s\S]*?api\('\/api\/inventory-items\?'/);
-  assert.match(frontend, /Loading Product Inventory/);
-  assert.match(frontend, /Unable to load Product Inventory/);
+test('React Product and Product Inventory use separate paginated APIs and load their own data', () => {
+  assert.ok(frontend.includes('function ProductsPage({ user })'));
+  assert.ok(frontend.includes('function InventoryPage({ user })'));
+  assert.ok(frontend.includes('api("/api/products"'));
+  assert.ok(frontend.includes('api("/api/inventory-items?"'));
+  assert.ok(frontend.includes('Loading Product Inventory'));
+  assert.ok(frontend.includes('Unable to load Product Inventory'));
+  assert.ok(frontend.includes('api("/api/inventory-analysis-status?ids="'));
 });
 
 test('Product Inventory has a compact team-scoped API independent of dashboard data', () => {
   const routeStart = server.indexOf("if(req.method==='GET'&&u.pathname==='/api/inventory-items')");
   const routeEnd = server.indexOf("if(req.method==='GET'&&u.pathname==='/api/products')", routeStart);
-  assert.ok(routeStart >= 0, 'The dedicated inventory GET route must exist.');
-  assert.ok(routeEnd > routeStart, 'The dedicated route must end before Product Management.');
+  assert.ok(routeStart >= 0);
+  assert.ok(routeEnd > routeStart);
   const route = server.slice(routeStart, routeEnd);
   assert.match(route, /isCrossTeamUser\(a\.user\)/);
   assert.match(route, /userTeamSet\(a\.user\)/);
