@@ -26,6 +26,8 @@ test('configured RSS and custom sources report the current item and position', (
   assert.match(ingestion, /Fetching RSS feed \$\{index\+1\}\/\$\{enabledRssFeeds\.length\}/);
   assert.match(ingestion, /Fetching custom source \$\{index\+1\}\/\$\{enabledCustomSources\.length\}/);
   assert.match(ingestion, /Fetching \$\{source\.name\} details: \$\{completedDetails\}\/\$\{detailRows\.length\}/);
+  assert.match(ingestion, /Math\.min\(4,enabledRssFeeds\.length\)/);
+  assert.match(ingestion, /Math\.min\(4,enabledCustomSources\.length\)/);
 });
 
 test('CVE detail fallback failures are retained in the refresh log', () => {
