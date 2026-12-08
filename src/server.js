@@ -639,7 +639,17 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
    const teams=Array.isArray(dashboard.teams)?dashboard.teams:[];
    const teamById=new Map(teams.map(team=>[String(team.id),team.name||'Unassigned']));
    const remediation=dashboard.remediationSummary||{};
-   const actionable=results.filter(row=>['IMPACTED','LIKELY IMPACTED','VERIFY MATCH'].includes(String(row.verdict||'').toUpperCase()));
+   // Dashboard impact metrics represent affected inventory components, not CVE rows.
+   // Keep CVE-level records intact in Recent Findings and remediation history.
+   const componentKey=row=>{
+    const inventoryId=String(row.inventoryItemId||'').trim();
+    if(inventoryId)return 'inventory:'+inventoryId;
+    const productId=String(row.productId||row.productMasterId||'').trim();
+    const product=productId||norm(row.product||'');
+    const component=norm(row.componentId||row.component||'');
+    return component?'component:'+product+'|'+component:'result:'+String(row.id||'');
+   };
+   const uniqueComponentCount=rows=>new Set(rows.map(componentKey)).size;
    const recentResults=[...results].filter(row=>
     ['IMPACTED','LIKELY IMPACTED','VERIFY MATCH'].includes(String(row.verdict||'').toUpperCase())||row.status==='Verified Patched'
    ).sort((left,right)=>Date.parse(right.updatedAt||0)-Date.parse(left.updatedAt||0)).slice(0,30).map(row=>({
@@ -655,11 +665,12 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
     const status=String(row.status||'Open');
     const verdict=String(row.verdict||'Unknown');
     const key=teamId+'|'+status+'|'+verdict;
-    const item=groupMap.get(key)||{teamId,teamName:teamById.get(teamId)||'Unassigned',status,verdict,count:0};
-    item.count++;
+    const item=groupMap.get(key)||{teamId,teamName:teamById.get(teamId)||'Unassigned',status,verdict,count:0,componentKeys:new Set()};
+    item.componentKeys.add(componentKey(row));
+    item.count=item.componentKeys.size;
     groupMap.set(key,item);
    }
-   const teamStatusSummary=[...groupMap.values()].sort((left,right)=>
+   const teamStatusSummary=[...groupMap.values()].map(({componentKeys,...item})=>item).sort((left,right)=>
     left.teamName.localeCompare(right.teamName)||left.status.localeCompare(right.status)||left.verdict.localeCompare(right.verdict)
    );
 
@@ -737,10 +748,10 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
      advisories:advisories.length,
      critical:advisories.filter(row=>String(row.severity||'').toLowerCase()==='critical'||String(row.priority||'').toLowerCase()==='critical'||(numeric(row.cvss)&&Number(row.cvss)>=9)).length,
      inventoryComponents:Number(inventory.length+onPremInventory.length),
-     impacted:results.filter(row=>String(row.verdict||'').toUpperCase()==='IMPACTED').length,
-     needsReview:results.filter(row=>['LIKELY IMPACTED','VERIFY MATCH'].includes(String(row.verdict||'').toUpperCase())).length,
-     verifiedPatched:Number(remediation.patched??results.filter(row=>row.status==='Verified Patched').length),
-     awaitingVerification:Number((remediation.patchApplied||0)+(remediation.validationPending||0)),
+     impacted:uniqueComponentCount(results.filter(row=>String(row.verdict||'').toUpperCase()==='IMPACTED')),
+     needsReview:uniqueComponentCount(results.filter(row=>['LIKELY IMPACTED','VERIFY MATCH'].includes(String(row.verdict||'').toUpperCase()))),
+     verifiedPatched:uniqueComponentCount(results.filter(row=>String(row.status||'').toLowerCase()==='verified patched')),
+     awaitingVerification:uniqueComponentCount(results.filter(row=>['patch applied','validation pending'].includes(String(row.status||'').toLowerCase()))),
      naComponents:new Set(results.filter(row=>String(row.status||'').trim().toUpperCase()==='N/A').map(row=>{
       const inventoryId=String(row.inventoryItemId||'').trim();
       if(inventoryId)return 'inventory:'+inventoryId;

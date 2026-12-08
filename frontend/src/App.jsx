@@ -669,7 +669,7 @@ function DashboardPage({ user, onNavigate }) {
             <button className="legacy-link-button" type="button" onClick={() => onNavigate("results")}>View all →</button></div>
           <div className="legacy-watchlist-tools latest-findings-tools">
             {isElevated(user) && <label>Team <select value={latestTeamFilter} onChange={event => setLatestTeamFilter(event.target.value)}><option value="">All teams</option>{teams.map(team => <option key={team.id} value={team.id}>{team.name}</option>)}</select></label>}
-            {isElevated(user) && <label>Product <select value={latestProductFilter} onChange={event => setLatestProductFilter(event.target.value)}><option value="">All products</option>{latestProducts.map(product => <option key={product} value={product}>{product}</option>)}</select></label>}
+            <label>Product <select value={latestProductFilter} onChange={event => setLatestProductFilter(event.target.value)}><option value="">All products</option>{latestProducts.map(product => <option key={product} value={product}>{product}</option>)}</select></label>
             <label>Action status <select value={latestStatusFilter} onChange={event => setLatestStatusFilter(event.target.value)}><option value="">All statuses</option>{latestStatuses.map(status => <option key={status} value={status}>{status}</option>)}</select></label>
             <label>Verdict <select value={latestVerdictFilter} onChange={event => setLatestVerdictFilter(event.target.value)}><option value="">All verdicts</option>{latestVerdicts.map(verdict => <option key={verdict} value={verdict}>{verdict}</option>)}</select></label>
             <label>Sort by <select value={latestSort} onChange={event => setLatestSort(event.target.value)}>

@@ -31,10 +31,10 @@ test('Latest Impact Findings are filterable by team and action status', () => {
 });
 
 
-test('Latest impact findings hides organization-wide Team and Product filters from team users', () => {
+test('Latest impact findings scopes Team filter to elevated users and keeps Product filter available to team users', () => {
   const app = readFrontendSource();
   assert.ok(app.includes('{isElevated(user) && <label>Team <select value={latestTeamFilter}'));
-  assert.ok(app.includes('{isElevated(user) && <label>Product <select value={latestProductFilter}'));
+  assert.ok(app.includes('<label>Product <select value={latestProductFilter}'));
   assert.ok(app.includes('function isElevated(user)'));
   assert.ok(app.includes('const latestFindings = latestFindingBase.filter(row =>'));
   assert.ok(app.includes('teamStatusSummary'));
@@ -69,4 +69,19 @@ test('Dashboard includes a distinct N/A components KPI counted by unique invento
   assert.ok(server.includes("naComponents:new Set(results.filter(row=>String(row.status||'').trim().toUpperCase()==='N/A')"));
   assert.ok(server.includes("if(inventoryId)return 'inventory:'+inventoryId"));
   assert.ok(server.includes("return productId||componentId?'component:'"));
+});
+
+
+test('dashboard impact KPIs and team summaries count unique components while retaining CVE findings', () => {
+  const server = readServerSource();
+  const frontend = readFrontendSource();
+  assert.ok(server.includes('const uniqueComponentCount=rows=>new Set(rows.map(componentKey)).size'));
+  assert.ok(server.includes("impacted:uniqueComponentCount(results.filter(row=>String(row.verdict||'').toUpperCase()==='IMPACTED'))"));
+  assert.ok(server.includes("needsReview:uniqueComponentCount(results.filter(row=>['LIKELY IMPACTED','VERIFY MATCH'].includes(String(row.verdict||'').toUpperCase())))"));
+  assert.ok(server.includes('item.componentKeys.add(componentKey(row))'));
+  assert.ok(server.includes("return component?'component:'+product+'|'+component"));
+  assert.ok(server.includes('advisories:advisories.length'));
+  assert.ok(server.includes('const recentResults=[...results]'));
+  assert.ok(frontend.includes('Latest impact findings'));
+  assert.ok(frontend.includes('CVE</th><th>Component</th>'));
 });
