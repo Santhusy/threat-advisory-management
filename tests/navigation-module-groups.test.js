@@ -1,6 +1,6 @@
 'use strict';
 
-const { readFrontendSource } = require('./helpers/application-source');
+const { readFrontendSource, readServerSource } = require('./helpers/application-source');
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 
@@ -37,4 +37,14 @@ test('React page routing uses module components instead of legacy DOM page contr
     'case "inventory": return <ProductManagementPage user={user} initialTab="inventory" />',
     'case "teams": return admin ? <AdministrationPage user={user} initialTab="teams" />'
   ]) assert.ok(app.includes(marker), 'Missing React module route: ' + marker);
+});
+
+test('Analyst Assistant is removed from navigation and React page routing', async () => {
+  const frontend = readFrontendSource();
+  const server = readServerSource();
+  assert.equal(frontend.includes('id: "assistant"'), false);
+  assert.equal(frontend.includes('Analyst Assistant'), false);
+  assert.equal(frontend.includes('AnalystAssistantPage'), false);
+  assert.equal(server.includes('/api/analyst-assistant/'), false);
+  assert.equal(server.includes('createAnalystAssistantService'), false);
 });
