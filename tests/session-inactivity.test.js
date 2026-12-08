@@ -127,6 +127,8 @@ test('session activity refreshes the idle window and inactive sessions are rejec
 test('React workspace contains the five-minute idle timer and cross-tab activity synchronization', () => {
   const app = fs.readFileSync(path.join(process.cwd(), 'frontend/src/App.jsx'), 'utf8');
   const legacy = fs.readFileSync(path.join(process.cwd(), 'src/public/js/01-application-core.js'), 'utf8');
+  const legacyIdle = fs.readFileSync(path.join(process.cwd(), 'src/public/js/14-session-idle-timeout.js'), 'utf8');
+  const legacyIndex = fs.readFileSync(path.join(process.cwd(), 'src/public/index.html'), 'utf8');
   const server = fs.readFileSync(path.join(process.cwd(), 'src/server.js'), 'utf8');
 
   assert.ok(app.includes('SESSION_IDLE_TIMEOUT_MS = 5 * 60 * 1000'));
@@ -135,9 +137,12 @@ test('React workspace contains the five-minute idle timer and cross-tab activity
   assert.ok(app.includes('addEventListener("storage", handleStorageActivity)'));
   assert.ok(app.includes('/api/session/activity'));
   assert.ok(app.includes('signed out automatically after 5 minutes of inactivity'));
-  assert.ok(legacy.includes('SESSION_IDLE_TIMEOUT_MS=5*60*1000'));
-  assert.ok(legacy.includes('/api/session/activity'));
-  assert.ok(legacy.includes('startSessionActivityMonitor'));
+  assert.ok(legacy.includes("new Event('threavise:login')"));
+  assert.ok(legacy.includes("new Event('threavise:logout')"));
+  assert.ok(legacyIdle.includes('IDLE_TIMEOUT_MS=5*60*1000'));
+  assert.ok(legacyIdle.includes('/api/session/activity'));
+  assert.ok(legacyIdle.includes('threavise:login'));
+  assert.ok(legacyIndex.includes('/js/14-session-idle-timeout.js'));
   assert.ok(server.includes("u.pathname==='/api/session/activity'"));
   assert.ok(server.includes('SESSION_IDLE_TIMEOUT_MS+SESSION_ACTIVITY_GRACE_MS'));
 });
