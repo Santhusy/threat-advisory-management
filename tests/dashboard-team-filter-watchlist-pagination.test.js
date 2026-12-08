@@ -99,3 +99,9 @@ test('dashboard summary is restricted to the signed-in user and latest findings 
   assert.ok(app.includes('{latestFindings.length} component(s)'));
   assert.ok(app.includes('row.cves.length - 1'));
 });
+
+test('dashboard component identity prefers product and component over per-finding inventory IDs', () => {
+  const server = readServerSource();
+  assert.ok(server.includes("if(component)return 'component:'+product+'|'+component"));
+  assert.ok(server.includes("String(row.spocId||'')===signedInUserId"));
+});
