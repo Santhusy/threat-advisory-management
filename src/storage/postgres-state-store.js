@@ -145,7 +145,7 @@ function createPostgresStateStore(options = {}) {
         host: url.hostname,
         database: decodeURIComponent(url.pathname.replace(/^\//, '')) || 'postgres',
         role: decodeURIComponent(url.username || ''),
-        pooled: url.hostname.split('.')[0].includes('-pooler')
+        pooled: url.hostname.toLowerCase().includes('pooler')
       };
     } catch {
       return { host: '', database: '', role: '', pooled: false };
