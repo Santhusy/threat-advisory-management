@@ -1669,6 +1669,8 @@ function ReportsPage({ user }) {
       open: snapshot ? metrics.openFindings ?? "Not available" : "Not available",
       critical: snapshot ? metrics.criticalFindings ?? "Not available" : "Not available",
       high: snapshot ? metrics.highFindings ?? "Not available" : "Not available",
+      slaOverdue: snapshot ? metrics.slaOverdue ?? "Not available" : "Not available",
+      slaDueSoon: snapshot ? metrics.slaDueSoon ?? "Not available" : "Not available",
       snapshotDate: snapshot?.date || "Not available"
     };
   });
@@ -1679,21 +1681,21 @@ function ReportsPage({ user }) {
       ["Inventory Health Metric", "Value"], ["Total inventory records", inventory.length], ["Complete records", complete],
       ["Incomplete records", incomplete], ["Data completeness", completeness + "%"], ["Potential duplicate records", duplicateGroups.reduce((sum, item) => sum + item.records - 1, 0)],
       ["Not updated in 90 days", staleInventory], ["Missing update date", inventoryWithoutDate], ["Missing CPE", missingCpe], ["Missing PURL", missingPurl], ["Missing both CPE and PURL", missingIdentifiers], ["Missing SPOC / owner", missingSpoc], ["End of support passed", lifecycleCounts.expired], ["End of support due within 90 days", lifecycleCounts.upcoming], ["Lifecycle date not provided", lifecycleCounts.unknown], [""], ["Missing field", "Records"], ...missingFields,
-      [""], ["Team", "Inventory records"], ...teamInventoryCounts, [""], ["Period", "Total", "Complete", "Incomplete", "Completeness", "Potential duplicates", "Snapshot date"],
+      [""], ["Team", "Inventory records"], ...teamInventoryCounts, [""], ["Period", "Total", "Complete", "Incomplete", "Completeness", "Potential duplicates", "EOL passed", "EOL due within 90 days", "Missing CPE/PURL", "Missing SPOC", "Snapshot date"],
       ...inventoryHistory.map(item => [item.period, item.total, item.complete, item.incomplete, item.completeness, item.duplicates, item.eolExpired, item.eolUpcoming, item.missingIdentifiers, item.missingSpoc, item.snapshotDate]),
       [""], ["Product", "Component", "Version", "Environment", "Team", "Updated"],
       ...inventory.map(row => [row.product || row.productId, row.component, row.version, row.environment, teams.find(team => team.id === row.teamId)?.name || row.teamId, row.updatedAt || row.versionUpdatedAt])
     ]
     : report === "trends"
-      ? [["Period", "New findings recorded", "Verified patched events", "Open backlog", "Critical", "High", "Snapshot date"],
-        ...trendHistory.map(item => [item.period, item.identified, item.patched, item.open, item.critical, item.high, item.snapshotDate])]
+      ? [["Period", "New findings recorded", "Verified patched events", "Open backlog", "Critical", "High", "SLA overdue", "SLA due soon", "Snapshot date"],
+        ...trendHistory.map(item => [item.period, item.identified, item.patched, item.open, item.critical, item.high, item.slaOverdue, item.slaDueSoon, item.snapshotDate])]
       : [
         ["Security Posture Metric", "Value"], ["Identified / affected", identified.length], ["Tracked affected + patched", rows.length],
         ["Critical findings", critical], ["High findings", high], ["Open / actionable findings", active.length],
         ["Verified patched findings", rows.filter(row => String(row.status || "").toLowerCase() === "verified patched").length],
         ["CISA KEV findings", kevCount], ["High EPSS findings (>=0.10)", highEpss], ["SLA overdue", slaSummary.find(item => item[0] === "Overdue")?.[1] || 0], ["SLA due soon", slaSummary.find(item => item[0] === "Due Soon")?.[1] || 0], ["SLA paused", slaSummary.find(item => item[0] === "Paused")?.[1] || 0], ["Pending exceptions", pendingExceptions], ["Approved active exceptions", approvedExceptions], ["Findings older than 30 days", agingSummary[0][1]], ["Findings older than 60 days", agingSummary[1][1]], ["Findings older than 90 days", agingSummary[2][1]], [""], ["Severity", "Findings"], ...severityRows,
         [""], ["Team", "Findings"], ...teamCounts, [""], ["Product", "Findings"], ...productCounts,
-        [""], ["Period", "Tracked", "Identified", "Critical", "High", "Open", "Verified patched", "KEV", "High EPSS", "Snapshot date"],
+        [""], ["Period", "Tracked", "Identified", "Critical", "High", "Open", "Verified patched", "KEV", "High EPSS", "SLA overdue", "SLA due soon", "Snapshot date"],
         ...postureHistory.map(item => [item.period, item.total, item.identified, item.critical, item.high, item.open, item.patched, item.kev, item.epss, item.slaOverdue, item.slaDueSoon, item.snapshotDate]),
         [""], ["CVE", "Product", "Component", "Severity", "CVSS", "EPSS", "Verdict", "Status"],
         ...rows.map(row => [row.cve || row.advisoryId, row.product, row.component, severityOf(row), row.cvss ?? advisoryFor(row).cvss, row.epss ?? advisoryFor(row).epss, row.verdict, row.status])
@@ -1806,7 +1808,7 @@ function ReportsPage({ user }) {
             {trendChart}
           </Card>
           <Card title="Period-end vulnerability position" description="The last eligible daily snapshot in each period; no backlog values are estimated.">
-            <DataTable columns={[{ key: "period", label: "Period" }, { key: "open", label: "Open backlog" }, { key: "critical", label: "Critical" }, { key: "high", label: "High" }, { key: "snapshotDate", label: "Snapshot date" }]} rows={trendHistory} />
+            <DataTable columns={[{ key: "period", label: "Period" }, { key: "open", label: "Open backlog" }, { key: "critical", label: "Critical" }, { key: "high", label: "High" }, { key: "slaOverdue", label: "SLA overdue" }, { key: "slaDueSoon", label: "SLA due soon" }, { key: "snapshotDate", label: "Snapshot date" }]} rows={trendHistory} />
           </Card>
           <Card title="Period-wise trend details" description={"Audit event counts and saved snapshot metrics · " + dateRange.from + " to " + dateRange.to}>
             <DataTable columns={[{ key: "period", label: "Period" }, { key: "identified", label: "New findings" }, { key: "patched", label: "Verified patched" }, { key: "open", label: "Open backlog" }, { key: "critical", label: "Critical" }, { key: "high", label: "High" }, { key: "snapshotDate", label: "Snapshot date" }]} rows={trendHistory} />
