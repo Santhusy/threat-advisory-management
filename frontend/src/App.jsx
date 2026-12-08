@@ -10,6 +10,7 @@ const NAV_ITEMS = [
   { id: "feeds", label: "Threat Feeds", icon: "↻", admin: true },
   { id: "sources", label: "Source Catalog", icon: "◎", admin: true },
   { id: "notifications", label: "Notifications & Reminders", icon: "✉", admin: true },
+  { id: "sla-exceptions", label: "SLA Exceptions", icon: "◷", admin: true },
   { id: "priority", label: "Risk Prioritization", icon: "⚑", admin: true },
   { id: "teams", label: "Team Management", icon: "◫", admin: true },
   { id: "reports", label: "Reports", icon: "▥", admin: true },
