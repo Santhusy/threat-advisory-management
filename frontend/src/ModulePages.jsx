@@ -739,6 +739,9 @@ function ImpactResultsPage({ user }) {
   const [historyItems, setHistoryItems] = useState([]);
   const [historyBusy, setHistoryBusy] = useState(false);
   const [historyError, setHistoryError] = useState("");
+  const [exceptionReason, setExceptionReason] = useState("");
+  const [exceptionExpiry, setExceptionExpiry] = useState("");
+  const [exceptionBusy, setExceptionBusy] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
   const requestSequence = useRef(0);
   const writable = canEdit(user);
@@ -830,6 +833,37 @@ function ImpactResultsPage({ user }) {
       setRefreshKey(value => value + 1);
     } catch (requestError) { setError(shortError(requestError)); }
     finally { setBusyRowId(""); }
+  }
+
+  async function requestSlaException() {
+    if (!selectedFinding) return;
+    setExceptionBusy(true); setError(""); setNotice("");
+    try {
+      await api("/api/remediation/exception", { method: "POST", body: { resultId: selectedFinding.id, reason: exceptionReason, expiresAt: exceptionExpiry ? new Date(exceptionExpiry + "T23:59:59").toISOString() : "" } });
+      setNotice("SLA exception request submitted for Admin review.");
+      setExceptionReason(""); setExceptionExpiry(""); setRefreshKey(value => value + 1);
+      const latest = await api("/api/impact-results?" + queryString({ q: query, verdict, teamId, page, pageSize, sort: sortValue.split("-")[0], direction: sortValue.split("-")[1] }));
+      const updated = (latest.items || []).find(item => item.id === selectedFinding.id);
+      if (updated) setSelectedFinding(updated);
+      const history = await api("/api/remediation/history?resultId=" + encodeURIComponent(selectedFinding.id));
+      setHistoryItems(history.items || []);
+    } catch (requestError) { setError(shortError(requestError)); }
+    finally { setExceptionBusy(false); }
+  }
+
+  async function decideSlaException(decision) {
+    if (!selectedFinding) return;
+    const reason = window.prompt("Enter the reason for " + decision + "ing this SLA exception:");
+    if (!reason || reason.trim().length < 5) return;
+    setExceptionBusy(true); setError(""); setNotice("");
+    try {
+      const response = await api("/api/admin/remediation-exceptions/" + encodeURIComponent(selectedFinding.id), { method: "POST", body: { decision, reason: reason.trim() } });
+      setSelectedFinding(value => ({ ...value, sla: { ...(value?.sla || {}), state: decision === "approve" ? "Paused" : value?.sla?.state || "On Track" }, slaException: response.exception }));
+      setNotice("SLA exception " + (decision === "approve" ? "approved" : "rejected") + ".");
+      const history = await api("/api/remediation/history?resultId=" + encodeURIComponent(selectedFinding.id));
+      setHistoryItems(history.items || []); setRefreshKey(value => value + 1);
+    } catch (requestError) { setError(shortError(requestError)); }
+    finally { setExceptionBusy(false); }
   }
 
   async function exportResults() {
@@ -965,7 +999,7 @@ function ImpactResultsPage({ user }) {
                 <th>CVSS</th><th>EPSS</th><th>EPSS percentile</th><th>CISA KEV</th><th>Priority</th>
                 <th>Matched item</th><th>Version check</th><th>Verdict</th><th>Details</th>
                 <th>Assigned team</th><th>Assigned SPOC / assignee</th><th>Patch verification</th>
-                <th>Patched version</th><th>Action status</th><th>Comment / update</th><th>Save</th>
+                <th>Remediation SLA</th><th>Patched version</th><th>Action status</th><th>Comment / update</th><th>Save</th>
               </tr></thead>
               <tbody>{result.items.map(row => {
                 const draft = findingDraft(row);
@@ -982,6 +1016,7 @@ function ImpactResultsPage({ user }) {
                     <td><button type="button" className="text-button" onClick={() => showDetails(row)}>View details</button></td>
                     <td>{teamLabel(row)}</td><td>{assigneeLabel(row)}</td>
                     <td><div>{row.patchVerificationStatus || "Not submitted"}</div><small className="impact-vendor-fixed">Vendor fixed: {row.fixed || "Unknown"}</small></td>
+                    <td><StatusTag value={row.sla?.state || "Unconfigured"} /><small className="impact-vendor-fixed">{row.sla?.dueAt ? "Due: " + dateLabel(row.sla.dueAt).split(",")[0] : "Due date unavailable"}</small></td>
                     <td><input className="impact-inline-input" aria-label={"Patched version for " + (row.cve || row.id)} disabled={!writable} value={draft.patchedVersion} onChange={event => updateDraft(row, "patchedVersion", event.target.value)} placeholder="Patched version" /></td>
                     <td><select className="impact-inline-select" aria-label={"Remediation status for " + (row.cve || row.id)} disabled={!writable} value={draft.status} onChange={event => updateDraft(row, "status", event.target.value)}>
                       {availableStatuses.map(status => <option key={status} value={status} disabled={status === "Verified Patched"}>{status}</option>)}
@@ -1016,6 +1051,7 @@ function ImpactResultsPage({ user }) {
               <div><span>Inventory version</span><strong>{selectedFinding.version || "Not provided"}</strong></div>
               <div><span>Team-reported patched version</span><strong>{selectedFinding.patchedVersion || "Not reported"}</strong></div>
               <div><span>Patch verification</span><strong>{selectedFinding.patchVerificationStatus || selectedFinding.status || "Not submitted"}</strong></div>
+              <div><span>Remediation SLA</span><strong>{selectedFinding.sla?.state || "Unconfigured"}{selectedFinding.sla?.dueAt ? " · Due " + dateLabel(selectedFinding.sla.dueAt) : ""}</strong></div>
               <div><span>Affected versions</span><strong>{selectedFinding.affected || "Not available"}</strong></div>
               <div><span>Fixed version</span><strong>{selectedFinding.fixed || "Not available"}</strong></div>
               <div><span>Exploitation status</span><strong>{kevLabel(selectedFinding.kev) === "Yes" ? "Listed in CISA KEV" : "No KEV listing recorded"}</strong></div>
@@ -1027,6 +1063,19 @@ function ImpactResultsPage({ user }) {
                 {(selectedFinding.references || []).filter(reference => /^https?:\/\//i.test(reference?.url || "")).map((reference, index) => <p key={reference.url + index}><a href={reference.url} target="_blank" rel="noopener noreferrer">{reference.name || reference.url} ↗</a>{reference.tags?.length ? " · " + reference.tags.join(", ") : ""}</p>)}
               </div>
               <div className="impact-detail-wide"><span>Latest scan assessment</span><p>{selectedFinding.versionCheck || "—"}</p><StatusTag value={selectedFinding.verdict || "Unknown"} /></div>
+              <div className="impact-detail-wide"><span>SLA exception management</span>
+                {selectedFinding.slaException?.status === "Pending" ? <>
+                  <p>Pending Admin review · Expires {dateLabel(selectedFinding.slaException.expiresAt)} · Reason: {selectedFinding.slaException.reason}</p>
+                  {elevated(user) && <div className="table-actions"><button type="button" className="primary-button" disabled={exceptionBusy} onClick={() => decideSlaException("approve")}>Approve exception</button><button type="button" className="secondary-button" disabled={exceptionBusy} onClick={() => decideSlaException("reject")}>Reject exception</button></div>}
+                </> : selectedFinding.slaException?.status === "Approved" ? <p>Approved until {dateLabel(selectedFinding.slaException.expiresAt)} · {selectedFinding.slaException.decisionReason || selectedFinding.slaException.reason}</p> : selectedFinding.slaException?.status === "Rejected" ? <p>Rejected · {selectedFinding.slaException.decisionReason || "No decision reason recorded."}</p> : <>
+                  <p>Request a time-limited exception when remediation cannot meet the assigned SLA. Admin approval pauses the SLA until expiry.</p>
+                  {writable && <div className="module-form">
+                    <Field label="Exception reason"><input value={exceptionReason} onChange={event => setExceptionReason(event.target.value)} placeholder="Explain the business or technical reason" /></Field>
+                    <Field label="Exception expiry"><input type="date" min={dateInput(new Date())} value={exceptionExpiry} onChange={event => setExceptionExpiry(event.target.value)} /></Field>
+                    <div className="field-wide"><button type="button" className="secondary-button" disabled={exceptionBusy || exceptionReason.trim().length < 10 || !exceptionExpiry} onClick={requestSlaException}>{exceptionBusy ? "Submitting…" : "Request SLA exception"}</button></div>
+                  </div>}
+                </>}
+              </div>
               <div className="impact-detail-wide"><span>Remediation audit trail</span>
                 {historyBusy ? <ModuleLoading label="Loading remediation history…" /> : historyError ? <div className="error-banner" role="alert">{historyError}</div> : historyItems.length ? <div className="impact-history-list">
                   {historyItems.map((item, index) => <article key={item.id || index}>
@@ -1538,6 +1587,8 @@ function AdministrationPage({ user, initialTab = "users" }) {
   const [storageHealth, setStorageHealth] = useState(null);
   const [healthBusy, setHealthBusy] = useState(false);
   const [testRecipient, setTestRecipient] = useState("");
+  const [slaPolicy, setSlaPolicy] = useState({ Critical: 1, High: 7, Medium: 30, Low: 90 });
+  const [slaPolicyBusy, setSlaPolicyBusy] = useState(false);
   const superAdmin = String(user?.role || "").toLowerCase() === "superadmin";
 
   const load = useCallback(async () => {
@@ -1545,8 +1596,10 @@ function AdministrationPage({ user, initialTab = "users" }) {
     try {
       const requests = [api("/api/users")];
       if (superAdmin) requests.push(api("/api/admin/auth-config"));
+      if (superAdmin && initialTab === "settings") requests.push(api("/api/admin/remediation-sla-policy"));
       const values = await Promise.all(requests);
       setUsers(values[0]?.users || []); setTeams(values[0]?.teams || []);
+      if (superAdmin && initialTab === "settings" && values[2]?.policy) setSlaPolicy(values[2].policy);
       if (superAdmin) { setAuth(values[1]); setAuthForm(values[1]); }
     } catch (requestError) { setError(shortError(requestError)); }
     finally { setLoading(false); }
@@ -1629,6 +1682,15 @@ function AdministrationPage({ user, initialTab = "users" }) {
     } catch (requestError) { setError(shortError(requestError)); }
     finally { setBusy(false); }
   }
+  async function saveSlaPolicy(event) {
+    event.preventDefault(); setSlaPolicyBusy(true); setError(""); setNotice("");
+    try {
+      const result = await api("/api/admin/remediation-sla-policy", { method: "POST", body: { policy: Object.fromEntries(Object.entries(slaPolicy).map(([key, value]) => [key, Number(value)])) } });
+      setSlaPolicy(result.policy); setNotice("Remediation SLA policy saved.");
+    } catch (requestError) { setError(shortError(requestError)); }
+    finally { setSlaPolicyBusy(false); }
+  }
+
   async function saveAuth(event) {
     event.preventDefault(); setBusy(true); setError("");
     const body = {
@@ -1681,6 +1743,12 @@ function AdministrationPage({ user, initialTab = "users" }) {
         ]} rows={teams} empty="No teams found." />}
       </Card>}
       {tab === "settings" && superAdmin && <>
+        <Card title="Remediation SLA policy" description="Set the maximum remediation target in calendar days for each severity. Changes apply to newly identified findings; existing due dates are preserved.">
+          <form className="module-form" onSubmit={saveSlaPolicy}>
+            {["Critical", "High", "Medium", "Low"].map(severity => <Field key={severity} label={severity + " severity target (days)"}><input type="number" min="1" max="365" step="1" required value={slaPolicy[severity] ?? ""} onChange={event => setSlaPolicy(value => ({ ...value, [severity]: event.target.value }))} /></Field>)}
+            <div className="field-wide"><FormActions busy={slaPolicyBusy} onCancel={load} saveLabel="Save SLA policy" /></div>
+          </form>
+        </Card>
         <Card title="Database & storage health" description="Probe the configured Prisma Postgres connection without modifying any records."
           actions={<button type="button" className="secondary-button" onClick={checkStorageHealth} disabled={healthBusy}>{healthBusy ? "Checking…" : "Check connection"}</button>}>
           {storageHealth ? <div className="details-grid"><div><span>Connection</span><strong>{storageHealth.connected ? "Connected" : "Not connected"}</strong></div><div><span>Mode</span><strong>{storageHealth.storageMode || storageHealth.mode || "—"}</strong></div><div><span>Last persisted</span><strong>{dateLabel(storageHealth.lastPersistedAt)}</strong></div><div><span>Reconnect count</span><strong>{storageHealth.reconnectCount ?? "—"}</strong></div></div> : <div className="subtle-note">Not checked yet.</div>}
