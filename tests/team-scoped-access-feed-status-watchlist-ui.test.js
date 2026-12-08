@@ -39,3 +39,16 @@ test('React watchlist supports EPSS and CVSS sorting and responsive rendering', 
     'watchPageSize', 'watchPage', '@media(max-width:950px)'
   ]) assert.ok(frontend.includes(marker), 'Missing React watchlist behavior: ' + marker);
 });
+
+
+test('Impact findings supports action-status sorting for team-scoped and elevated users', () => {
+  const frontend = readFrontendSource();
+  const server = readServerSource();
+  assert.ok(frontend.includes('value="status-asc">Action status: A to Z'));
+  assert.ok(frontend.includes('value="status-desc">Action status: Z to A'));
+  assert.ok(server.includes("sort:String(u.searchParams.get('sort')||'updated_at')"));
+  assert.ok(server.includes("queryOptions.sort==='status'"));
+  assert.ok(server.includes("normalizeStatus(left.status).localeCompare(normalizeStatus(right.status)"));
+  assert.ok(server.includes("['epss','cvss','updated_at','status'].includes(String(options.sort || ''))"));
+  assert.ok(server.includes("LOWER(CASE WHEN status IN ('Patched','Validation Pending') THEN 'Patch Applied' ELSE COALESCE(status,'Open') END)"));
+});
