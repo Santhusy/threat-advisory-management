@@ -66,9 +66,11 @@ test('Dashboard includes a distinct N/A components KPI counted by unique invento
   const server = readServerSource();
   assert.ok(app.includes('<label>N/A components</label><strong>{metric(summary.naComponents)}</strong>'));
   assert.ok(app.includes('{[1, 2, 3, 4, 5, 6, 7].map(item =>'));
-  assert.ok(server.includes("naComponents:new Set(results.filter(row=>String(row.status||'').trim().toUpperCase()==='N/A')"));
-  assert.ok(server.includes("if(inventoryId)return 'inventory:'+inventoryId"));
-  assert.ok(server.includes("return productId||componentId?'component:'"));
+  assert.ok(server.includes('const currentInventoryIds=new Set([...inventory,...onPremInventory]'));
+  assert.ok(server.includes('currentInventoryIds.has(inventoryId)'));
+  assert.ok(server.includes("String(row.status||'').trim().toUpperCase()==='N/A'"));
+  assert.ok(server.includes(".map(row=>'inventory:'+String(row.inventoryItemId).trim())"));
+  assert.ok(server.includes('Historical/orphaned results remain available in Impact Results'));
 });
 
 
