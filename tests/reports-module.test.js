@@ -191,6 +191,7 @@ test('legacy Patched remediation status is normalized to Patch Applied', () => {
 
 
 test('Reports navigation is available to team roles and legacy status is not offered as a duplicate', () => {
+  const app = frontend.slice(frontend.indexOf('const NAV_ITEMS'), frontend.indexOf('const EMPTY_SUMMARY'));
   assert.ok(app.includes('{ id: "reports", label: "Reports", icon: "▥" }'));
   assert.ok(!app.includes('{ id: "reports", label: "Reports", icon: "▥", admin: true }'));
   assert.ok(frontend.includes('case "reports": return <ReportsPage user={user} />;'));
