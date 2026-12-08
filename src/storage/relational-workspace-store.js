@@ -371,39 +371,73 @@ function createRelationalWorkspaceStore() {
     const search = String(options.search || '').trim().toLowerCase();
     const page = Math.max(1, Number(options.page) || 1);
     const pageSize = Math.min(200, Math.max(1, Number(options.pageSize) || 50));
-    const offset = (page - 1) * pageSize;
     const sort = ['epss','cvss','updated_at','status'].includes(String(options.sort || '')) ? String(options.sort) : 'updated_at';
     const direction = String(options.direction || '').toLowerCase() === 'asc' ? 'asc' : 'desc';
-    const countRows = await executor`
-      SELECT COUNT(*)::integer AS total
-      FROM threavise_impact_results
-      WHERE (${includeAll} OR team_id = ANY(${teamIds}::text[]))
-        AND (${teamId} = '' OR team_id = ${teamId})
-        AND (${verdict} = '' OR verdict = ${verdict})
-        AND (${status} = '' OR COALESCE(status, 'Open') = ${status})
-        AND (${search} = '' OR LOWER(cve) LIKE '%' || ${search} || '%' OR LOWER(component) LIKE '%' || ${search} || '%' OR LOWER(product) LIKE '%' || ${search} || '%' OR LOWER(matched) LIKE '%' || ${search} || '%')
-    `;
+
+    // Fetch all rows in the caller's authorized team scope before grouping.
+    // Filtering and pagination happen after grouping so a component cannot be
+    // split across pages and a CVE search still returns its complete group.
     const rows = await executor`
       SELECT payload
       FROM threavise_impact_results
       WHERE (${includeAll} OR team_id = ANY(${teamIds}::text[]))
         AND (${teamId} = '' OR team_id = ${teamId})
-        AND (${verdict} = '' OR verdict = ${verdict})
-        AND (${status} = '' OR COALESCE(status, 'Open') = ${status})
-        AND (${search} = '' OR LOWER(cve) LIKE '%' || ${search} || '%' OR LOWER(component) LIKE '%' || ${search} || '%' OR LOWER(product) LIKE '%' || ${search} || '%' OR LOWER(matched) LIKE '%' || ${search} || '%')
-      ORDER BY
-        CASE WHEN ${sort} = 'epss' AND ${direction} = 'asc' THEN epss END ASC NULLS LAST,
-        CASE WHEN ${sort} = 'epss' AND ${direction} = 'desc' THEN epss END DESC NULLS LAST,
-        CASE WHEN ${sort} = 'cvss' AND ${direction} = 'asc' THEN cvss END ASC NULLS LAST,
-        CASE WHEN ${sort} = 'cvss' AND ${direction} = 'desc' THEN cvss END DESC NULLS LAST,
-        CASE WHEN ${sort} = 'updated_at' AND ${direction} = 'asc' THEN updated_at END ASC,
-        CASE WHEN ${sort} = 'updated_at' AND ${direction} = 'desc' THEN updated_at END DESC,
-        CASE WHEN ${sort} = 'status' AND ${direction} = 'asc' THEN LOWER(CASE WHEN status IN ('Patched','Validation Pending') THEN 'Patch Applied' ELSE COALESCE(status,'Open') END) END ASC,
-        CASE WHEN ${sort} = 'status' AND ${direction} = 'desc' THEN LOWER(CASE WHEN status IN ('Patched','Validation Pending') THEN 'Patch Applied' ELSE COALESCE(status,'Open') END) END DESC,
-        sort_order DESC, id
-      LIMIT ${pageSize} OFFSET ${offset}
+      ORDER BY updated_at DESC, sort_order DESC, id
     `;
-    return { items: rows.map(row => row.payload), total: Number(countRows[0]?.total) || 0, page, pageSize };
+    const records = rows.map(row => row.payload).filter(Boolean);
+    const normalize = value => String(value || '').trim().toLowerCase().replace(/\\s+/g, ' ');
+    const groups = new Map();
+    for (const record of records) {
+      const team = String(record.teamId || '');
+      const product = normalize(record.product);
+      const component = normalize(record.component);
+      const fallback = String(record.inventoryItemId || record.inventoryId || record.id || '');
+      const identity = product && component ? team + '|product:' + product + '|component:' + component
+        : team + '|fallback:' + fallback;
+      if (!groups.has(identity)) groups.set(identity, []);
+      groups.get(identity).push(record);
+    }
+    let grouped = [...groups.entries()].map(([key, findings]) => {
+      findings.sort((a,b) => new Date(b.updatedAt || 0).getTime() - new Date(a.updatedAt || 0).getTime());
+      const representative = findings[0];
+      const cves = [...new Set(findings.map(row => String(row.cve || row.advisoryId || '').trim()).filter(Boolean))].sort();
+      const statuses = [...new Set(findings.map(row => String(row.status || 'Open')))];
+      const verdicts = [...new Set(findings.map(row => String(row.verdict || 'Unknown')))];
+      return {
+        ...representative,
+        id: 'component-group:' + key,
+        cves,
+        findings,
+        findingCount: findings.length,
+        status: statuses.length === 1 ? statuses[0] : 'Multiple',
+        verdict: verdicts.length === 1 ? verdicts[0] : 'Multiple'
+      };
+    });
+    if (verdict) grouped = grouped.filter(group => group.findings.some(row => String(row.verdict || '') === verdict));
+    if (status) grouped = grouped.filter(group => group.findings.some(row => String(row.status || 'Open') === status));
+    if (search) grouped = grouped.filter(group => group.findings.some(row =>
+      [row.cve,row.advisoryId,row.component,row.product,row.matched].join(' ').toLowerCase().includes(search)
+    ));
+    const metric = (group, field) => {
+      const values = group.findings.map(row => Number(row[field])).filter(Number.isFinite);
+      if (!values.length) return null;
+      return direction === 'asc' ? Math.min(...values) : Math.max(...values);
+    };
+    grouped.sort((a,b) => {
+      let comparison = 0;
+      if (sort === 'epss' || sort === 'cvss') {
+        const left = metric(a, sort), right = metric(b, sort);
+        comparison = (left ?? (direction === 'asc' ? Infinity : -Infinity)) - (right ?? (direction === 'asc' ? Infinity : -Infinity));
+      } else if (sort === 'status') {
+        comparison = String(a.status).localeCompare(String(b.status), undefined, {sensitivity:'base'});
+      } else {
+        comparison = new Date(a.updatedAt || 0).getTime() - new Date(b.updatedAt || 0).getTime();
+      }
+      return direction === 'asc' ? comparison : -comparison;
+    });
+    const total = grouped.length;
+    const offset = (page - 1) * pageSize;
+    return { items: grouped.slice(offset, offset + pageSize), total, page, pageSize };
   }
 
   async function initialize(tx, legacySnapshot) {
