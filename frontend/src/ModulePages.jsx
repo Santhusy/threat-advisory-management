@@ -1335,8 +1335,10 @@ function TeamReportsPage({ user }) {
   const teams = data?.teams || [];
   const inventory = data?.inventory || [];
   const products = data?.products || [];
+  const productNameForFilter = (row, productList) => productList.find(product => String(product.id) === String(row.productId || row.productMasterId || ""))?.name || row.product || "";
+  const selectedProductName = products.find(product => String(product.id) === productFilter)?.name || "";
   const visibleRows = inventory.filter(row =>
-    (!productFilter || String(row.productId || row.productMasterId || row.product || "") === productFilter) &&
+    (!productFilter || String(row.productId || row.productMasterId || "") === productFilter || productNameForFilter(row, products) === selectedProductName) &&
     (!environmentFilter || String(row.environment || "") === environmentFilter) &&
     (!search || [row.product, row.component, row.version, row.environment].join(" ").toLowerCase().includes(search.toLowerCase()))
   );
