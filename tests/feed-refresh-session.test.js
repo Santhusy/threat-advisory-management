@@ -12,12 +12,14 @@ test('React API transport retains the session token on transient network and ser
   assert.ok(api.includes('if (token) headers.authorization = "Bearer " + token'));
   assert.ok(api.includes('credentials: "same-origin"'));
   assert.ok(api.includes('if (!response.ok)'));
-  assert.equal(api.includes('localStorage.removeItem'), false);
+  const requestImplementation = api.slice(0, api.indexOf('export function saveToken'));
+  assert.equal(requestImplementation.includes('clearToken'), false, 'transient API failures must not clear the session token');
+  assert.ok(api.includes('export function clearToken()'), 'explicit logout must retain a dedicated token-clearing helper');
   assert.ok(app.includes('clearToken()'));
   assert.ok(app.includes('api("/api/session/activity"'));
 });
 
-test('React feed and scan status use the API client and EPSS refresh remains locally bounded', () => {
+test('React feed and inventory-analysis status use the API client and EPSS refresh remains locally bounded', () => {
   const frontend = readFrontendSource();
   const server = readServerSource();
   const feedIngestion = readServiceSource('feed-ingestion.js');
@@ -26,7 +28,7 @@ test('React feed and scan status use the API client and EPSS refresh remains loc
   assert.ok(start >= 0 && end > start);
   const sync = feedIngestion.slice(start, end);
   assert.ok(frontend.includes('api("/api/feeds/status"'));
-  assert.ok(frontend.includes('api("/api/scan/status"'));
+  assert.ok(frontend.includes('api("/api/inventory-analysis-status?ids="'));
   assert.ok(sync.includes("URLS.epss+'?cve='"));
   assert.ok(sync.includes('batch.join'));
   assert.ok(sync.includes('AbortSignal.timeout(30000)'));
