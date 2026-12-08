@@ -971,7 +971,7 @@ async function startServer(){
  });
  feedRefreshScheduler=createFeedRefreshScheduler({getSettings:()=>settings,saveSettings,isFeedRunBusy:()=>feedRunBusy||!!inventoryImpactWorker?.isActive(),setFeedRunBusy:value=>{feedRunBusy=!!value},beginFeedRefreshStatus,finishFeedRefreshStatus,setFeedRefreshPhase,runAllFeeds,syncEpssScores,getImpactScanScheduler:()=>impactScanScheduler});
  feedRefreshScheduler.configureDailyEpssSync();
- feedRefreshScheduler.configureAutoRefresh();
+ feedRefreshScheduler.configureAutoRefresh({runImmediately:true});
  // Bind the HTTP port before running potentially large startup backfills. AIC Cloud
  // expects the process to listen promptly; queueing thousands of legacy inventory
  // components must not hold the service outside its health-check window.
