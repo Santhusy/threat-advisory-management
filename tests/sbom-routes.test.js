@@ -23,7 +23,7 @@ function makeContext({ method = 'GET', url, values = {}, db = {}, elevated = fal
 const sample = {
   bomFormat: 'CycloneDX', specVersion: '1.6',
   metadata: { component: { name: 'Payments API' } },
-  components: [{ type: 'library', name: 'express', version: '4.18.2', purl: 'pkg:npm/express@4.18.2' }]
+  components: [{ type: 'library', name: 'express', version: '4.18.2', purl: 'pkg:npm/express@4.18.2', hashes: [{ alg: 'SHA-256', content: 'd'.repeat(64) }] }]
 };
 
 test('SBOM import adds components to the selected product and queues impact analysis', async () => {
@@ -36,6 +36,9 @@ test('SBOM import adds components to the selected product and queues impact anal
   assert.equal(db.inventory.length, 1);
   assert.equal(db.inventory[0].purl, 'pkg:npm/express@4.18.2');
   assert.equal(db.inventory[0].teamId, 'team-1');
+  assert.deepEqual(db.inventory[0].hashes, [{ algorithm: 'SHA-256', content: 'd'.repeat(64) }]);
+  assert.equal(db.sbomDocuments[0].componentsWithHashes, 1);
+  assert.equal(db.sbomDocuments[0].hashCount, 1);
   assert.equal(ctx.queued.length, 1);
   assert.equal(db.sbomDocuments.length, 1);
   assert.equal(db.auditLog[0].event, 'SBOM imported');

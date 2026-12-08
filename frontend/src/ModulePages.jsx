@@ -1782,7 +1782,7 @@ function ReportsPage({ user }) {
             </Card>
           </div>
           <Card title="SBOM inventory coverage" description="Components imported from CycloneDX or SPDX documents and retained in the product inventory.">
-            <DataTable columns={[{ key: "name", label: "SBOM" }, { key: "format", label: "Format" }, { key: "product", label: "Product" }, { key: "importedCount", label: "Imported" }, { key: "duplicateCount", label: "Duplicates skipped" }, { key: "importedAt", label: "Imported at", render: row => dateLabel(row.importedAt) }]} rows={sbomDocuments.slice(0, 50)} empty="No SBOM documents have been imported." />
+            <DataTable columns={[{ key: "name", label: "SBOM" }, { key: "format", label: "Format" }, { key: "product", label: "Product" }, { key: "importedCount", label: "Imported" }, { key: "duplicateCount", label: "Duplicates skipped" }, { key: "componentsWithHashes", label: "Components with hashes" }, { key: "hashCount", label: "Stored hashes" }, { key: "importedAt", label: "Imported at", render: row => dateLabel(row.importedAt) }]} rows={sbomDocuments.slice(0, 50)} empty="No SBOM documents have been imported." />
           </Card>
           <Card title="Component support lifecycle" description="Lifecycle is evaluated only when an EOL or end-of-support date is recorded. Unknown means the inventory record has no usable lifecycle date.">
             <DataTable columns={[{ key: "product", label: "Product" }, { key: "component", label: "Component" }, { key: "version", label: "Version" }, { key: "lifecycleDate", label: "Lifecycle date" }, { key: "state", label: "Support status" }]} rows={lifecycleRows.slice(0, 100)} empty="No inventory records are available." />

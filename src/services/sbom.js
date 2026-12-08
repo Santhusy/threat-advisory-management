@@ -16,6 +16,17 @@ function normalizeCpe(value) {
   return cpe.startsWith('cpe:2.3:') || cpe.startsWith('cpe:/') ? cpe : '';
 }
 
+function normalizeHashes(values) {
+  return (Array.isArray(values) ? values : []).map(item => {
+    const rawAlgorithm = clean(item?.alg || item?.algorithm, 30).toUpperCase();
+    const algorithm = ({ SHA1: 'SHA-1', SHA256: 'SHA-256', SHA384: 'SHA-384', SHA512: 'SHA-512' })[rawAlgorithm] || rawAlgorithm;
+    const content = clean(item?.content || item?.checksumValue, 256).toLowerCase();
+    if (!/^(MD5|SHA-1|SHA-256|SHA-384|SHA-512|SHA3-256|SHA3-384|SHA3-512)$/.test(algorithm)) return null;
+    if (!/^[a-f0-9]{32,128}$/.test(content)) return null;
+    return { algorithm, content };
+  }).filter(Boolean).slice(0, 12);
+}
+
 function parseSbomDocument(document) {
   const source = typeof document === 'string' ? JSON.parse(document) : document;
   if (!source || typeof source !== 'object' || Array.isArray(source)) throw new Error('SBOM must be a JSON object.');
@@ -31,7 +42,7 @@ function parseSbomDocument(document) {
       return {
         component: clean(item.name, 250), version: clean(item.version, 120),
         componentVendor: clean(item.group || item.publisher || item.supplier?.name, 200),
-        purl, cpe, componentAliases: clean(item.bomRef, 300),
+        purl, cpe, componentAliases: clean(item.bomRef, 300), hashes: normalizeHashes(item.hashes),
         assetCriticality: clean(property('threavise:asset-criticality') || property('asset-criticality'), 40),
         internetFacing: (property('threavise:internet-facing') ?? property('internet-facing')) === undefined ? null : /^(true|yes|1)$/i.test(String(property('threavise:internet-facing') ?? property('internet-facing'))),
         sbomType: clean(item.type, 40), licenses: (item.licenses || []).slice(0, 10).map(x => clean(x.license?.id || x.license?.name || x.expression, 120)).filter(Boolean)
@@ -50,7 +61,7 @@ function parseSbomDocument(document) {
       return {
         component: clean(item.name, 250), version: clean(item.versionInfo, 120),
         componentVendor: clean(item.originator || item.supplier, 200), purl, cpe,
-        componentAliases: clean(item.SPDXID, 300),
+        componentAliases: clean(item.SPDXID, 300), hashes: normalizeHashes(item.checksums),
         assetCriticality: '', internetFacing: null, sbomType: 'library',
         licenses: [clean(item.licenseConcluded || item.licenseDeclared, 120)].filter(Boolean)
       };
@@ -101,4 +112,4 @@ function extractAttackTechniques(records = []) {
   return [...counts.entries()].map(([id, count]) => ({ id, count })).sort((a, b) => b.count - a.count || a.id.localeCompare(b.id));
 }
 
-module.exports = { parseSbomDocument, summarizeAttackSurface, extractAttackTechniques };
+module.exports = { parseSbomDocument, summarizeAttackSurface, extractAttackTechniques, normalizeHashes };
