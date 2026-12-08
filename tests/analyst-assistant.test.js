@@ -122,4 +122,6 @@ test('React navigation exposes the team-scoped Analyst Assistant module', () => 
   assert.match(app, /id: "assistant", label: "Analyst Assistant"/);
   assert.match(modulePages, /case "assistant": return <AnalystAssistantPage user=\{user\} \/>/);
   assert.match(modulePages, /api\("\/api\/analyst-assistant\/query"/);
+  assert.match(modulePages, /Related threat intelligence/);
+  assert.match(modulePages, /answer\.evidence\?\.threatArticles/);
 });
