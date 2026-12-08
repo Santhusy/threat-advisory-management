@@ -33,9 +33,15 @@ function createAnalystAssistantService({ getDb, teamScopedResults, getVisibleInv
     const findings = (teamScopedResults(user) || [])
       .filter(row => matches(row, ['cve','advisoryId','id','product','component','matched','severity','status']))
       .slice(0, 30);
-    const inventory = (getVisibleInventory(user) || [])
-      .filter(row => matches(row, ['product','productId','component','version','purl','cpe','environment']))
-      .slice(0, 30);
+    const visibleInventory = getVisibleInventory(user) || [];
+    const directInventory = visibleInventory.filter(row => matches(row, ['product','productId','component','version','purl','cpe','environment']));
+    const linkedInventory = visibleInventory.filter(item => findings.some(finding => {
+      const productMatch = String(item.product || item.productId || '').trim().toLowerCase() === String(finding.product || finding.productId || '').trim().toLowerCase();
+      const componentMatch = String(item.component || '').trim().toLowerCase() === String(finding.component || finding.matched || '').trim().toLowerCase();
+      const versionMatch = !finding.version || !item.version || String(item.version).trim() === String(finding.version).trim();
+      return productMatch && componentMatch && versionMatch;
+    }));
+    const inventory = [...new Map([...directInventory, ...linkedInventory].map(row => [String(row.id || [row.product,row.component,row.version].join('|')), row])).values()].slice(0, 30);
     return {
       query, cves, advisories, findings, inventory,
       totals: {
