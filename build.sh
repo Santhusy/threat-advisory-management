@@ -3,11 +3,10 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$ROOT"
-echo "Building Threavise from tracked application source..."
-echo "Build mode: modular source tree"
-echo "Source of truth: src/"
-echo "Server module restoration validation"
-echo "Dependency lockfile validation"
+
+echo "Building Threavise React application and Node.js API..."
+echo "Backend source: src/"
+echo "Frontend source: frontend/src/"
 
 required_files=(
   "server.js"
@@ -31,10 +30,11 @@ required_files=(
   "src/services/feed-refresh-scheduler.js"
   "src/services/impact-scanner.js"
   "src/services/impact-scan-scheduler.js"
+  "src/services/inventory-impact-worker.js"
   "src/services/reporting.js"
   "src/services/team-access.js"
   "src/storage/postgres-state-store.js"
-  "src/public/index.html"
+  "src/storage/relational-workspace-store.js"
   "frontend/package.json"
   "frontend/index.html"
   "frontend/vite.config.js"
@@ -43,7 +43,7 @@ required_files=(
   "frontend/src/ModulePages.jsx"
   "frontend/src/api.js"
   "frontend/src/styles.css"
-  "src/public/css/app.css"
+  "frontend/public/threavise-logo.webp"
 )
 
 for file in "${required_files[@]}"; do
@@ -53,19 +53,19 @@ for file in "${required_files[@]}"; do
   fi
 done
 
-if [[ ! -d src/public/js ]] || ! find src/public/js -maxdepth 1 -type f -name '*.js' -print -quit | grep -q .; then
-  echo "Missing external frontend JavaScript assets under src/public/js."
-  exit 1
-fi
-
+# Remove stale generated assets before producing the current React build.
+rm -rf public
 mkdir -p public
-cp -a src/public/. public/
 
+# Install only the server's runtime dependencies in the root package.
 npm ci --omit=dev --no-audit --no-fund
 
-# Build the new React frontend into the generated public directory.
+# Build the React UI to public/ so the Node server has one static frontend.
 npm install --prefix frontend --include=dev --no-audit --no-fund
 npm run build --prefix frontend
+
+test -f public/index.html
+test -f public/threavise-logo.webp
 
 node --check server.js
 node --check src/server.js

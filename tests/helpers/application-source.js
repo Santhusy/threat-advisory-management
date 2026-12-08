@@ -5,25 +5,23 @@ const path = require('node:path');
 
 const repositoryRoot = path.resolve(__dirname, '../..');
 const sourceRoot = path.join(repositoryRoot, 'src');
+const frontendRoot = path.join(repositoryRoot, 'frontend');
 
 function readMarkup() {
-  return fs.readFileSync(path.join(sourceRoot, 'public/index.html'), 'utf8');
+  return fs.readFileSync(path.join(frontendRoot, 'index.html'), 'utf8');
 }
 
 function readStyles() {
-  return fs.readFileSync(path.join(sourceRoot, 'public/css/app.css'), 'utf8');
+  return fs.readFileSync(path.join(frontendRoot, 'src/styles.css'), 'utf8');
 }
 
 function readScripts() {
-  const directory = path.join(sourceRoot, 'public/js');
-  return fs.readdirSync(directory)
-    .filter(name => name.endsWith('.js'))
-    .sort()
-    .map(name => fs.readFileSync(path.join(directory, name), 'utf8'));
+  return ['main.jsx', 'App.jsx', 'ModulePages.jsx', 'api.js']
+    .map(name => fs.readFileSync(path.join(frontendRoot, 'src', name), 'utf8'));
 }
 
 function readFrontendSource() {
-  return [readMarkup(), readStyles(), ...readScripts()].join('\n');
+  return [readMarkup(), ...readScripts(), readStyles()].join('\n');
 }
 
 function readModuleSource(folder, filename) {

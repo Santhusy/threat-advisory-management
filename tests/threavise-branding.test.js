@@ -1,27 +1,35 @@
 'use strict';
 
-const { readFrontendSource } = require('./helpers/application-source');const {test}=require('node:test');
-const assert=require('node:assert/strict');
-const fs=require('node:fs');
-const html=readFrontendSource();
-test('Threavise product branding is applied consistently',()=>{
- assert.match(html,/<title>Threavise \| Security Intelligence<\/title>/);
- assert.ok(html.includes('threavise-sidebar-brand'));
- assert.ok(html.includes('threavise-login-brand'));
- assert.ok(html.includes('Beyond Detection <i>•</i> Into Context <i>•</i> Ahead of Risk'),'selected Threavise tagline must appear in the sign-in branding');
- assert.ok(html.includes('src="data:image/webp;base64,'),'sidebar and login logos must embed the approved WebP image directly');
- assert.ok(html.includes('href="data:image/webp;base64,'),'favicon must embed the approved image directly');
- assert.ok(!html.includes('Threat Advisory Management'));
+const { readFrontendSource, readStyles, readMarkup } = require('./helpers/application-source');
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+
+const app = readFrontendSource();
+const styles = readStyles();
+const markup = readMarkup();
+
+test('Threavise branding is applied consistently in the React application', () => {
+  assert.match(markup, /<title>Threavise \| Security Intelligence<\/title>/);
+  assert.ok(app.includes('Threavise'));
+  assert.ok(app.includes('/threavise-logo.webp'));
+  assert.ok(styles.includes('.brand-logo-image'));
+  assert.equal(app.includes('Open legacy workspace'), false);
 });
-test('Approved Threavise product logo is embedded consistently',()=>{
- const logo=fs.readFileSync('public/threavise-logo.webp');
- assert.equal(logo.toString('ascii',0,4),'RIFF');
- assert.equal(logo.toString('ascii',8,12),'WEBP');
- assert.ok(html.includes('src="data:image/webp;base64,'),'sidebar and login use the approved uploaded logo');
- assert.ok(html.includes('href="data:image/webp;base64,'),'favicon uses the approved uploaded logo');
+
+test('approved Threavise product logo is stored with React static assets', () => {
+  const logo = fs.readFileSync('frontend/public/threavise-logo.webp');
+  assert.equal(logo.toString('ascii', 0, 4), 'RIFF');
+  assert.equal(logo.toString('ascii', 8, 12), 'WEBP');
+  assert.equal(fs.existsSync('src/public/threavise-logo.webp'), false);
 });
-test('Premium responsive design system and mobile drawer are present',()=>{
- for(const marker of ['threavise-premium-design-system','mobileMenuToggle','mobileNavBackdrop','threavise-mobile-navigation','@media(max-width:950px)','prefers-reduced-motion'])assert.ok(html.includes(marker),'Missing UI behavior: '+marker);
- assert.ok(html.includes('aria-controls="appSidebar"'));
- assert.ok(html.includes('aria-expanded="false"'));
+
+test('React design system preserves responsive navigation and accessible motion behavior', () => {
+  for (const marker of [
+    'legacy-sidebar', 'legacy-mobile-menu', 'legacy-mobile-backdrop',
+    '@media(max-width:950px)', 'prefers-reduced-motion',
+    '.brand-logo-image'
+  ]) assert.ok(styles.includes(marker), 'Missing React design behavior: ' + marker);
+  assert.ok(app.includes('mobileNavOpen'));
+  assert.ok(app.includes('aria-label="Primary navigation"'));
 });

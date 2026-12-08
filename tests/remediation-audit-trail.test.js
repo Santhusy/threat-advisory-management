@@ -1,13 +1,25 @@
 'use strict';
 
-const { readFrontendSource, readServerSource } = require('./helpers/application-source');const test=require('node:test');
-const assert=require('node:assert/strict');
-const fs=require('node:fs');
-test('remediation audit timeline covers ownership and remediation lifecycle',()=>{
- const server=readServerSource(),html=readFrontendSource();
- for(const marker of ['remediation-audit-trail-v1','appendRemediationAudit','Finding identified','Assignment tracking started','Reassigned','Acknowledged','Status updated','Patch details submitted','Patch verified','Finding reopened','remediationUpdatedBy'])assert.ok(server.includes(marker),'missing audit event: '+marker);
- assert.ok(html.includes('remediation-audit-trail-ui-v1'));
- assert.ok(html.includes('Remediation audit trail'));
- assert.ok(html.includes('previousAssignee'));
- assert.ok(html.includes('Patched version'));
+const { readFrontendSource, readServerSource } = require('./helpers/application-source');
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+test('remediation audit history records ownership and remediation lifecycle events', () => {
+  const server = readServerSource();
+  for (const marker of [
+    'appendRemediationAudit', 'Finding identified',
+    'Assignment tracking started', 'Reassigned', 'Acknowledged',
+    'Status updated', 'Patch details submitted', 'Patch verified',
+    'Finding reopened', 'remediationUpdatedBy'
+  ]) assert.ok(server.includes(marker), 'Missing server audit event behavior: ' + marker);
+});
+
+test('React remediation views display assignment, patch and status history', () => {
+  const frontend = readFrontendSource();
+  assert.ok(frontend.includes('Remediation history ·'));
+  assert.ok(frontend.includes('previousAssignee'));
+  assert.ok(frontend.includes('Patched version'));
+  assert.ok(frontend.includes('previousStatus'));
+  assert.ok(frontend.includes('Not recorded for this event'));
+  assert.ok(frontend.includes('/api/remediation/history?resultId='));
 });

@@ -16,7 +16,11 @@ test('local app authentication, RBAC, exact matching and CSV template',async(t)=
  t.after(()=>{child?.kill();fs.rmSync(dataDir,{recursive:true,force:true})});
  await wait();
  let staticResponse=await fetch(base+'/');assert.equal(staticResponse.status,200);assert.equal(staticResponse.headers.get('cache-control'),'no-store');
- staticResponse=await fetch(base+'/js/01-application-core.js');assert.equal(staticResponse.status,200);assert.match(staticResponse.headers.get('cache-control')||'',/no-cache/);
+ const appHtml=await staticResponse.text();assert.ok(appHtml.includes('<div id="root"></div>'));
+ const bundlePath=appHtml.split('src="')[1]?.split('"')[0];assert.ok(bundlePath,'React production bundle must be referenced from the application entry');
+ staticResponse=await fetch(base+bundlePath);assert.equal(staticResponse.status,200);assert.match(staticResponse.headers.get('cache-control')||'',/no-cache/);
+ const legacyResponse=await fetch(base+'/legacy/',{redirect:'manual'});assert.equal(legacyResponse.status,308);assert.equal(legacyResponse.headers.get('location'),'/');
+ const reactAliasResponse=await fetch(base+'/react/');assert.equal(reactAliasResponse.status,200);
  let r=await post('/api/setup',{username:'admin',password:'StrongTestPassword123!',displayName:'Admin',setupToken:'smoke-test-setup-token'});assert.equal(r.status,200);let token=(await r.json()).token;
  let seeded=await (await fetch(base+'/api/data',{headers:{authorization:'Bearer '+token}})).json();
  assert.equal(seeded.inventory.length,0);assert.equal(seeded.onPremInventory.length,0);
@@ -145,23 +149,20 @@ const revertedInventory=confirmedInventory.map(x=>x.id==='asset-a-prod'?{...x,ve
 });
 
 
-test('frontend startup flow defines every required authentication bootstrap helper',()=>{
- const html=readFrontendSource();
- for(const fn of ['boot','canEdit','logout','page','pill','table','teamName','paginatedTable','loadCertInLatest'])assert.match(html,new RegExp('function\\s+'+fn+'\\s*\\('),`Missing frontend function: ${fn}`);
- assert.match(html,/await\s+boot\s*\(\s*(?:profile|result\.user)\s*\)/,'Authentication flow must await boot() with the authenticated user profile');
- assert.match(html,/function\s+showAuthenticatedShell\s*\(/,'The authenticated shell must be displayed before dashboard data is fully loaded');
- assert.match(html,/Your session is being retained/,'Transient startup failures must not discard a valid session token');
- assert.ok(html.includes('authBootstrapInProgress=true'));
- assert.ok(html.includes('if(!authBootstrapInProgress)logout(false)'));
- assert.ok(html.includes('Login was accepted, but the next authenticated request was rejected'));
- assert.match(html,/!\['admin','superadmin'\]\.includes\(me\.role\)/,'Admin-only modules must remain restricted to Admin and Super Admin');
- assert.match(html,/id="feedScheduleStatus"/,'Feed schedule status must remain in Feed Configuration');
- assert.match(html,/onclick="saveSources\(\)"/,'Source catalog must expose an explicit Save source settings action');
- assert.match(html,/onclick="saveFeedSchedule\(\)"/,'Feed configuration must expose an explicit Save schedule action');
- assert.match(html,/id="dashboard-live-refresh-script"/,'Open dashboard must refresh after server-side CVE remediation updates');
- assert.match(html,/notification-list/,'Assigned notifications must use responsive cards rather than a clipped wide table');
- assert.match(html,/scrollLeft=0/,'Impact Results must return to the first column after refresh');
- assert.match(html,/Remediation status and notes saved successfully/,'The save action must verify and confirm persisted remediation updates');
- assert.match(html,/patched-version-/,'Impact Results must capture the IT-reported patched version');
- assert.match(html,/patch-version-verification-ui-v1/,'The UI must display patch verification metadata');
+test('React application startup and API client preserve authentication and session workflows',()=>{
+ const app=readFrontendSource();
+ const api=fs.readFileSync(path.join(__dirname,'..','frontend/src/api.js'),'utf8');
+ const modules=fs.readFileSync(path.join(__dirname,'..','frontend/src/ModulePages.jsx'),'utf8');
+ assert.ok(app.includes('async function bootstrap()'));
+ assert.ok(app.includes('api("/api/me")'));
+ assert.ok(app.includes('api("/api/session/activity"'));
+ assert.ok(app.includes('SESSION_IDLE_TIMEOUT_MS = 5 * 60 * 1000'));
+ assert.ok(app.includes('addEventListener("storage", handleStorageActivity)'));
+ assert.ok(app.includes('api("/api/dashboard-summary"'));
+ assert.ok(api.includes('credentials: "same-origin"'));
+ assert.ok(api.includes('new ApiError("Could not reach the Threavise server. Check your connection and retry.")'));
+ assert.ok(modules.includes('api("/api/admin/auth-config"'));
+ assert.ok(modules.includes('api("/api/remediation/history?resultId="'));
+ assert.ok(modules.includes('api("/api/inventory-analysis-status?ids="'));
+ assert.ok(modules.includes('function ReportsPage({ user })'));
 });

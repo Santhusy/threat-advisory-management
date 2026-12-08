@@ -1,15 +1,31 @@
 'use strict';
 
-const { readFrontendSource } = require('./helpers/application-source');const test=require('node:test');
-const assert=require('node:assert/strict');
-const fs=require('node:fs');
-test('watchlist is restricted to Critical/High/high-EPSS and supports pagination',()=>{
- const html=readFrontendSource();
- for(const marker of ['watchlist-critical-high-epss-only-v1','watchHighEpssCves','High EPSS','watchlist-pagination','data-watch-prev','data-watch-next','Previous','Next','watchPage*criticalLimit'])assert.ok(html.includes(marker),'missing watchlist behavior: '+marker);
- assert.ok(html.includes('EPSS is a probability signal, not proof of exploitation'),'EPSS must be distinguished from confirmed exploitation');
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { readFrontendSource, readServerSource } = require('./helpers/application-source');
+
+test('React dashboard limits the watchlist to high-risk entries and supports pagination and sorting', () => {
+  const app = readFrontendSource();
+  const server = readServerSource();
+  for (const marker of [
+    'High-risk CVE / EPSS watchlist',
+    'watchPageSize', 'watchPage', 'setWatchPage',
+    'EPSS: High to low', 'EPSS: Low to high',
+    'CVSS: High to low', 'CVSS: Low to high',
+    'High EPSS', 'Critical', 'High'
+  ]) assert.ok(app.includes(marker), 'Missing React dashboard watchlist behavior: ' + marker);
+  assert.ok(app.includes('api("/api/dashboard-summary"'));
+  assert.ok(server.includes('watchlist:highRisk.slice(0,500)'));
+  assert.ok(app.includes('EPSS is a probability signal, not proof of exploitation'));
 });
-test('Latest Impact Findings can be filtered by team',()=>{
- const html=readFrontendSource();
- for(const marker of ['latest-impact-team-filter-v1','latest-impact-team-filterbar','Filter by team','All teams','latest-impact-team-count'])assert.ok(html.includes(marker),'missing Latest Impact Findings team filter: '+marker);
- assert.ok(html.includes("key(headings[h].innerText||headings[h].textContent)==='latest impact findings'"),'team filter must target the Latest Impact Findings table only');
+
+test('Latest Impact Findings are filterable by team and action status', () => {
+  const app = readFrontendSource();
+  assert.ok(app.includes('const [teamFilter, setTeamFilter] = useState("")'));
+  assert.ok(app.includes('setTeamFilter('));
+  assert.ok(app.includes('statusFilter'));
+  assert.ok(app.includes('verdictFilter'));
+  assert.ok(app.includes('Latest impact findings'));
+  assert.ok(app.includes('All teams'));
+  assert.ok(app.includes('teamStatusSummary'));
 });

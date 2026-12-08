@@ -1,48 +1,38 @@
 'use strict';
-const { readFrontendSource, readStyles } = require('./helpers/application-source');
+
+const { readFrontendSource, readStyles, readMarkup } = require('./helpers/application-source');
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 
-const html = readFrontendSource();
+const app = readFrontendSource();
 const styles = readStyles();
+const markup = readMarkup();
 
-test('dashboard stays focused without a transient welcome banner while retaining Threavise branding', () => {
-  assert.ok(!html.includes('class="threavise-welcome"'));
-  assert.ok(!html.includes('threavise-dashboard-welcome-styles'));
-  assert.ok(!html.includes('id="threavise-personalized-welcome"'));
-  assert.ok(html.includes('threavise-sidebar-brand'));
-  assert.ok(html.includes('threavise-login-brand'));
-  assert.ok(html.includes('<title>Threavise | Security Intelligence</title>'));
-  assert.ok(html.includes('Beyond Detection'));
+test('React dashboard remains focused without a transient welcome overlay', () => {
+  assert.equal(app.includes('class="threavise-welcome"'), false);
+  assert.equal(app.includes('threavise-personalized-welcome'), false);
+  assert.ok(app.includes('Security overview'));
+  assert.ok(app.includes('Latest impact findings'));
+  assert.ok(app.includes('High-risk CVE / EPSS watchlist'));
+  assert.ok(markup.includes('<title>Threavise | Security Intelligence</title>'));
 });
 
-test('enterprise workspace styling uses neutral surfaces and consistent compact controls', () => {
+test('React workspace styling uses consistent surfaces, typography and accessible controls', () => {
   for (const marker of [
-    'threavise-enterprise-ui-v1',
-    '--bg: #f5f7fa',
-    'border-radius: 6px',
-    '.tablewrap th',
+    'font-family:"Segoe UI",Arial,sans-serif;',
+    'linear-gradient(180deg,#101b31 0%,#172744 100%)',
+    '.content-card,.metric-card',
+    '.primary-button,.secondary-button',
     'input[type="checkbox"]',
-    'width: 14px',
-    'height: 14px',
-    'accent-color: #2563eb',
-    '.nav button.active',
-    '.module-tab.active',
     'prefers-reduced-motion'
-  ]) assert.ok(styles.includes(marker), 'missing enterprise UI refinement: ' + marker);
+  ]) assert.ok(styles.includes(marker), 'Missing React design-system rule: ' + marker);
 });
 
-test('enterprise styling preserves navigation, mobile drawer and inventory controls', () => {
+test('React navigation, module tabs and inventory controls remain available', () => {
   for (const marker of [
-    'id="appSidebar"',
-    'id="mobileMenuToggle"',
-    'id="mobileNavBackdrop"',
-    'function page(p)',
-    'function showModuleTab(parent,tab)',
-    'id="invTable"',
-    'id="productTable"',
-    'id="teamTable"',
-    'id="userTable"',
-    'id="configurations"'
-  ]) assert.ok(html.includes(marker), 'existing application element missing after redesign: ' + marker);
+    'id: "products"', 'id: "results"', 'id: "feeds"',
+    'id: "configurations"', 'aria-label="Team Management modules"',
+    'function ProductManagementPage', 'function InventoryPage',
+    'function ReportsPage', 'function AdministrationPage'
+  ]) assert.ok(app.includes(marker), 'Missing React module element: ' + marker);
 });

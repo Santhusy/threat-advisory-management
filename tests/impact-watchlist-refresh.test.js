@@ -1,14 +1,28 @@
 'use strict';
-const test=require('node:test');
-const assert=require('node:assert/strict');
-const fs=require('node:fs');
-const { readFrontendSource } = require('./helpers/application-source');
-test('high-risk CVE / EPSS watchlist shows totals and scanner refreshes feeds before scanning',()=>{
- const html=readFrontendSource();
- for(const marker of ['dashboard-watchlist-counts-v1','watchlist-counts','Total watchlist CVEs','Critical + High','CISA KEV','High EPSS','watchHighCves.size','watchCriticalCves.size'])assert.ok(html.includes(marker),'missing watchlist count: '+marker);
- assert.ok(html.includes('feed-refresh-nonblocking-scan-v1'),'manual scanner must refresh feeds and wait for completion');
- const fetchIndex=html.indexOf("feedSafeApiRequest('/api/feeds/refresh',{})");
- const scanIndex=html.indexOf("feedSafeApiRequest('/api/scan',{})",fetchIndex);
- assert.ok(fetchIndex>=0&&scanIndex>fetchIndex,'latest configured feeds must refresh before the impact scan');
- assert.ok(html.includes('Refreshing feeds…')&&html.includes('Running impact scan…'),'scanner must show progress while refreshing and scanning');
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { readFrontendSource, readServerSource } = require('./helpers/application-source');
+
+test('React dashboard shows high-risk CVE / EPSS watchlist totals and sorting', () => {
+  const app = readFrontendSource();
+  const server = readServerSource();
+  for (const marker of [
+    'High-risk CVE / EPSS watchlist',
+    'watchlistCounts', 'watchPageSize', 'watchPage',
+    'Critical + High', 'CISA KEV', 'High EPSS',
+    'EPSS: High to low', 'EPSS: Low to high',
+    'CVSS: High to low', 'CVSS: Low to high'
+  ]) assert.ok(app.includes(marker), 'Missing watchlist capability: ' + marker);
+  assert.ok(app.includes('api("/api/dashboard-summary"'));
+  assert.ok(server.includes('watchlist:highRisk.slice(0,500)'));
+  assert.ok(server.includes('watchlistCounts'));
+});
+
+test('manual React scanning uses the server-side scan workflow and durable status endpoints', () => {
+  const app = readFrontendSource();
+  const server = readServerSource();
+  assert.ok(app.includes('api("/api/scan"'));
+  assert.ok(server.includes('impactScanScheduler'));
+  assert.ok(server.includes('queueImpactScan'));
 });

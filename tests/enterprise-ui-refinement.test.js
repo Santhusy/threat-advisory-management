@@ -1,41 +1,36 @@
 'use strict';
 
-const { readFrontendSource, readStyles } = require('./helpers/application-source');
+const { readFrontendSource, readStyles, readMarkup } = require('./helpers/application-source');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const html = readFrontendSource();
+const app = readFrontendSource();
 const styles = readStyles();
+const markup = readMarkup();
 
-test('enterprise design system is applied to the tracked application stylesheet', () => {
+test('React uses the consolidated Threavise responsive design system', () => {
   for (const marker of [
-    'threavise-enterprise-ui-v1',
-    '--bg: #f5f7fa',
-    'border-radius: 6px',
-    '.tablewrap th',
-    'input[type="checkbox"]',
-    'width: 14px',
-    'height: 14px',
-    'accent-color: #2563eb',
-    '.nav button.active',
-    '.module-tab.active',
+    'linear-gradient(180deg,#101b31 0%,#172744 100%)',
+    'font-family:"Segoe UI",Arial,sans-serif;',
+    '.legacy-sidebar{', '.legacy-topbar{', '.legacy-kpi-grid{',
+    '.reports-trend-chart', '.audit-timeline', '@media(max-width:950px)',
     'prefers-reduced-motion'
-  ]) assert.ok(styles.includes(marker), 'missing enterprise UI refinement: ' + marker);
+  ]) assert.ok(styles.includes(marker), 'Missing React style: ' + marker);
 });
 
-test('redesign removes the transient welcome overlay while retaining product identity', () => {
-  assert.ok(!html.includes('class="threavise-welcome"'));
-  assert.ok(!html.includes('id="threavise-personalized-welcome"'));
-  assert.ok(html.includes('threavise-sidebar-brand'));
-  assert.ok(html.includes('threavise-login-brand'));
-  assert.ok(html.includes('<title>Threavise | Security Intelligence</title>'));
+test('React keeps the application branding and avoids a transient welcome overlay', () => {
+  assert.ok(markup.includes('<title>Threavise | Security Intelligence</title>'));
+  assert.ok(app.includes('Threavise'));
+  assert.equal(app.includes('threavise-welcome'), false);
+  assert.equal(app.includes('threavise-personalized-welcome'), false);
 });
 
-test('redesign preserves navigation, mobile controls, module tabs and inventory tables', () => {
+test('React shell exposes responsive navigation, page modules and access-aware routes', () => {
   for (const marker of [
-    'id="appSidebar"', 'id="mobileMenuToggle"', 'id="mobileNavBackdrop"',
-    'function page(p)', 'function showModuleTab(parent,tab)',
-    'id="invTable"', 'id="productTable"', 'id="teamTable"', 'id="userTable"',
-    'id="configurations"'
-  ]) assert.ok(html.includes(marker), 'existing application element missing after redesign: ' + marker);
+    'appSidebar', 'mobileNavOpen', 'sidebarCollapsed',
+    'id: "products"', 'id: "results"', 'id: "reports"',
+    'id: "configurations"', 'aria-label="Team Management modules"',
+    'function ProductManagementPage', 'function InventoryPage',
+    'function ReportsPage', 'function AdministrationPage'
+  ]) assert.ok(app.includes(marker), 'Missing React application structure: ' + marker);
 });
