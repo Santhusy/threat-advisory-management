@@ -80,6 +80,8 @@ function impactIdentityKeys(record, norm = value => String(value || '').trim().t
       try { decodedPath = decodeURIComponent(packagePath); } catch {}
       add(decodedPath);
       add(decodedPath.startsWith('/') ? decodedPath.slice(1) : decodedPath);
+      // Keep the scoped PURL form and also index the namespace without its scope marker.
+      add(decodedPath.replace(/^@/, ''));
       add(decodedPath.split('/').pop());
       const namespaceParts = decodedPath.split('/').filter(Boolean);
       if (namespaceParts.length > 1) {
