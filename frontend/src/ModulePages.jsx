@@ -744,17 +744,21 @@ function ThreatIntelligenceNewsPage() {
   const [error, setError] = useState("");
   const [total, setTotal] = useState(0);
   const [unread, setUnread] = useState(0);
+  const [severity, setSeverity] = useState("");
+  const [exploitedOnly, setExploitedOnly] = useState(false);
+  const [correlatedOnly, setCorrelatedOnly] = useState(false);
+  const [intelligence, setIntelligence] = useState({ correlatedArticles: 0, articlesWithKnownExploits: 0, linkedAdvisories: 0, linkedFindings: 0 });
   const [page, setPage] = useState(1);
   const load = useCallback(async () => {
     setError("");
     try {
-      const params = new URLSearchParams({ q: search.trim(), source, days, page: String(page), pageSize: "25" });
+      const params = new URLSearchParams({ q: search.trim(), source, days, page: String(page), pageSize: "25", severity, exploited: String(exploitedOnly), correlated: String(correlatedOnly) });
       const result = await api("/api/threat-intelligence/news?" + params.toString());
       setItems(result.items || []); setSources(result.sources || []);
-      setTotal(Number(result.total) || 0); setUnread(Number(result.unread) || 0);
+      setTotal(Number(result.total) || 0); setUnread(Number(result.unread) || 0); setIntelligence(result.intelligence || { correlatedArticles: 0, articlesWithKnownExploits: 0, linkedAdvisories: 0, linkedFindings: 0 });
     } catch (e) { setError(shortError(e)); }
     finally { setLoading(false); }
-  }, [search, source, days, page]);
+  }, [search, source, days, page, severity, exploitedOnly, correlatedOnly]);
   useEffect(() => { setLoading(true); const timer = window.setTimeout(load, 250); return () => window.clearTimeout(timer); }, [load]);
   useEffect(() => {
     const timer = window.setInterval(() => { if (document.visibilityState === "visible") load(); }, 60000);
@@ -775,11 +779,16 @@ function ThreatIntelligenceNewsPage() {
       <div className="news-summary-card"><span>Articles found</span><strong>{total.toLocaleString()}</strong></div>
       <div className="news-summary-card"><span>Unread articles</span><strong>{unread.toLocaleString()}</strong></div>
       <div className="news-summary-card"><span>Configured sources</span><strong>{sources.length.toLocaleString()}</strong></div>
+      <div className="news-summary-card"><span>Articles linked to tracked CVEs</span><strong>{Number(intelligence.correlatedArticles).toLocaleString()}</strong></div>
+      <div className="news-summary-card"><span>Known-exploited coverage</span><strong>{Number(intelligence.articlesWithKnownExploits).toLocaleString()}</strong></div>
     </div>
     <section className="news-filter-card">
       <label>Search articles<input value={search} onChange={e => { setSearch(e.target.value); setPage(1); }} placeholder="Search title, summary or CVE…" /></label>
       <label>Source<select value={source} onChange={e => { setSource(e.target.value); setPage(1); }}><option value="">All sources</option>{sources.map(name => <option key={name} value={name}>{name}</option>)}</select></label>
       <label>Published<select value={days} onChange={e => { setDays(e.target.value); setPage(1); }}><option value="1">Last 24 hours</option><option value="7">Last 7 days</option><option value="30">Last 30 days</option><option value="90">Last 90 days</option><option value="0">All retained</option></select></label>
+      <label>Correlated severity<select value={severity} onChange={e => { setSeverity(e.target.value); setPage(1); }}><option value="">Any severity</option><option value="critical">Critical</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select></label>
+      <label className="news-filter-toggle"><input type="checkbox" checked={correlatedOnly} onChange={e => { setCorrelatedOnly(e.target.checked); setPage(1); }} /> Tracked CVEs only</label>
+      <label className="news-filter-toggle"><input type="checkbox" checked={exploitedOnly} onChange={e => { setExploitedOnly(e.target.checked); setPage(1); }} /> Known exploited only</label>
     </section>
     <ModuleError error={error} retry={load} />
     {loading ? <div className="news-empty">Loading latest threat intelligence…</div> : items.length ? <div className="news-article-list">
@@ -787,6 +796,8 @@ function ThreatIntelligenceNewsPage() {
         <div className="news-article-meta"><span>{item.source}</span><time>{dateLabel(item.publishedAt || item.updatedAt)}</time>{!item.isRead && <span className="news-unread-pill">New</span>}</div>
         <h2>{item.title}</h2>
         {item.summary && <p>{item.summary}</p>}
+        {(item.correlatedCveCount > 0 || item.knownExploited) && <div className="news-correlation-summary"><strong>{item.correlatedCveCount || 0} tracked CVEs matched</strong><span>{item.matchedAdvisoryCount || 0} advisories · {item.matchedFindingCount || 0} findings</span>{item.knownExploited && <span className="news-unread-pill">Known exploited</span>}</div>}
+        {Array.isArray(item.correlations) && item.correlations.length > 0 && <div className="news-correlation-list">{item.correlations.map(match => <span key={match.cve}>{match.cve}{match.severity ? " · " + match.severity : ""}{match.cvss !== null ? " · CVSS " + match.cvss : ""}{match.epss !== null ? " · EPSS " + match.epss : ""}</span>)}</div>}
         <div className="news-article-footer">
           <div className="news-cve-list">{(item.cves || []).map(cve => <a key={cve} href={"https://www.cve.org/CVERecord?id=" + encodeURIComponent(cve)} target="_blank" rel="noreferrer">{cve}</a>)}</div>
           <div className="news-article-actions"><button className="secondary-button" type="button" onClick={() => markRead(item)} disabled={item.isRead}>{item.isRead ? "Read" : "Mark as read"}</button><a className="primary-button" href={item.url} target="_blank" rel="noopener noreferrer" onClick={() => markRead(item)}>Read article ↗</a></div>

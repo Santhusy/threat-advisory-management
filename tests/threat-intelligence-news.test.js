@@ -44,3 +44,25 @@ test('news read state is recorded per authenticated user and persisted', async (
   assert.deepEqual(db.threatIntelligenceArticles[0].readBy, ['user-1']);
   assert.equal(ctx.saved, true);
 });
+
+
+test('news API exposes live advisory and finding correlations and supports risk filters', async () => {
+  const db = {
+    advisories: [{ cve: 'CVE-2026-1234', source: 'CISA KEV', severity: 'Critical', cvss: 9.8, epss: 0.95, knownExploited: true }],
+    results: [{ cve: 'CVE-2026-1234', severity: 'Critical', cvss: 9.8 }],
+    threatIntelligenceArticles: [
+      { id: 'linked', source: 'Unit 42', title: 'Research CVE-2026-1234', summary: 'Critical exploit', cves: ['CVE-2026-1234'], publishedAt: new Date().toISOString(), readBy: [] },
+      { id: 'unlinked', source: 'Krebs', title: 'Other research', cves: [], publishedAt: new Date().toISOString(), readBy: [] }
+    ]
+  };
+  const ctx = context('GET', '/api/threat-intelligence/news?correlated=true&exploited=true&severity=critical', db);
+  await handleFeedRoutes(ctx);
+  assert.equal(ctx.response.status, 200);
+  assert.equal(ctx.response.payload.total, 1);
+  assert.equal(ctx.response.payload.items[0].id, 'linked');
+  assert.equal(ctx.response.payload.items[0].correlatedCveCount, 1);
+  assert.equal(ctx.response.payload.items[0].matchedAdvisoryCount, 1);
+  assert.equal(ctx.response.payload.items[0].matchedFindingCount, 1);
+  assert.equal(ctx.response.payload.items[0].knownExploited, true);
+  assert.equal(ctx.response.payload.intelligence.correlatedArticles, 1);
+});
