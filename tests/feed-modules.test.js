@@ -100,9 +100,10 @@ test('feed ingestion respects the automatic scan setting', async () => {
 test('feed refresh scheduler initializes feed and daily EPSS schedules without overlapping state', () => {
   const settings = {autoRefresh: true, refreshMinutes: 30, sourceEnabled: {epss: false}};
   const intervals = [];
+  const timeouts = [];
   let saves = 0;
   let busy = false;
-  const timer = callback => ({callback, unref() {}});
+  const timer = (callback, delay) => ({callback, delay, unref() {}});
   const scheduler = createFeedRefreshScheduler({
     getSettings: () => settings,
     saveSettings: () => { saves += 1; },
@@ -116,15 +117,16 @@ test('feed refresh scheduler initializes feed and daily EPSS schedules without o
     getImpactScanScheduler: () => ({status: () => ({running: false}), isActive: () => false}),
     setIntervalImpl: (callback, delay) => { intervals.push({callback, delay}); return timer(callback); },
     clearIntervalImpl: () => {},
-    setTimeoutImpl: timer
+    setTimeoutImpl: (callback, delay) => { const value = timer(callback, delay); timeouts.push(value); return value; }
   });
 
   scheduler.configureAutoRefresh();
   scheduler.configureDailyEpssSync();
   assert.ok(settings.nextFeedRun);
-  assert.equal(intervals.length, 2);
-  assert.equal(intervals[0].delay, 30 * 60 * 1000);
-  assert.equal(intervals[1].delay, 60 * 1000);
+  assert.equal(timeouts.length, 1);
+  assert.equal(timeouts[0].delay, 30 * 60 * 1000);
+  assert.equal(intervals.length, 1);
+  assert.equal(intervals[0].delay, 60 * 1000);
   assert.ok(saves >= 2);
   assert.equal(busy, false);
 });
