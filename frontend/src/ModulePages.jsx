@@ -395,7 +395,7 @@ function InventoryPage({ user }) {
     setSbomBusy(true); setError("");
     try {
       const document = JSON.parse(await sbomUpload.file.text());
-      const result = await api("/api/sbom/import", { method: "POST", body: { document, product: product.name, teamId: product.teamId, environment: "Production", scope: "product" } });
+      const result = await api("/api/sbom/import", { method: "POST", body: { document, productId: product.id, product: product.name, teamId: product.teamId, environment: "Production", scope: "product" } });
       setNotice("SBOM imported: " + Number(result.imported || 0) + " new component(s), " + Number(result.duplicatesSkipped || 0) + " duplicate(s) skipped. Impact analysis has been queued.");
       setSbomUpload({ productId: "", file: null }); setSbomPreview(null); setSbomKey(value => value + 1); await load();
     } catch (requestError) { setError(shortError(requestError)); }
