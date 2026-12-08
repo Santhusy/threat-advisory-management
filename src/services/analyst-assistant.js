@@ -20,10 +20,12 @@ function createAnalystAssistantService({ getDb, teamScopedResults, getVisibleInv
     const db = getDb() || {};
     const query = String(question || '').trim().slice(0, 1200);
     const terms = termsOf(query);
-    const cves = [...new Set(query.match(CVE_PATTERN) || [])].map(value => value.toUpperCase());
+    const cves = [...new Set(Array.from(query.matchAll(/\\bCVE-\\d{4}-\\d{4,7}\\b/gi), match => match[0].toUpperCase()))];
     const matches = (record, fields) => {
       const haystack = fields.map(field => record?.[field]).filter(Boolean).join(' ').toLowerCase();
-      return (cves.length && cves.some(cve => haystack.includes(cve))) || (!cves.length && terms.some(term => haystack.includes(term)));
+      const recordCves = [record?.cve, record?.advisoryId, record?.id].map(value => String(value || '').toUpperCase());
+      if (cves.length) return cves.some(cve => recordCves.includes(cve) || haystack.includes(cve.toLowerCase()));
+      return terms.some(term => haystack.includes(term));
     };
     const advisories = (Array.isArray(db.advisories) ? db.advisories : [])
       .filter(row => matches(row, ['cve','advisoryId','id','title','description','component','product','source']))
@@ -52,7 +54,7 @@ function createAnalystAssistantService({ getDb, teamScopedResults, getVisibleInv
     if (!totals.trackedAdvisories && !totals.impactFindings && !totals.inventoryComponents) {
       return {
         mode: 'Local evidence search',
-        answer: 'No matching records were found in the data visible to your team. This does not prove that the product or vulnerability is unaffected. Check the CVE identifier, product/component naming and inventory coverage.',
+        answer: 'No matching records were found in the data visible to your team.' + (cves.length ? ' Requested CVE(s): ' + cves.join(', ') + '.' : '') + ' This does not prove that the product or vulnerability is unaffected. Check the CVE identifier, product/component naming and inventory coverage.',
         findings: ['No matching tracked advisory, impact finding or inventory component was returned.', 'A missing match may indicate incomplete inventory identifiers or a feed that has not yet been ingested.'],
         evidence: { advisories: [], findings: [], inventory: [] }
       };
