@@ -85,3 +85,21 @@ test('dashboard impact KPIs and team summaries count unique components while ret
   assert.ok(frontend.includes('Latest impact findings'));
   assert.ok(frontend.includes('CVE</th><th>Component</th>'));
 });
+
+
+test('sign out clears local session and renders login before the server logout request completes', () => {
+  const app = readFrontendSource();
+  const logoutIndex = app.indexOf('const handleLogout = useCallback((reason = "") =>');
+  assert.ok(logoutIndex >= 0, 'logout handler should not await the server request');
+  const logoutEnd = app.indexOf('  }, []);', logoutIndex);
+  const logout = app.slice(logoutIndex, logoutEnd);
+  const localClearIndex = logout.indexOf('clearToken();');
+  const userClearIndex = logout.indexOf('setUser(null);');
+  const serverRequestIndex = logout.indexOf('api("/api/logout"');
+  assert.ok(localClearIndex >= 0 && userClearIndex >= 0 && serverRequestIndex >= 0);
+  assert.ok(localClearIndex < serverRequestIndex, 'local token must be cleared before server logout');
+  assert.ok(userClearIndex < serverRequestIndex, 'login screen must render before server logout completes');
+  assert.ok(logout.includes('void api("/api/logout", { method: "POST", body: {} }).catch(() => {});'));
+  assert.ok(logout.includes('setMobileNavOpen(false);'));
+  assert.ok(logout.includes('setNotificationOpen(false);'));
+});
