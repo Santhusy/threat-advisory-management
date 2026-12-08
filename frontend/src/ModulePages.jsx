@@ -868,7 +868,7 @@ function AnalystAssistantPage({ user }) {
     finally { setLoading(false); }
   }
   return <section className="analyst-assistant-page">
-    <PageHeading eyebrow="SECURITY ANALYST WORKSPACE" title="Analyst Assistant" description="Ask questions about vulnerabilities, impact findings and inventory visible to your team. Responses are grounded in saved Threavise records." />
+    <PageHeading eyebrow="SECURITY ANALYST WORKSPACE" title="Analyst Assistant" description="Ask questions about vulnerabilities, MITRE ATT&CK techniques, threat intelligence, impact findings and inventory visible to your team. Responses are grounded in saved Threavise records." />
     <ModuleError error={error} retry={() => setError("")} />
     <div className="assistant-mode-card">
       <div><strong>{status?.mode || "Checking assistant mode…"}</strong><p>{status?.externalProcessing ? "Selected evidence may be sent to the configured AI provider because an administrator explicitly enabled external data sharing." : "Local evidence search is active. No workspace data is sent to an external AI provider."}</p></div>
@@ -876,7 +876,7 @@ function AnalystAssistantPage({ user }) {
     </div>
     <Card title="Ask a security question" description="Examples: What is the status of CVE-2026-1234? Which tracked findings are overdue? Do we have inventory matching a named component?">
       <form className="module-form" onSubmit={ask}>
-        <Field label="Question" wide><textarea rows={4} maxLength={1200} value={question} onChange={event => setQuestion(event.target.value)} placeholder="Ask about a CVE, product, component, impact finding or remediation status…" /></Field>
+        <Field label="Question" wide><textarea rows={4} maxLength={1200} value={question} onChange={event => setQuestion(event.target.value)} placeholder="Ask about a CVE, ATT&CK technique, threat article, product, component or remediation status…" /></Field>
         <div className="field-wide assistant-actions"><span className="table-sub">{question.length}/1,200 characters · Results are restricted to your permitted team data</span><button className="primary-button" type="submit" disabled={loading || question.trim().length < 3}>{loading ? "Analyzing…" : "Analyze"}</button></div>
       </form>
     </Card>
@@ -897,6 +897,9 @@ function AnalystAssistantPage({ user }) {
       </div>
       <Card title="Matching inventory" description={(answer.evidence?.inventory || []).length + " team-visible inventory component(s)"}>
         <DataTable columns={[{ key: "product", label: "Product" }, { key: "component", label: "Component" }, { key: "version", label: "Version" }, { key: "environment", label: "Environment" }, { key: "purl", label: "PURL" }, { key: "cpe", label: "CPE" }]} rows={answer.evidence?.inventory || []} empty="No matching inventory components." />
+      </Card>
+      <Card title="Related threat intelligence" description={(answer.evidence?.threatArticles || []).length + " related public research article(s); contextual evidence only."}>
+        <DataTable columns={[{ key: "title", label: "Article" }, { key: "source", label: "Source" }, { key: "publishedAt", label: "Published" }, { key: "cves", label: "CVEs", render: row => (row.cves || []).join(", ") || "—" }, { key: "attackTechniques", label: "ATT&CK", render: row => (row.attackTechniques || []).join(", ") || "—" }]} rows={answer.evidence?.threatArticles || []} empty="No related threat-news articles were found." />
       </Card>
     </div>}
     <div className="reports-data-note">The assistant does not change inventory, assign findings, approve exceptions or update remediation status. Treat the evidence tables as the source of truth and verify version/range matches before taking action.</div>

@@ -7,7 +7,8 @@ const { handleAnalystAssistantRoutes } = require('../src/routes/analyst-assistan
 
 function serviceFixture(options = {}) {
   const db = {
-    advisories: [{ cve: 'CVE-2026-1234', title: 'Example vulnerability', severity: 'Critical', cvss: 9.8, source: 'NIST NVD' }],
+    advisories: [{ cve: 'CVE-2026-1234', title: 'Example vulnerability', severity: 'Critical', cvss: 9.8, source: 'NIST NVD', attackTechniques: ['T1059.001'] }],
+    threatIntelligenceArticles: [{ id: 'news-1', title: 'PowerShell activity linked to CVE-2026-1234', summary: 'Observed technique T1059.001 in recent intrusion activity.', source: 'Unit 42', url: 'https://example.test/research', publishedAt: '2026-12-08T00:00:00.000Z', cves: ['CVE-2026-1234'], attackTechniques: ['T1059.001'] }],
     results: [
       { id: 'r1', cve: 'CVE-2026-1234', product: 'Payments API', component: 'express', version: '4.18.2', severity: 'Critical', verdict: 'IMPACTED', status: 'Open', teamId: 'team-1' },
       { id: 'r2', cve: 'CVE-2026-1234', product: 'Other API', component: 'express', version: '4.18.2', severity: 'Critical', verdict: 'IMPACTED', status: 'Open', teamId: 'team-2' }
@@ -38,6 +39,17 @@ test('local analyst assistant answers from team-visible advisory, finding and in
   assert.equal(result.evidence.inventory.length, 1);
   assert.equal(result.evidence.findings[0].product, 'Payments API');
   assert.ok(!JSON.stringify(result).includes('Other API'));
+});
+
+test('assistant correlates MITRE ATT&CK techniques with threat-news context and tracked CVEs', async () => {
+  const { assistant } = serviceFixture();
+  const result = await assistant.query('Explain T1059.001 for CVE-2026-1234', { id: 'user-1' });
+  assert.equal(result.provider, 'Local');
+  assert.match(result.answer, /MITRE ATT&CK technique scope: T1059.001/);
+  assert.match(result.answer, /1 related threat-intelligence article/);
+  assert.equal(result.evidence.threatArticles.length, 1);
+  assert.equal(result.evidence.threatArticles[0].source, 'Unit 42');
+  assert.deepEqual(result.evidence.threatArticles[0].attackTechniques, ['T1059.001']);
 });
 
 test('assistant does not claim a missing match means not affected', async () => {
@@ -78,6 +90,8 @@ test('external AI runs only after explicit data-sharing opt-in', async () => {
   assert.match(result.answer, /Evidence-backed AI analysis/);
   assert.match(request.headers.authorization, /^Bearer /);
   assert.ok(!request.body.includes('Other API'));
+  assert.ok(request.body.includes('threatArticles'));
+  assert.ok(request.body.includes('PowerShell activity linked to CVE-2026-1234'));
 });
 
 test('assistant API exposes mode and validates authenticated questions', async () => {
@@ -108,4 +122,6 @@ test('React navigation exposes the team-scoped Analyst Assistant module', () => 
   assert.match(app, /id: "assistant", label: "Analyst Assistant"/);
   assert.match(modulePages, /case "assistant": return <AnalystAssistantPage user=\{user\} \/>/);
   assert.match(modulePages, /api\("\/api\/analyst-assistant\/query"/);
+  assert.match(modulePages, /Related threat intelligence/);
+  assert.match(modulePages, /answer\.evidence\?\.threatArticles/);
 });
