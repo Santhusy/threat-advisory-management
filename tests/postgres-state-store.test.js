@@ -42,7 +42,7 @@ function createFakeClient(seed = {}, options = {}) {
       if (options.hangHealth) return new Promise(() => {});
       return [{
         database_time: new Date().toISOString(),
-        database_name: 'neondb',
+        database_name: 'threavise_test',
         database_role: 'threavise_app',
         compute_started_at: new Date(Date.now() - 60000).toISOString(),
         max_connections: 112,
@@ -176,7 +176,7 @@ function createFakeClient(seed = {}, options = {}) {
 test('PostgreSQL storage imports JSON-backed state only when the database key is absent', async () => {
   const client = createFakeClient({ users: [{ id: 'from-db' }] });
   const store = createPostgresStateStore({
-    connectionString: 'postgresql://test.invalid/neondb',
+    connectionString: 'postgresql://test.invalid/threavise_test',
     createClient: () => client
   });
 
@@ -199,7 +199,7 @@ test('PostgreSQL storage imports JSON-backed state only when the database key is
 test('relational migration binds JSON collections as JSON values for pooled Postgres connections', async () => {
   const client = createFakeClient({}, { jsonHelper: true });
   const store = createPostgresStateStore({
-    connectionString: 'postgresql://test.invalid/neondb',
+    connectionString: 'postgresql://test.invalid/threavise_test',
     createClient: () => client
   });
 
@@ -231,10 +231,10 @@ test('relational migration binds JSON collections as JSON values for pooled Post
   await store.close();
 });
 
-test('an empty Neon database cannot silently replace a missing workspace backup', async () => {
+test('an empty PostgreSQL database cannot silently replace a missing workspace backup', async () => {
   const client = createFakeClient();
   const store = createPostgresStateStore({
-    connectionString: 'postgresql://test.invalid/neondb',
+    connectionString: 'postgresql://test.invalid/threavise_test',
     createClient: () => client
   });
 
@@ -251,7 +251,7 @@ test('an empty Neon database cannot silently replace a missing workspace backup'
 test('new empty installations require an explicit allow-empty setting', async () => {
   const client = createFakeClient();
   const store = createPostgresStateStore({
-    connectionString: 'postgresql://test.invalid/neondb',
+    connectionString: 'postgresql://test.invalid/threavise_test',
     createClient: () => client
   });
 
@@ -266,7 +266,7 @@ test('new empty installations require an explicit allow-empty setting', async ()
 test('PostgreSQL writes are queued, transaction-flushed, and readable from the cache', async () => {
   const client = createFakeClient();
   const store = createPostgresStateStore({
-    connectionString: 'postgresql://test.invalid/neondb',
+    connectionString: 'postgresql://test.invalid/threavise_test',
     createClient: () => client
   });
 
@@ -286,7 +286,7 @@ test('PostgreSQL writes are queued, transaction-flushed, and readable from the c
 test('failed PostgreSQL writes stay queued and can be retried without losing the newest value', async () => {
   const client = createFakeClient();
   const store = createPostgresStateStore({
-    connectionString: 'postgresql://test.invalid/neondb',
+    connectionString: 'postgresql://test.invalid/threavise_test',
     createClient: () => client
   });
 
@@ -325,11 +325,11 @@ test('the application keeps JSON-file storage when DATABASE_URL is not configure
 test('PostgreSQL-backed sessions are shared across application instances and revocable', async () => {
   const client = createFakeClient();
   const firstInstance = createPostgresStateStore({
-    connectionString: 'postgresql://test.invalid/neondb',
+    connectionString: 'postgresql://test.invalid/threavise_test',
     createClient: () => client
   });
   const secondInstance = createPostgresStateStore({
-    connectionString: 'postgresql://test.invalid/neondb',
+    connectionString: 'postgresql://test.invalid/threavise_test',
     createClient: () => client
   });
 
@@ -358,10 +358,10 @@ test('PostgreSQL-backed sessions are shared across application instances and rev
 });
 
 
-test('Neon idle-compute disconnects are retried and health checks use a dedicated client without exposing credentials', async () => {
+test('PostgreSQL idle-compute disconnects are retried and health checks use a dedicated client without exposing credentials', async () => {
   const clients = [];
   const store = createPostgresStateStore({
-    connectionString: 'postgresql://threavise_app:do-not-expose@test-pooler.region.aws.neon.tech/neondb?sslmode=require',
+    connectionString: 'postgresql://threavise_app:do-not-expose@test-pooler.region.aws.neon.tech/threavise_test?sslmode=require',
     createClient: () => {
       const client = createFakeClient();
       clients.push(client);
@@ -384,7 +384,7 @@ test('Neon idle-compute disconnects are retried and health checks use a dedicate
   assert.equal(clients[1].wasEnded(), true, 'dedicated health client must be closed after the probe');
   assert.equal(health.connected, true);
   assert.equal(health.target.host, 'test-pooler.region.aws.neon.tech');
-  assert.equal(health.target.database, 'neondb');
+  assert.equal(health.target.database, 'threavise_test');
   assert.equal(health.target.role, 'threavise_app');
   assert.equal(health.target.pooled, true);
   assert.equal(health.server.database_role, 'threavise_app');
@@ -397,7 +397,7 @@ test('Neon idle-compute disconnects are retried and health checks use a dedicate
 test('a stalled health probe times out, closes its isolated client and leaves the application pool separate', async () => {
   const clients = [];
   const store = createPostgresStateStore({
-    connectionString: 'postgresql://threavise_app:test-secret@test.neon.tech/neondb',
+    connectionString: 'postgresql://threavise_app:test-secret@test.neon.tech/threavise_test',
     createClient: () => {
       const client = createFakeClient({}, { hangHealth: true });
       clients.push(client);
@@ -415,10 +415,10 @@ test('a stalled health probe times out, closes its isolated client and leaves th
   assert.equal(clients[1].wasEnded(), true, 'the timed-out probe connection must be closed');
 });
 
-test('a transient Neon connection drop during a queued state flush retries the idempotent write', async () => {
+test('a transient PostgreSQL connection drop during a queued state flush retries the idempotent write', async () => {
   const client = createFakeClient();
   const store = createPostgresStateStore({
-    connectionString: 'postgresql://test.invalid/neondb',
+    connectionString: 'postgresql://test.invalid/threavise_test',
     createClient: () => client
   });
 
@@ -468,7 +468,7 @@ test('the inventory worker schedules its next wake from durable queue timing, no
 test('relational product inventory and impact results queries return bounded SQL pages', async () => {
   const client = createFakeClient();
   const store = createPostgresStateStore({
-    connectionString: 'postgresql://test.invalid/neondb',
+    connectionString: 'postgresql://test.invalid/threavise_test',
     createClient: () => client
   });
   await store.initialize({
@@ -509,7 +509,7 @@ test('relational product inventory and impact results queries return bounded SQL
 test('inventory analysis status reads fresh component and finding records from PostgreSQL with team scoping', async () => {
   const client = createFakeClient();
   const store = createPostgresStateStore({
-    connectionString: 'postgresql://test.invalid/neondb',
+    connectionString: 'postgresql://test.invalid/threavise_test',
     createClient: () => client
   });
   await store.initialize({
@@ -551,7 +551,7 @@ test('inventory analysis status reads fresh component and finding records from P
 test('relational inventory survives a workspace snapshot that omits it; explicit removal remains available', async () => {
   const client = createFakeClient();
   const store = createPostgresStateStore({
-    connectionString: 'postgresql://test.invalid/neondb',
+    connectionString: 'postgresql://test.invalid/threavise_test',
     createClient: () => client
   });
   const workspace = {
