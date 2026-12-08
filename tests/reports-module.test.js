@@ -16,13 +16,18 @@ test('Admin Reports remain elevated while team users receive a dedicated scoped 
   assert.ok(!app.includes('admin: true'));
   assert.ok(frontend.includes('function ReportsPage({ user })'));
   assert.ok(reportsRoute.includes("u.pathname !== '/api/reports/data'"));
-  assert.ok(reportsRoute.includes("requireRole(a, res, ['admin'])"));\n  assert.ok(reportsRoute.includes("'/api/reports/team-data'"));\n  assert.ok(reportsRoute.includes('buildTeamInventoryReportPayload'));\n  assert.ok(frontend.includes('function TeamReportsPage({ user })'));\n  assert.ok(frontend.includes('case \"reports\": return admin ? <ReportsPage user={user} /> : <TeamReportsPage user={user} />;'));
+  assert.ok(reportsRoute.includes("requireRole(a, res, ['admin'])"));
+  assert.ok(reportsRoute.includes("'/api/reports/team-data'"));
+  assert.ok(reportsRoute.includes('buildTeamInventoryReportPayload'));
+  assert.ok(frontend.includes('function TeamReportsPage({ user })'));
+  assert.ok(frontend.includes('case \"reports\": return admin ? <ReportsPage user={user} /> : <TeamReportsPage user={user} />;'));
   assert.ok(server.includes('handleReportsRoute'));
 });
 
 test('React Reports includes security posture and inventory health metrics', () => {
   const start = frontend.indexOf('function ReportsPage({ user })');
-  const end = frontend.indexOf('\nfunction AdministrationPage', start);
+  const end = frontend.indexOf('
+function AdministrationPage', start);
   const reports = frontend.slice(start, end);
   for (const marker of [
     'Security Posture', 'Inventory Health', 'Total findings',
@@ -41,7 +46,8 @@ test('React Reports includes security posture and inventory health metrics', () 
 
 test('Vulnerability trends support monthly, quarterly, yearly and custom date ranges', () => {
   const start = frontend.indexOf('function ReportsPage({ user })');
-  const end = frontend.indexOf('\nfunction AdministrationPage', start);
+  const end = frontend.indexOf('
+function AdministrationPage', start);
   const reports = frontend.slice(start, end);
   for (const marker of [
     'Monthly', 'Quarterly', 'Yearly', 'Custom date range',
@@ -60,7 +66,8 @@ test('Historical backlog uses daily snapshots and never fabricates older periods
 
 test('Reports exports CSV and Excel and supports print-to-PDF', () => {
   const start = frontend.indexOf('function ReportsPage({ user })');
-  const end = frontend.indexOf('\nfunction AdministrationPage', start);
+  const end = frontend.indexOf('
+function AdministrationPage', start);
   const reports = frontend.slice(start, end);
   for (const marker of ['Download CSV', 'Export Excel', 'Print / Save PDF', 'application/vnd.ms-excel', 'text/csv;charset=utf-8', 'window.print()']) {
     assert.ok(reports.includes(marker), 'Missing report export: ' + marker);
@@ -151,7 +158,8 @@ test('report snapshots retain finding-age metrics without SLA tracking', () => {
   assert.equal(metrics.agingOver90Days, 1);
 });
 
-\ntest('Team report API exposes only inventory for the authenticated user team scope', () => {
+
+test('Team report API exposes only inventory for the authenticated user team scope', () => {
   const { buildTeamInventoryReportPayload } = require('../src/routes/reports');
   const db = {
     teams: [{ id: 'team-a', name: 'Team A' }, { id: 'team-b', name: 'Team B' }],
