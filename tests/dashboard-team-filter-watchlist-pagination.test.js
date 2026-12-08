@@ -117,3 +117,18 @@ test('Latest impact findings displays one component row without CVE labels or co
   assert.equal(section.includes('more CVE'), false);
   assert.equal(section.includes('row.cve || row.advisoryId'), false);
 });
+
+
+test('Findings Register groups CVEs by team, product and component before pagination', () => {
+  const server = readServerSource();
+  const frontend = readFrontendSource();
+  assert.ok(server.includes("team+'|product:'+product+'|component:'+component"));
+  assert.ok(server.includes("findings,findingCount"));
+  assert.ok(server.includes("group.findings.some(row=>[row.cve,row.advisoryId,row.component,row.product,row.matched]"));
+  assert.ok(server.includes("grouped.slice((page-1)*pageSize,page*pageSize)"));
+  assert.ok(frontend.includes('row.cves?.length'));
+  assert.ok(frontend.includes('row.findings?.[0]'));
+  assert.ok(frontend.includes('View individual findings'));
+  assert.ok(frontend.includes('saveRow(finding)'));
+  assert.ok(frontend.includes('showDetails(finding)'));
+});

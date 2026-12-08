@@ -61,7 +61,8 @@ mkdir -p public
 npm ci --omit=dev --no-audit --no-fund
 
 # Build the React UI to public/ so the Node server has one static frontend.
-npm install --prefix frontend --include=dev --no-audit --no-fund
+npm install --prefix frontend --include=dev --include=optional --no-audit --no-fund
+
 npm run build --prefix frontend
 
 test -f public/index.html

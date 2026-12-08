@@ -873,6 +873,7 @@ function ImpactResultsPage({ user }) {
   const [teams, setTeams] = useState([]);
   const [assignees, setAssignees] = useState([]);
   const [selectedFinding, setSelectedFinding] = useState(null);
+  const [expandedGroupId, setExpandedGroupId] = useState("");
   const [historyItems, setHistoryItems] = useState([]);
   const [historyBusy, setHistoryBusy] = useState(false);
   const [historyError, setHistoryError] = useState("");
@@ -916,11 +917,14 @@ function ImpactResultsPage({ user }) {
         setDrafts(current => {
           const next = { ...current };
           for (const row of items) {
-            if (!next[row.id]) next[row.id] = {
-              status: row.status === "Patched" ? "Patch Applied" : row.status || "Open",
-              patchedVersion: row.patchedVersion || "",
-              notes: row.notes || ""
-            };
+            const records = Array.isArray(row.findings) && row.findings.length ? row.findings : [row];
+            for (const finding of records) {
+              if (!next[finding.id]) next[finding.id] = {
+                status: finding.status === "Patched" ? "Patch Applied" : finding.status || "Open",
+                patchedVersion: finding.patchedVersion || "",
+                notes: finding.notes || ""
+              };
+            }
           }
           return next;
         });
@@ -1062,7 +1066,7 @@ function ImpactResultsPage({ user }) {
 
       <div className="impact-results-toolbar content-card">
         <div className="impact-results-toolbar-title">
-          <div><h2>Impact findings</h2><p>{total.toLocaleString()} finding(s) · CVSS, EPSS, CISA KEV and remediation tracking</p></div>
+          <div><h2>Impact findings</h2><p>{total.toLocaleString()} component group(s) · associated CVEs, CVSS, EPSS, CISA KEV and remediation tracking</p></div>
           <span className="impact-results-count">{total.toLocaleString()} total</span>
         </div>
         <div className="impact-results-filters">
@@ -1101,7 +1105,7 @@ function ImpactResultsPage({ user }) {
         </div>
       </div>
 
-      <Card title="Findings register" description={loading ? "Retrieving the latest team-scoped findings…" : "Showing " + from.toLocaleString() + "–" + to.toLocaleString() + " of " + total.toLocaleString() + " findings"}>
+      <Card title="Findings register" description={loading ? "Retrieving the latest team-scoped findings…" : "Showing " + from.toLocaleString() + "–" + to.toLocaleString() + " of " + total.toLocaleString() + " component groups"}>
         {loading ? <ModuleLoading label="Loading Impact Results…" /> : result.items.length ? (
           <div className="table-scroll impact-results-table-scroll">
             <table className="impact-results-table">
@@ -1113,34 +1117,53 @@ function ImpactResultsPage({ user }) {
                 <th>Patched version</th><th>Action status</th><th>Comment / update</th><th>Save</th>
               </tr></thead>
               <tbody>{result.items.map(row => {
-                const draft = findingDraft(row);
-                const availableStatuses = [...new Set([...RESULT_STATUSES, ...(row.status ? [row.status] : [])])];
-                return (
-                  <tr key={row.id}>
-                    <td>{vulnerabilitySourceUrl(row) ? <a className="cve-cell" href={vulnerabilitySourceUrl(row)} target="_blank" rel="noopener noreferrer" title="Open the source vulnerability record">{row.cve || row.advisoryId || "—"}</a> : <strong className="cve-cell">{row.cve || row.advisoryId || "—"}</strong>}</td>
-                    <td>{row.publishedDate ? dateLabel(row.publishedDate).split(",")[0] : "—"}</td>
-                    <td>{row.source || "—"}</td><td>{row.component || "—"}</td><td><strong>{row.product || "—"}</strong></td>
-                    <td className="numeric-cell">{row.cvss ?? "—"}</td><td className="numeric-cell">{percentLabel(row.epss)}</td>
-                    <td className="numeric-cell">{percentLabel(row.epssPercentile)}</td><td><StatusTag value={kevLabel(row.kev)} /></td>
-                    <td><StatusTag value={row.priority || "Unrated"} /></td><td>{row.matched || "—"}</td>
-                    <td className="impact-version-check">{row.versionCheck || "—"}</td><td><StatusTag value={row.verdict || "Unknown"} /></td>
-                    <td><button type="button" className="text-button" onClick={() => showDetails(row)}>View details</button></td>
-                    <td>{teamLabel(row)}</td><td>{assigneeLabel(row)}</td>
-                    <td><div>{row.patchVerificationStatus || "Not submitted"}</div><small className="impact-vendor-fixed">Vendor fixed: {row.fixed || "Unknown"}</small></td>
-                    <td><input className="impact-inline-input" aria-label={"Patched version for " + (row.cve || row.id)} disabled={!writable} value={draft.patchedVersion} onChange={event => updateDraft(row, "patchedVersion", event.target.value)} placeholder="Patched version" /></td>
-                    <td><select className="impact-inline-select" aria-label={"Remediation status for " + (row.cve || row.id)} disabled={!writable} value={draft.status} onChange={event => updateDraft(row, "status", event.target.value)}>
-                      {availableStatuses.map(status => <option key={status} value={status} disabled={status === "Verified Patched"}>{status}</option>)}
-                    </select></td>
-                    <td><input className="impact-inline-input impact-notes-input" aria-label={"Remediation comment for " + (row.cve || row.id)} disabled={!writable} value={draft.notes} onChange={event => updateDraft(row, "notes", event.target.value)} placeholder="Add comment / progress" /></td>
-                    <td>{writable ? <button type="button" className="primary-button impact-save-button" disabled={busyRowId === row.id} onClick={() => saveRow(row)}>{busyRowId === row.id ? "Saving…" : "Update"}</button> : <span className="read-only-label">Read only</span>}</td>
+                const representative = row.findings?.[0] || row;
+                const records = Array.isArray(row.findings) && row.findings.length ? row.findings : [row];
+                const expanded = expandedGroupId === row.id;
+                const cves = row.cves?.length ? row.cves : records.map(item => item.cve || item.advisoryId).filter(Boolean);
+                const cvssValues = records.map(item => Number(item.cvss)).filter(Number.isFinite);
+                const epssValues = records.map(item => Number(item.epss)).filter(Number.isFinite);
+                return <Fragment key={row.id}>
+                  <tr>
+                    <td><strong>{cves.length} CVE(s)</strong><div className="impact-associated-cves">{cves.join(", ") || "—"}</div>
+                      {records.length > 1 && <button type="button" className="text-button" aria-expanded={expanded} onClick={() => setExpandedGroupId(expanded ? "" : row.id)}>{expanded ? "Hide individual findings" : "View individual findings"}</button>}
+                    </td>
+                    <td>{representative.publishedDate ? dateLabel(representative.publishedDate).split(",")[0] : "—"}</td>
+                    <td>{representative.source || "—"}</td><td>{row.component || "—"}</td><td><strong>{row.product || "—"}</strong></td>
+                    <td className="numeric-cell">{cvssValues.length ? Math.max(...cvssValues) : "—"}</td><td className="numeric-cell">{epssValues.length ? percentLabel(Math.max(...epssValues)) : "—"}</td>
+                    <td className="numeric-cell">{percentLabel(representative.epssPercentile)}</td><td><StatusTag value={kevLabel(records.some(item => item.kev))} /></td>
+                    <td><StatusTag value={representative.priority || "Unrated"} /></td><td>{representative.matched || "—"}</td>
+                    <td className="impact-version-check">{representative.versionCheck || "—"}</td><td><StatusTag value={row.verdict || "Unknown"} /></td>
+                    <td><button type="button" className="text-button" onClick={() => showDetails(representative)}>View details</button></td>
+                    <td>{teamLabel(representative)}</td><td>{assigneeLabel(representative)}</td>
+                    <td>{records.length === 1 ? representative.patchVerificationStatus || "Not submitted" : "See individual findings"}</td>
+                    <td>—</td><td>{row.status || "Open"}</td><td>{records.length === 1 ? representative.notes || "—" : "See individual findings"}</td><td>—</td>
                   </tr>
-                );
+                  {expanded && <tr className="impact-group-details"><td colSpan={21}><div className="impact-group-details-list">
+                    {records.map(finding => {
+                      const draft = findingDraft(finding);
+                      const availableStatuses = [...new Set([...RESULT_STATUSES, ...(finding.status ? [finding.status] : [])])];
+                      return <article key={finding.id} className="impact-group-finding">
+                        <div className="impact-group-finding-heading"><strong>{finding.cve || finding.advisoryId || "Finding"}</strong>
+                          <span>CVSS {finding.cvss ?? "—"} · EPSS {percentLabel(finding.epss)} · {finding.verdict || "Unknown"}</span>
+                          <button type="button" className="text-button" onClick={() => showDetails(finding)}>Details / history</button>
+                        </div>
+                        <div className="impact-group-finding-fields">
+                          <label>Patched version<input className="impact-inline-input" disabled={!writable} value={draft.patchedVersion} onChange={event => updateDraft(finding,"patchedVersion",event.target.value)} placeholder="Patched version" /></label>
+                          <label>Action status<select className="impact-inline-select" disabled={!writable} value={draft.status} onChange={event => updateDraft(finding,"status",event.target.value)}>{availableStatuses.map(value => <option key={value} value={value} disabled={value === "Verified Patched"}>{value}</option>)}</select></label>
+                          <label>Comment / update<input className="impact-inline-input impact-notes-input" disabled={!writable} value={draft.notes} onChange={event => updateDraft(finding,"notes",event.target.value)} placeholder="Add comment / progress" /></label>
+                          {writable ? <button type="button" className="primary-button impact-save-button" disabled={busyRowId === finding.id} onClick={() => saveRow(finding)}>{busyRowId === finding.id ? "Saving…" : "Update"}</button> : <span className="read-only-label">Read only</span>}
+                        </div>
+                      </article>;
+                    })}
+                  </div></td></tr>}
+                </Fragment>;
               })}</tbody>
             </table>
           </div>
         ) : <EmptyRows>{query || verdict || teamId ? "No impact results match the selected filters." : "No impact results are available yet. Add product components to the inventory and run an impact scan."}</EmptyRows>}
         <div className="pagination-row impact-pagination">
-          <span>Showing {from.toLocaleString()}–{to.toLocaleString()} of {total.toLocaleString()} records · {pageSize} per page</span>
+          <span>Showing {from.toLocaleString()}–{to.toLocaleString()} of {total.toLocaleString()} component groups · {pageSize} per page</span>
           <div><button type="button" className="secondary-button" disabled={page <= 1 || loading} onClick={() => setPage(value => Math.max(1, value - 1))}>Previous</button>
             <span className="impact-page-number">Page {page} of {pageCount}</span>
             <button type="button" className="secondary-button" disabled={page >= pageCount || loading} onClick={() => setPage(value => Math.min(pageCount, value + 1))}>Next</button>

@@ -49,7 +49,7 @@ test('Impact findings supports action-status sorting for team-scoped and elevate
   assert.ok(frontend.includes('value="status-desc">Action status: Z to A'));
   assert.ok(server.includes("sort:String(u.searchParams.get('sort')||'updated_at')"));
   assert.ok(server.includes("queryOptions.sort==='status'"));
-  assert.ok(server.includes("normalizeStatus(left.status).localeCompare(normalizeStatus(right.status)"));
+  assert.ok(server.includes("const normalizeStatus=value=>['Patched','Validation Pending'].includes(String(value||''))?'Patch Applied':String(value||'Open');a=normalizeStatus(left.status);b=normalizeStatus(right.status);"));
   assert.ok(relational.includes("['epss','cvss','updated_at','status'].includes(String(options.sort || ''))"));
-  assert.ok(relational.includes("LOWER(CASE WHEN status IN ('Patched','Validation Pending') THEN 'Patch Applied' ELSE COALESCE(status,'Open') END)"));
+  assert.ok(relational.includes("const normalizeStatus = value => ['Patched','Validation Pending'].includes(String(value || '')) ? 'Patch Applied' : String(value || 'Open')"));
 });
