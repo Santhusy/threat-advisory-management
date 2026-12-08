@@ -62,6 +62,12 @@ npm ci --omit=dev --no-audit --no-fund
 
 # Build the React UI to public/ so the Node server has one static frontend.
 npm install --prefix frontend --include=dev --include=optional --no-audit --no-fund
+
+# npm can omit Rollup's platform-specific optional package in clean CI installs.
+# Install the exact native package matching the resolved Rollup version.
+ROLLUP_VERSION="$(node -p "require('./frontend/node_modules/rollup/package.json').version")"
+npm install --prefix frontend --no-save --no-audit --no-fund "@rollup/rollup-linux-x64-gnu@${ROLLUP_VERSION}"
+
 npm run build --prefix frontend
 
 test -f public/index.html
