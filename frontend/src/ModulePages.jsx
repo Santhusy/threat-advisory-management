@@ -739,6 +739,9 @@ function ImpactResultsPage({ user }) {
   const [historyItems, setHistoryItems] = useState([]);
   const [historyBusy, setHistoryBusy] = useState(false);
   const [historyError, setHistoryError] = useState("");
+  const [exceptionReason, setExceptionReason] = useState("");
+  const [exceptionExpiry, setExceptionExpiry] = useState("");
+  const [exceptionBusy, setExceptionBusy] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
   const requestSequence = useRef(0);
   const writable = canEdit(user);
@@ -830,6 +833,37 @@ function ImpactResultsPage({ user }) {
       setRefreshKey(value => value + 1);
     } catch (requestError) { setError(shortError(requestError)); }
     finally { setBusyRowId(""); }
+  }
+
+  async function requestSlaException() {
+    if (!selectedFinding) return;
+    setExceptionBusy(true); setError(""); setNotice("");
+    try {
+      await api("/api/remediation/exception", { method: "POST", body: { resultId: selectedFinding.id, reason: exceptionReason, expiresAt: exceptionExpiry ? new Date(exceptionExpiry + "T23:59:59").toISOString() : "" } });
+      setNotice("SLA exception request submitted for Admin review.");
+      setExceptionReason(""); setExceptionExpiry(""); setRefreshKey(value => value + 1);
+      const latest = await api("/api/impact-results?" + queryString({ q: query, verdict, teamId, page, pageSize, sort: sortValue.split("-")[0], direction: sortValue.split("-")[1] }));
+      const updated = (latest.items || []).find(item => item.id === selectedFinding.id);
+      if (updated) setSelectedFinding(updated);
+      const history = await api("/api/remediation/history?resultId=" + encodeURIComponent(selectedFinding.id));
+      setHistoryItems(history.items || []);
+    } catch (requestError) { setError(shortError(requestError)); }
+    finally { setExceptionBusy(false); }
+  }
+
+  async function decideSlaException(decision) {
+    if (!selectedFinding) return;
+    const reason = window.prompt("Enter the reason for " + decision + "ing this SLA exception:");
+    if (!reason || reason.trim().length < 5) return;
+    setExceptionBusy(true); setError(""); setNotice("");
+    try {
+      const response = await api("/api/admin/remediation-exceptions/" + encodeURIComponent(selectedFinding.id), { method: "POST", body: { decision, reason: reason.trim() } });
+      setSelectedFinding(value => ({ ...value, sla: { ...(value?.sla || {}), state: decision === "approve" ? "Paused" : value?.sla?.state || "On Track" }, slaException: response.exception }));
+      setNotice("SLA exception " + (decision === "approve" ? "approved" : "rejected") + ".");
+      const history = await api("/api/remediation/history?resultId=" + encodeURIComponent(selectedFinding.id));
+      setHistoryItems(history.items || []); setRefreshKey(value => value + 1);
+    } catch (requestError) { setError(shortError(requestError)); }
+    finally { setExceptionBusy(false); }
   }
 
   async function exportResults() {
@@ -1029,6 +1063,19 @@ function ImpactResultsPage({ user }) {
                 {(selectedFinding.references || []).filter(reference => /^https?:\/\//i.test(reference?.url || "")).map((reference, index) => <p key={reference.url + index}><a href={reference.url} target="_blank" rel="noopener noreferrer">{reference.name || reference.url} ↗</a>{reference.tags?.length ? " · " + reference.tags.join(", ") : ""}</p>)}
               </div>
               <div className="impact-detail-wide"><span>Latest scan assessment</span><p>{selectedFinding.versionCheck || "—"}</p><StatusTag value={selectedFinding.verdict || "Unknown"} /></div>
+              <div className="impact-detail-wide"><span>SLA exception management</span>
+                {selectedFinding.slaException?.status === "Pending" ? <>
+                  <p>Pending Admin review · Expires {dateLabel(selectedFinding.slaException.expiresAt)} · Reason: {selectedFinding.slaException.reason}</p>
+                  {elevated(user) && <div className="table-actions"><button type="button" className="primary-button" disabled={exceptionBusy} onClick={() => decideSlaException("approve")}>Approve exception</button><button type="button" className="secondary-button" disabled={exceptionBusy} onClick={() => decideSlaException("reject")}>Reject exception</button></div>}
+                </> : selectedFinding.slaException?.status === "Approved" ? <p>Approved until {dateLabel(selectedFinding.slaException.expiresAt)} · {selectedFinding.slaException.decisionReason || selectedFinding.slaException.reason}</p> : selectedFinding.slaException?.status === "Rejected" ? <p>Rejected · {selectedFinding.slaException.decisionReason || "No decision reason recorded."}</p> : <>
+                  <p>Request a time-limited exception when remediation cannot meet the assigned SLA. Admin approval pauses the SLA until expiry.</p>
+                  {writable && <div className="module-form">
+                    <Field label="Exception reason"><input value={exceptionReason} onChange={event => setExceptionReason(event.target.value)} placeholder="Explain the business or technical reason" /></Field>
+                    <Field label="Exception expiry"><input type="date" min={dateInput(new Date())} value={exceptionExpiry} onChange={event => setExceptionExpiry(event.target.value)} /></Field>
+                    <div className="field-wide"><button type="button" className="secondary-button" disabled={exceptionBusy || exceptionReason.trim().length < 10 || !exceptionExpiry} onClick={requestSlaException}>{exceptionBusy ? "Submitting…" : "Request SLA exception"}</button></div>
+                  </div>}
+                </>}
+              </div>
               <div className="impact-detail-wide"><span>Remediation audit trail</span>
                 {historyBusy ? <ModuleLoading label="Loading remediation history…" /> : historyError ? <div className="error-banner" role="alert">{historyError}</div> : historyItems.length ? <div className="impact-history-list">
                   {historyItems.map((item, index) => <article key={item.id || index}>
