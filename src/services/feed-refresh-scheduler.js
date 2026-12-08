@@ -45,6 +45,7 @@ function createFeedRefreshScheduler(dependencies = {}) {
       settings.epssLastStatus = 'Running';
       settings.epssLastError = '';
       saveSettings();
+      let failure = null;
       try {
         const result = await syncEpssScores(true);
         settings.epssLastStatus = 'Successful';
@@ -54,6 +55,7 @@ function createFeedRefreshScheduler(dependencies = {}) {
         saveSettings();
         console.log('Daily FIRST EPSS synchronization completed:', JSON.stringify(result));
       } catch (error) {
+        failure = error;
         settings.epssLastStatus = 'Failed';
         settings.epssLastError = error.message || 'Unknown EPSS synchronization error';
         settings.epssNextSync = new Date(Date.now() + 60 * 60 * 1000).toISOString();
@@ -61,7 +63,7 @@ function createFeedRefreshScheduler(dependencies = {}) {
         console.error('Daily FIRST EPSS synchronization failed:', settings.epssLastError);
       } finally {
         setFeedRunBusy(false);
-        finishFeedRefreshStatus();
+        finishFeedRefreshStatus(failure);
       }
     };
 
@@ -113,6 +115,7 @@ function createFeedRefreshScheduler(dependencies = {}) {
 
       setFeedRunBusy(true);
       beginFeedRefreshStatus('Automatic scheduler', 'Refreshing enabled threat sources');
+      let failure = null;
       try {
         await runAllFeeds();
         setFeedRefreshPhase('Synchronizing EPSS scores');
@@ -130,6 +133,7 @@ function createFeedRefreshScheduler(dependencies = {}) {
         ).toISOString();
         saveSettings();
       } catch (error) {
+        failure = error;
         console.error('Scheduled feed refresh:', error.message);
       } finally {
         currentSettings.nextFeedRun = new Date(
@@ -137,7 +141,7 @@ function createFeedRefreshScheduler(dependencies = {}) {
         ).toISOString();
         saveSettings();
         setFeedRunBusy(false);
-        finishFeedRefreshStatus();
+        finishFeedRefreshStatus(failure);
       }
     }, Math.max(15, Number(settings.refreshMinutes) || 15) * 60000);
     if (feedTimer?.unref) feedTimer.unref();
