@@ -678,6 +678,12 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
    for(const row of results){
     const teamId=String(row.teamId||'');
     const status=String(row.status||'Open');
+    // Keep the N/A remediation distribution aligned with the current-inventory KPI.
+    // Historical/orphaned N/A results remain in Impact Results, not this chart.
+    if(status.trim().toUpperCase()==='N/A'){
+     const inventoryId=String(row.inventoryItemId||'').trim();
+     if(!inventoryId||!currentInventoryIds.has(inventoryId))continue;
+    }
     const verdict=String(row.verdict||'Unknown');
     const key=teamId+'|'+status+'|'+verdict;
     const item=groupMap.get(key)||{teamId,teamName:teamById.get(teamId)||'Unassigned',status,verdict,count:0,componentKeys:new Set()};
