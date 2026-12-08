@@ -668,24 +668,28 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
   }
   if(req.method==='GET'&&u.pathname==='/api/dashboard-summary'){
    const dashboard=teamScopedDashboardData(a.user);
-   // The dashboard is a personal work queue: only findings explicitly assigned to the signed-in user count here.
+   // Super Admin has a global oversight dashboard; standard users retain their personal assigned-work view.
    const signedInUserId=String(a.user?.id||'');
-   const assignedResults=(Array.isArray(dashboard.results)?dashboard.results:[]).filter(row=>String(row.assignedTo||'')===signedInUserId);
+   const isSuperAdmin=String(a.user?.role||'').toLowerCase()==='superadmin';
+   const allResults=Array.isArray(dashboard.results)?dashboard.results:[];
+   const assignedResults=isSuperAdmin?allResults:allResults.filter(row=>String(row.assignedTo||'')===signedInUserId);
    dashboard.results=assignedResults;
-   const assignedCves=new Set(assignedResults.map(row=>String(row.cve||row.advisoryId||'').trim().toUpperCase()).filter(Boolean));
-   const assignedComponents=new Set(assignedResults.map(row=>norm(row.component||'')).filter(Boolean));
-   dashboard.advisories=(Array.isArray(dashboard.advisories)?dashboard.advisories:[]).filter(row=>{
-    const cve=String(row.cve||row.advisoryId||row.id||'').trim().toUpperCase();
-    return (cve&&assignedCves.has(cve))||assignedComponents.has(norm(row.component||''));
-   });
+   if(!isSuperAdmin){
+    const assignedCves=new Set(assignedResults.map(row=>String(row.cve||row.advisoryId||'').trim().toUpperCase()).filter(Boolean));
+    const assignedComponents=new Set(assignedResults.map(row=>norm(row.component||'')).filter(Boolean));
+    dashboard.advisories=(Array.isArray(dashboard.advisories)?dashboard.advisories:[]).filter(row=>{
+     const cve=String(row.cve||row.advisoryId||row.id||'').trim().toUpperCase();
+     return (cve&&assignedCves.has(cve))||assignedComponents.has(norm(row.component||''));
+    });
+   }
    const advisories=Array.isArray(dashboard.advisories)?dashboard.advisories:[];
    const results=Array.isArray(dashboard.results)?dashboard.results:[];
    const assignedInventoryIds=new Set(results.map(row=>String(row.inventoryItemId||'')).filter(Boolean));
    const inventory=(Array.isArray(dashboard.inventory)?dashboard.inventory:[]).filter(row=>
-    String(row.spocId||'')===signedInUserId||assignedInventoryIds.has(String(row.id||''))
+    isSuperAdmin||String(row.spocId||'')===signedInUserId||assignedInventoryIds.has(String(row.id||''))
    );
    const onPremInventory=(Array.isArray(dashboard.onPremInventory)?dashboard.onPremInventory:[]).filter(row=>
-    String(row.spocId||'')===signedInUserId||assignedInventoryIds.has(String(row.id||''))
+    isSuperAdmin||String(row.spocId||'')===signedInUserId||assignedInventoryIds.has(String(row.id||''))
    );
    const teams=Array.isArray(dashboard.teams)?dashboard.teams:[];
    const teamById=new Map(teams.map(team=>[String(team.id),team.name||'Unassigned']));
