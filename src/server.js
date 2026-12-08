@@ -972,14 +972,28 @@ async function startServer(){
  feedRefreshScheduler=createFeedRefreshScheduler({getSettings:()=>settings,saveSettings,isFeedRunBusy:()=>feedRunBusy||!!inventoryImpactWorker?.isActive(),setFeedRunBusy:value=>{feedRunBusy=!!value},beginFeedRefreshStatus,finishFeedRefreshStatus,setFeedRefreshPhase,runAllFeeds,syncEpssScores,getImpactScanScheduler:()=>impactScanScheduler});
  feedRefreshScheduler.configureDailyEpssSync();
  feedRefreshScheduler.configureAutoRefresh();
- // Queue legacy Product Inventory records that predate per-component impact analysis.
- // The revision/status update makes this one-time backfill idempotent across restarts.
- const unanalysedInventory=(db.inventory||[]).filter(item=>item&&item.id&&String(item.product||'').trim()&&String(item.component||'').trim()&&!item.analysisStatus);
- if(unanalysedInventory.length){
-  const backfillJobs=await persistInventoryAndQueueImpact(unanalysedInventory,'startup-inventory-backfill');
-  console.log('Queued '+backfillJobs.length+' existing Product Inventory component(s) for impact analysis.');
- }
- server.listen(PORT,'0.0.0.0',()=>{console.log(`Threat Advisory Impact Scanner listening on ${HOST}:${PORT}`);impactScanScheduler.resume();inventoryImpactWorker.start()});
+ // Bind the HTTP port before running potentially large startup backfills. AIC Cloud
+ // expects the process to listen promptly; queueing thousands of legacy inventory
+ // components must not hold the service outside its health-check window.
+ server.listen(PORT,'0.0.0.0',()=>{
+  console.log(`Threat Advisory Impact Scanner listening on ${HOST}:${PORT}`);
+  impactScanScheduler.resume();
+  inventoryImpactWorker.start();
+  setImmediate(async()=>{
+   try{
+    // Queue legacy Product Inventory records that predate per-component impact
+    // analysis. The status update makes this backfill idempotent across restarts.
+    const unanalysedInventory=(db.inventory||[]).filter(item=>item&&item.id&&String(item.product||'').trim()&&String(item.component||'').trim()&&!item.analysisStatus);
+    if(unanalysedInventory.length){
+     console.log('Starting background inventory analysis backfill for '+unanalysedInventory.length+' existing component(s).');
+     const backfillJobs=await persistInventoryAndQueueImpact(unanalysedInventory,'startup-inventory-backfill');
+     console.log('Queued '+backfillJobs.length+' existing Product Inventory component(s) for impact analysis.');
+    }
+   }catch(error){
+    console.error('Background inventory analysis backfill failed:',error.message||error);
+   }
+  });
+ });
 }
 startServer().catch(error=>{
  console.error('Threavise startup failed:',error.message);
