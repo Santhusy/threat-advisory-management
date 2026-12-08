@@ -1,24 +1,27 @@
 # Threavise | Security Intelligence
 
-Threavise is a private Node.js application for security-advisory monitoring, product inventory impact assessment, remediation tracking and reporting.
+Threavise is a private Node.js and React application for security-advisory monitoring, product inventory impact assessment, remediation tracking and reporting.
 
-## Source layout
+## Application structure
 
-The application source of truth is now tracked under `src/`:
+The repository has one supported browser frontend: React.
 
-- `src/server.js` — HTTP server startup and application route orchestration.
-- `src/auth/` — password verification helpers and safe user serialization.
-- `src/domain/` — core domain rules, including version comparison and affected-version assessment.
-- `src/http/` — request/response helpers and CSV import/export handling.
+- `frontend/src/App.jsx` — React application shell, sign-in, session lifecycle, navigation and dashboard.
+- `frontend/src/ModulePages.jsx` — Product Management, Threat Intelligence, Impact Results, Remediation, Reports and Administration screens.
+- `frontend/src/api.js` — authenticated API transport and response handling.
+- `frontend/src/styles.css` — shared React design system and responsive styling.
+- `frontend/public/` — static assets copied into the production build.
+- `src/server.js` — Node.js HTTP server, application startup and route orchestration.
+- `src/auth/` — password, cookie and user-serialization helpers.
+- `src/domain/` — shared domain rules, including version comparison and affected-version assessment.
+- `src/http/` — HTTP response, request, CSV and static-directory helpers.
 - `src/integrations/` — advisory and vulnerability-feed parsers.
-- `src/routes/` — API handlers for authentication, feeds/source configuration, reports, advisories, inventory, remediation notifications and audit events.
-- `src/services/` — isolated feed ingestion and refresh scheduling, team access, advisory prioritization, impact scanning and scheduling, and reporting services. Services receive application state through injected dependencies.
-- `src/public/index.html` — page markup and navigation structure.
-- `src/public/css/app.css` — application styles.
-- `src/public/js/` — ordered browser scripts for the existing workspace.
-- `frontend/` — the phased React frontend, built to `public/react/` and served at `/react/`.
+- `src/routes/` — API handlers for authentication, feeds, reports, advisories, inventory, remediation and notifications.
+- `src/services/` — feed ingestion and scheduling, team access, prioritization, impact scanning, background workers and reporting.
+- `src/storage/` — PostgreSQL persistence and relational workspace storage.
+- `tests/` — backend, API, persistence, React architecture and regression tests.
 
-The root `server.js` is a small compatibility entry point. The build copies tracked frontend assets into `public/` for the server's static-file handler. If a hosting provider skips the build step, the server falls back to serving the tracked assets directly from `src/public/`.
+The root `server.js` is the stable process entry point. The frontend source is built by Vite into the generated `public/` directory; generated files are not committed. The old HTML/JavaScript frontend has been removed. The server serves the React build at `/`; `/react/` remains a compatibility alias.
 
 ## Build and test locally
 
@@ -31,41 +34,35 @@ npm test
 npm start
 ```
 
-The build copies from `src/`, validates the server and browser JavaScript, installs runtime dependencies and runs the regression suite. It no longer extracts the embedded application ZIP or runs the historical patch chain.
+The build validates the required source tree, installs the server runtime dependencies, builds the React frontend, checks backend JavaScript syntax and runs the regression suite. A production build is required before starting the server.
 
-## Prisma Postgres storage
+## Prisma Postgres
 
-Set `DATABASE_URL` in the hosting provider's secret/environment settings to the direct PostgreSQL connection string issued by Prisma Postgres. Keep the value in hosting secrets; never commit it. Remove or replace any previous Neon connection string. Prisma Postgres is the only supported database provider for this deployment.
+Threavise uses **Prisma Postgres as its managed PostgreSQL database provider**. The application connects using the `DATABASE_URL` environment variable and the existing `postgres` Node.js driver; this repository does not use Prisma ORM or Prisma Client.
 
-The relational workspace migration runs automatically on the first startup of a version containing `src/storage/relational-workspace-store.js`. It creates indexed tables for users, teams, user/team memberships, products, inventory components, advisories, impact results, audit events and report snapshots. The first migration copies the existing records from the legacy PostgreSQL JSONB workspace inside one transaction and records migration `001-relational-workspace`. Record IDs, order and full per-record JSONB payloads are retained; frequently filtered values are also stored in typed columns.
+Keep the direct Prisma Postgres connection string in the hosting provider's encrypted secrets. Never commit it. Do not change the configured database URL, persistent `DATA_DIR`, or `app-secret.key` as part of frontend maintenance.
 
-After migration, the relational tables are the primary persistence source for those collections. Product, inventory, advisory, result, audit and report changes are written as rows. Settings, sessions, reset challenges and encrypted authentication configuration remain in their dedicated existing PostgreSQL state/session tables. The original `threavise_app_state` workspace/users/teams documents are intentionally retained as a pre-migration reference and are not updated by the new relational writer; do not use them as the live copy after migration.
+The existing relational workspace migration creates indexed tables for users, teams, memberships, products, inventory components, advisories, impact results, audit events and report snapshots. The migration marker is `001-relational-workspace`. Existing record IDs, collection ordering and JSON payloads are preserved by that migration. Settings, sessions, password reset challenges and encrypted authentication configuration continue using their existing PostgreSQL state/session tables.
 
-A separate JSON file backup is still made under `DATA_DIR/pre-prisma-json-backup/` when available. Keep the same persistent `DATA_DIR` and `app-secret.key` so encrypted SMTP and Google SSO settings remain decryptable. Back up the Prisma Postgres database before first deployment of the migration.
+After the relational migration, those relational tables are the active persistence source for core collections. The original workspace JSONB documents remain migration references and are not a current rollback copy. Do not remove `DATABASE_URL`, drop tables, reset the database, or replace the persistent data directory as a frontend deployment shortcut. Back up the Prisma Postgres database and persistent disk before any future storage migration.
 
-The migration is transactional and repeatable: the migration marker prevents a second import, and later writes synchronise only collections whose content changed. The old JSONB workspace is retained for diagnosis, not automatic rollback. A rollback after new relational writes must export/restore from the relational tables; simply removing `DATABASE_URL` would expose stale JSON files.
-
-The application still keeps a compatibility copy of the workspace in process memory because advisory scanning and some legacy business services use collection arrays. Normalized row storage removes whole-workspace JSONB rewrites, but it does not yet make every page a database-paginated query. Query-level pagination and a separately hosted worker remain further performance work. Until multi-writer concurrency is specifically validated, run one application instance.
+The server still maintains in-memory compatibility collections for existing feed, scan and business workflows. Relational persistence and page-level pagination reduce database write and query payloads, but not all background services have been converted to independent workers or fully lazy SQL reads. Until multi-writer concurrency is validated, run one application instance.
 
 See [POSTGRESQL_MIGRATION.md](POSTGRESQL_MIGRATION.md) for the migration, verification and rollback checklist.
 
-## React frontend migration
+## Application capabilities
 
-The React frontend is the default application at `/` (also available at `/react/`). The previous workspace remains available at `/legacy/` as a rollback path. It now includes dashboard, Product Management, Product Inventory (including bulk CSV import), Threat Intelligence, paginated Impact Results, Remediation (including audit history and reminders), Reports, and Administration. The dashboard uses the bounded `/api/dashboard-summary` response rather than downloading the full workspace. The legacy UI at `/legacy/` remains available as the rollback path. No database reset or external data migration is performed by the frontend rebuild.
+The React application includes the dashboard, Product Management with Product Inventory and bulk CSV import, Threat Intelligence source controls and feed refresh, paginated Impact Results, Remediation audit history and reminders, Reports, and Administration for users, teams and Super Admin configuration. Dashboard refresh uses the bounded `/api/dashboard-summary` endpoint rather than downloading the full workspace on each poll.
 
 ## Change guidelines
 
-1. Make application changes in `src/`; do not edit generated files under `public/`.
-2. Keep server modules focused. Place domain rules, authentication, HTTP helpers and integrations in their respective folders.
-3. Keep browser scripts in `src/public/js/` and CSS in `src/public/css/`. Preserve the script order in `src/public/index.html` because the classic scripts share global application state.
-4. Add regression tests for behaviour changes and module boundaries.
-5. Keep `package.json` as the canonical version and dependency manifest. Use the committed lockfile for repeatable installs.
+1. Keep browser changes in `frontend/src/` and static browser assets in `frontend/public/`.
+2. Keep backend changes in the appropriate `src/auth/`, `src/domain/`, `src/http/`, `src/integrations/`, `src/routes/`, `src/services/` or `src/storage/` module.
+3. Keep `src/server.js` focused on startup, dependency wiring and route orchestration; put reusable behavior in the relevant module.
+4. Add regression tests for behavior changes and module boundaries.
+5. Keep `package.json` as the canonical server manifest and retain its lockfile. The frontend has its own manifest under `frontend/`.
 6. Keep secrets, credentials, local user data, `.env` files, `node_modules/` and runtime `data/` out of Git.
 
-## CI
+## CI and deployment
 
-GitHub Actions validates the build and regression suite for branch pushes and pull requests targeting `main`. A pull request should pass CI before it is considered for merge.
-
-## Deployment status
-
-Deployment and production hardening remain separate work. Passing the repository build and tests does not certify the application as production-ready. See [DEPLOYMENT_STATUS.md](DEPLOYMENT_STATUS.md) for the current deployment prerequisites.
+GitHub Actions validates builds and regression tests for pull requests targeting `main`. The hosting build must run `npm run build` before `npm start`. Passing CI does not by itself certify the application as production-ready; see [DEPLOYMENT_STATUS.md](DEPLOYMENT_STATUS.md).

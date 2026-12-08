@@ -1,30 +1,32 @@
-# Neon PostgreSQL migration and validation
+# Prisma Postgres migration and validation
 
 ## Current migration
 
-The relational migration is performed automatically by `src/storage/relational-workspace-store.js` when the new application starts with `DATABASE_URL` configured.
+The relational migration is performed automatically by `src/storage/relational-workspace-store.js` when the application starts with `DATABASE_URL` configured for the existing Prisma Postgres database.
 
 The migration:
 - creates `threavise_users`, `threavise_teams`, `threavise_user_teams`, `threavise_products`, `threavise_inventory_components`, `threavise_advisories`, `threavise_impact_results`, `threavise_audit_events`, `threavise_report_snapshots` and `threavise_workspace_meta`;
 - creates indexes for team membership, product ownership, component names, CVE, severity, CVSS, EPSS, remediation status, assignee and audit history;
 - copies existing JSONB workspace records to normalized tables in the same transaction as migration marker `001-relational-workspace`;
 - preserves record IDs, collection order and each full record payload;
-- loads the normalized rows as the active source for the existing application services;
+- loads normalized rows as the active source for the existing application services;
 - retains the original `threavise_app_state` workspace/users/teams documents as an unchanged pre-migration reference.
 
-The relational tables are now the primary persistence target for core workspace collections. Settings, sessions, password reset challenges and encrypted authentication settings continue to use their existing dedicated PostgreSQL records.
+The relational tables are the primary persistence target for core workspace collections. Settings, sessions, password reset challenges and encrypted authentication settings continue to use their existing dedicated PostgreSQL records.
+
+Threavise connects to Prisma Postgres using `DATABASE_URL` and the existing `postgres` Node.js driver. It does not use Prisma ORM or Prisma Client. Keep the configured provider and connection string unchanged during frontend refactoring.
 
 ## Before deployment
 
-1. Confirm the AIC environment variable is named exactly `DATABASE_URL` and its value is the Neon pooled connection string. Keep the value in hosting secrets; do not add it to Git.
+1. Confirm the AIC environment variable is named exactly `DATABASE_URL` and points to the existing Prisma Postgres database. Keep the value in hosting secrets; do not add it to Git.
 2. Confirm `DATA_DIR` points to the persistent disk location that contains the current JSON state files and `app-secret.key`.
-3. Take a Neon backup and a separate hosting persistent-disk backup before the first relational deployment.
+3. Take a Prisma Postgres backup and a separate hosting persistent-disk backup before any storage migration or schema change.
 4. Keep the same `app-secret.key`; it is required to decrypt the saved SMTP and Google SSO settings.
 5. Use one application instance until concurrent relational writers and background workers have been validated.
 
 ## First startup behaviour
 
-The application first reads the current legacy PostgreSQL documents, then creates and populates the relational schema inside a transaction. If the transaction fails, the schema migration marker is not committed and the original JSONB documents remain unchanged. On successful startup, the relational collections are loaded and become the active in-memory compatibility view.
+The application first reads the existing PostgreSQL workspace documents, then creates and populates the relational schema inside a transaction. If the transaction fails, the schema migration marker is not committed and the original JSONB documents remain unchanged. On successful startup, the relational collections are loaded and become the active in-memory compatibility view.
 
 The one-time migration marker is:
 `001-relational-workspace`
@@ -40,7 +42,7 @@ The original JSONB workspace documents are not refreshed by later relational wri
 
 ## Verify the migration
 
-After the first successful deployed startup, run in Neon SQL Editor:
+After the first successful startup of the version containing the migration, use an authorized SQL client or the Prisma Postgres database console to run:
 
 ```sql
 SELECT migration_key, applied_at, source_counts
@@ -58,27 +60,18 @@ UNION ALL SELECT 'report_snapshots', COUNT(*) FROM threavise_report_snapshots
 ORDER BY table_name;
 ```
 
-Compare the counts to the migration's `source_counts`. For the current source workspace, the previously verified starting counts were:
-- Products: 1
-- Inventory components: 1
-- Advisories: 2,342
-- Impact results: 2,342
-- Audit events: 6
-- Teams: 1
-- Users: 2
-
-Those are a pre-deployment baseline, not a claim that the migration has already run on the live Neon database.
+Compare the counts to the migration's `source_counts`. The historical repository baseline is not a live-data guarantee; validate against the current backup and database contents.
 
 Then validate sign-in, Product Management, Product Inventory, Impact Results, team scoping, one test inventory update, impact-job completion, remediation updates and reports. Restart the service and confirm the same data remains visible.
 
 ## Rollback precautions
 
-Do not remove `DATABASE_URL` after relational writes have started. The retained legacy `threavise_app_state` JSONB documents are pre-migration references and will be stale after the first relational changes. Rollback requires a planned export/restore from the relational tables or a tested Neon backup restore. Do not drop the new tables as a rollback shortcut.
+Do not remove `DATABASE_URL` after relational writes have started. The retained `threavise_app_state` JSONB documents are pre-migration references and will be stale after the first relational changes. Rollback requires a planned export/restore from the relational tables or a tested Prisma Postgres backup restore. Do not drop the new tables as a rollback shortcut.
 
 ## Current performance boundary
 
-The migration removes the single large JSONB workspace as the active persistence document and prevents whole-workspace JSONB rewrites for core collection changes. Product Management, Product Inventory and Impact Results now have indexed relational query paths. Inventory and Impact Results use server-side filtering and pagination; the browser renders only the requested page.
+The migration removes the single large JSONB workspace as the active persistence document and prevents whole-workspace JSONB rewrites for core collection changes. Product Management, Product Inventory and Impact Results use indexed relational query paths. Inventory and Impact Results use server-side filtering and pagination; the browser renders only the requested page.
 
-The legacy dashboard, scanner and feed-processing services still use in-memory compatibility arrays and the initial dashboard bootstrap still returns a broad data set. They are not yet fully converted to lazy SQL reads or an independent worker process. Relational persistence and page-level pagination reduce database writes and page-query payloads, but they do not guarantee that every cold start will be instant. A free hosting service can also sleep independently of Neon.
+The dashboard, scanner and feed-processing services still use in-memory compatibility arrays and have not all been converted to lazy SQL reads or independent worker processes. Relational persistence and page-level pagination reduce database writes and page-query payloads, but they do not guarantee that every cold start will be instant. Hosting startup and compute availability are separate factors.
 
-After deployment, use **Super Admin → Configurations → Database & Storage Health**. The check now reports the running storage mode and whether the relational migration was loaded. In Neon SQL Editor, `threavise_schema_migrations` should contain `001-relational-workspace`; if the table is absent, the application version containing the migration has not yet completed startup against that database.
+After deployment, use **Super Admin → Configurations → Database & Storage Health** to review storage mode and relational migration status. The table `threavise_schema_migrations` should contain `001-relational-workspace`; if it is absent, the application version containing the migration has not yet completed startup against the configured database.
