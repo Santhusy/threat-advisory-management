@@ -1,8 +1,6 @@
 'use strict';
 
-const {
-  readFrontendSource, readRouteSource, readServerSource, readServiceSource
-} = require('./helpers/application-source');
+const { readFrontendSource, readServerSource, readServiceSource } = require('./helpers/application-source');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -14,19 +12,17 @@ test('impact scan indexes inventory components instead of searching the full inv
   assert.ok(scanner.includes('inventoryByComponent.get(key)'));
   assert.ok(scanner.includes('productByName.get(norm(i.product))'));
   assert.ok(scanner.includes('ownerByIdentity.get(norm(i.owner))'));
-
   const start = scanner.indexOf('async function scan(options = {}) {');
   const end = scanner.indexOf('return { scan };', start);
-  assert.ok(start >= 0 && end > start, 'the extracted impact scanner must expose its scan implementation');
-  const scan = scanner.slice(start, end);
-  assert.equal(scan.includes('allInventory.filter(i=>component===norm(i.component))'), false);
+  assert.ok(start >= 0 && end > start);
+  assert.equal(scanner.slice(start, end).includes('allInventory.filter(i=>component===norm(i.component))'), false);
 });
 
 test('CSV inventory upload atomically saves rows and queues per-component analysis', () => {
   const server = readServerSource();
   const start = server.indexOf("if(req.method==='POST'&&u.pathname==='/api/inventory-upload'){");
   const end = server.indexOf('/* inventory-delta-import-with-automatic-analysis-v2 */', start);
-  assert.ok(start >= 0 && end > start, 'inventory upload route must exist');
+  assert.ok(start >= 0 && end > start);
   const route = server.slice(start, end);
   assert.ok(route.includes("typeof b.csv==='string'"));
   assert.ok(route.includes("persistInventoryAndQueueImpact(added,'inventory-csv-upload')"));
@@ -37,16 +33,12 @@ test('CSV inventory upload atomically saves rows and queues per-component analys
   assert.ok(store.includes('threavise_impact_jobs'));
 });
 
-test('Inventory CSV upload shows automatic background analysis status', () => {
-  const html = readFrontendSource();
-  assert.ok(html.includes('bulk-inventory-text-upload-v1'));
-  assert.ok(html.includes('const csv=await file.text()'));
-  assert.ok(html.includes("api('/api/inventory-upload',{csv,teamId,productId,spocId})"));
-  const start = html.indexOf('function uploadInventoryCsv()');
-  const end = html.indexOf("document.getElementById('inventoryXlsx').onchange", start);
-  const handler = html.slice(start, end);
-  assert.equal(handler.includes('arrayBuffer()'), false);
-  assert.equal(handler.includes('btoa('), false);
-  assert.ok(handler.includes('applyInventorySaveResult(result)'));
-  assert.ok(handler.includes('Impact analysis has been queued automatically.'));
+test('React Product Inventory uses CSV text upload and displays automatic analysis state', () => {
+  const modules = readFrontendSource('ModulePages.jsx');
+  assert.ok(modules.includes('function InventoryPage({ user })'));
+  assert.ok(modules.includes('/api/inventory-upload'));
+  assert.ok(modules.includes('file.text()'));
+  assert.ok(modules.includes('/api/inventory-analysis-status?ids='));
+  assert.ok(modules.includes('Analysis status'));
+  assert.ok(modules.includes('Impact analysis has been queued automatically.'));
 });
