@@ -135,3 +135,16 @@ test('Findings Register groups CVEs by team, product and component before pagina
   assert.ok(frontend.includes('saveRow(finding)'));
   assert.ok(frontend.includes('showDetails(finding)'));
 });
+
+
+test('Admin and Super Admin dashboards retain global advisories, inventory, and feed refresh visibility', () => {
+  const server = readServerSource();
+  const app = readFrontendSource();
+  assert.ok(server.includes("const isElevated=['admin','superadmin'].includes(String(a.user?.role||'').toLowerCase())"));
+  assert.ok(server.includes('const assignedResults=isElevated?allResults:allResults.filter'));
+  assert.ok(server.includes('feedStatus:feedStatus?'));
+  assert.ok(server.includes('feedHistory,'));
+  assert.ok(app.includes('Threat feed refresh'));
+  assert.ok(app.includes('Recent feed activity'));
+  assert.ok(app.includes('data.feedStatus?.lastCompletedAt'));
+});
