@@ -1451,9 +1451,16 @@ function ReportsPage({ user }) {
     values.forEach(([label, key]) => counts.set(label, (counts.get(label) || 0) + 1));
     return [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10);
   };
+  const teamIdOf = team => team?.id ?? team?.teamId ?? team?.team_id ?? team?.uuid ?? "";
+  const teamNameOf = id => {
+    const key = String(id || "").trim();
+    if (!key) return "";
+    const team = teams.find(item => [item.id, item.teamId, item.team_id, item.uuid]
+      .some(value => value !== undefined && value !== null && String(value).trim() === key));
+    return String(team?.name || team?.displayName || team?.teamName || "").trim();
+  };
   const teamCounts = countRows(rows.map(row => {
-    const team = teams.find(item => String(item.id) === String(row.teamId || ""));
-    return [team?.name || row.teamName || "Unassigned", row.teamId];
+    return [teamNameOf(row.teamId) || row.teamName || "Unassigned", row.teamId];
   }));
   const productCounts = countRows(rows.map(row => [row.product || "Unspecified product", row.product]));
   const productNameOf = row => {
@@ -1466,8 +1473,8 @@ function ReportsPage({ user }) {
   const productRecords = new Map();
   (data?.products || []).forEach(product => {
     const name = product.name || (product.id ? "Product " + product.id : "Unspecified product");
-    const owningTeam = teams.find(team => String(team.id) === String(product.teamId));
-    productRecords.set(name, { product: name, affected: 0, pending: 0, inProgress: 0, closed: 0, critical: 0, high: 0, medium: 0, low: 0, overdue: 0, teams: new Set(owningTeam?.name ? [owningTeam.name] : []) });
+    const owningTeamName = teamNameOf(product.teamId);
+    productRecords.set(name, { product: name, affected: 0, pending: 0, inProgress: 0, closed: 0, critical: 0, high: 0, medium: 0, low: 0, overdue: 0, teams: new Set(owningTeamName ? [owningTeamName] : []) });
   });
   rows.forEach(row => {
     const name = productNameOf(row);
@@ -1484,8 +1491,9 @@ function ReportsPage({ user }) {
     else if (severity === "Medium") item.medium++;
     else if (severity === "Low") item.low++;
     if (row.teamId || row.teamName) {
-      const team = teams.find(entry => String(entry.id) === String(row.teamId));
-      item.teams.add(team?.name || row.teamName || String(row.teamId));
+      const resolvedTeamName = teamNameOf(row.teamId) || String(row.teamName || "").trim();
+      if (resolvedTeamName) item.teams.add(resolvedTeamName);
+      else if (!item.teams.size) item.teams.add("Unassigned");
     }
     if (slaStateOf(row) === "Overdue") item.overdue++;
   });
