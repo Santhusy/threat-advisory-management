@@ -1489,12 +1489,41 @@ function AdministrationPage({ user, initialTab = "users" }) {
   }, [superAdmin]);
   useEffect(() => { load(); }, [load]);
 
+  // Keep the directory current when another administrator changes users or teams.
+  const refreshDirectory = useCallback(async () => {
+    try {
+      const result = await api("/api/users");
+      setUsers(result?.users || []);
+      setTeams(result?.teams || []);
+    } catch {
+      // Background refresh failures should not disrupt an active admin workflow.
+    }
+  }, []);
+  useEffect(() => {
+    let refreshing = false;
+    const refresh = async () => {
+      if (refreshing || document.visibilityState !== "visible") return;
+      refreshing = true;
+      try { await refreshDirectory(); } finally { refreshing = false; }
+    };
+    const timer = window.setInterval(refresh, 15000);
+    const onFocus = () => refresh();
+    const onVisibility = () => { if (document.visibilityState === "visible") refresh(); };
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [refreshDirectory]);
+
   function editUser(item = null) {
-    setUserForm(item ? { id: item.id, username: item.username || "", displayName: item.displayName || "", email: item.email || "", password: "", role: item.role || "analyst", teamId: item.teamIds?.[0] || "", active: item.active !== false, isSpoc: !!item.isSpoc } : { username: "", displayName: "", email: "", password: "", role: "analyst", teamId: "", active: true, isSpoc: false });
+    setUserForm(item ? { id: item.id, username: item.username || "", email: item.email || "", password: "", role: item.role || "analyst", teamId: item.teamIds?.[0] || "", active: item.active !== false, isSpoc: !!item.isSpoc } : { username: "", email: "", password: "", role: "analyst", teamId: "", active: true, isSpoc: false });
   }
   async function saveUser(event) {
     event.preventDefault(); setBusy(true); setError("");
-    const body = { ...userForm, teamIds: userForm.teamId ? [userForm.teamId] : [] }; delete body.id; delete body.teamId;
+    const body = { ...userForm, teamIds: userForm.teamId ? [userForm.teamId] : [] }; delete body.id; delete body.teamId; delete body.displayName;
     if (userForm.id && !body.password) delete body.password;
     try {
       await api(userForm.id ? "/api/users/" + userForm.id : "/api/users", { method: userForm.id ? "PUT" : "POST", body });
@@ -1571,7 +1600,7 @@ function AdministrationPage({ user, initialTab = "users" }) {
       {tab === "users" && <Card title="User accounts" description="Roles and team membership determine application access."
         actions={<button className="primary-button" type="button" onClick={() => editUser()}>+ Add user</button>}>
         {loading ? <ModuleLoading /> : <DataTable columns={[
-          { key: "username", label: "User", render: row => <><strong>{row.displayName || row.username}</strong><div className="table-sub">{row.username} · {row.email || "No email"}</div></> },
+          { key: "username", label: "Username", render: row => <><strong>{row.username}</strong><div className="table-sub">{row.email || "No email"}</div></> },
           { key: "role", label: "Role", render: row => <StatusTag value={row.role} /> },
           { key: "teams", label: "Teams", render: row => (row.teamIds || []).map(id => teams.find(team => team.id === id)?.name || id).join(", ") || "—" },
           { key: "active", label: "Status", render: row => <StatusTag value={row.active === false ? "Disabled" : "Active"} /> },
@@ -1619,7 +1648,6 @@ function AdministrationPage({ user, initialTab = "users" }) {
       {userForm && <Card title={userForm.id ? "Edit user" : "Create user"}>
         <form className="module-form" onSubmit={saveUser}>
           <Field label="Username"><input required value={userForm.username} onChange={e => setUserForm({ ...userForm, username: e.target.value })} /></Field>
-          <Field label="Display name"><input value={userForm.displayName} onChange={e => setUserForm({ ...userForm, displayName: e.target.value })} /></Field>
           <Field label="Email"><input type="email" value={userForm.email} onChange={e => setUserForm({ ...userForm, email: e.target.value })} /></Field>
           <Field label="Password"><input type="password" minLength="10" required={!userForm.id} value={userForm.password} onChange={e => setUserForm({ ...userForm, password: e.target.value })} placeholder={userForm.id ? "Leave blank to keep current" : "Minimum 10 characters"} /></Field>
           <Field label="Role"><select value={userForm.role} onChange={e => setUserForm({ ...userForm, role: e.target.value })}>{(superAdmin ? ["superadmin", "admin", "analyst", "viewer"] : ["analyst", "viewer"]).map(role => <option key={role}>{role}</option>)}</select></Field>
