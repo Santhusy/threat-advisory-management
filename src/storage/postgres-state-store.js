@@ -135,6 +135,9 @@ function createPostgresStateStore(options = {}) {
   const relationalWorkspaceStore = createRelationalWorkspaceStore();
 
   let reconnectCount = 0;
+  let closing = false;
+  let activeOperations = 0;
+  let activeOperationWaiters = [];
   let lastSuccessfulQueryAt = null;
   let lastQueryDurationMs = null;
 
@@ -161,6 +164,9 @@ function createPostgresStateStore(options = {}) {
       'ETIMEDOUT', 'EPIPE', 'EHOSTUNREACH', 'ENETUNREACH',
       'ERR_SOCKET_CLOSED'
     ]);
+    // postgres.js can surface a dropped/closed socket from its queued writer
+    // as this TypeError rather than a Node socket error code.
+    if (/Cannot read properties of null \(reading ['"]write['"]\)/i.test(String(error?.message || ''))) return true;
     if (transientCodes.has(code)) return true;
     const message = String(error?.message || error?.cause?.message || '').toLowerCase();
     return /terminating connection due to administrator command|server closed the connection unexpectedly|connection terminated unexpectedly|connection (?:is )?closed|socket hang up|econnreset|econnrefused|etimedout|epipe|could(?: not|n't) connect to compute node|connection timeout/.test(message);
@@ -170,24 +176,38 @@ function createPostgresStateStore(options = {}) {
 
   // Postgres.js reconnects on the next query after a socket is dropped, but
   // the query already in flight is rejected. Retry only idempotent operations.
-  async function withConnectionRetry(operation, action) {
-    let attempt = 0;
-    while (true) {
-      const startedAt = Date.now();
-      try {
-        const result = await action();
-        lastSuccessfulQueryAt = new Date().toISOString();
-        lastQueryDurationMs = Date.now() - startedAt;
-        lastError = null;
-        return result;
-      } catch (error) {
-        lastError = error;
-        if (attempt >= 1 || !isTransientConnectionError(error)) throw error;
-        attempt += 1;
-        reconnectCount += 1;
-        await delay(250 * attempt);
+  async function withConnectionRetry(operation, action, allowClosing = false) {
+    if (closing && !allowClosing) throw new Error('PostgreSQL client is shutting down; new database operations are not accepted.');
+    activeOperations += 1;
+    try {
+      let attempt = 0;
+      while (true) {
+        const startedAt = Date.now();
+        try {
+          const result = await action();
+          lastSuccessfulQueryAt = new Date().toISOString();
+          lastQueryDurationMs = Date.now() - startedAt;
+          lastError = null;
+          return result;
+        } catch (error) {
+          lastError = error;
+          if (attempt >= 1 || !isTransientConnectionError(error)) throw error;
+          attempt += 1;
+          reconnectCount += 1;
+          await delay(250 * attempt);
+        }
+      }
+    } finally {
+      activeOperations -= 1;
+      if (activeOperations === 0) {
+        for (const resolve of activeOperationWaiters.splice(0)) resolve();
       }
     }
+  }
+
+  function waitForActiveOperations() {
+    if (activeOperations === 0) return Promise.resolve();
+    return new Promise(resolve => activeOperationWaiters.push(resolve));
   }
 
   const documents = new Map();
@@ -559,7 +579,8 @@ function createPostgresStateStore(options = {}) {
     return true;
   }
 
-  async function flush() {
+  async function flush(options = {}) {
+    if (closing && options.allowClosing !== true) throw new Error('PostgreSQL client is shutting down; flush is unavailable.');
     if (!initialized || (pending.size === 0 && !relationalPending)) return;
     if (flushing) {
       await flushing;
@@ -594,7 +615,7 @@ function createPostgresStateStore(options = {}) {
               DO UPDATE SET payload = EXCLUDED.payload, updated_at = NOW()
             `;
           }
-        }));
+        }), options.allowClosing === true);
         if (prepared) relationalWorkspaceStore.markCommitted(prepared);
         lastError = null;
         lastPersistedAt = new Date().toISOString();
@@ -727,8 +748,15 @@ function createPostgresStateStore(options = {}) {
 
 
   async function close() {
+    if (closing) return;
+    // Stop accepting new queries first, then drain in-flight work. Flush the
+    // final queued snapshot while the client is still available, and only
+    // close the pool after every operation has settled.
+    closing = true;
     try {
-      await flush();
+      await waitForActiveOperations();
+      await flush({ allowClosing: true });
+      await waitForActiveOperations();
     } finally {
       if (typeof sql.end === 'function') await sql.end({ timeout: 5 });
     }
