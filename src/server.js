@@ -689,7 +689,7 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
     isElevated||String(row.spocId||'')===signedInUserId||assignedInventoryIds.has(String(row.id||''))
    );
    const onPremInventory=(Array.isArray(dashboard.onPremInventory)?dashboard.onPremInventory:[]).filter(row=>
-    isSuperAdmin||String(row.spocId||'')===signedInUserId||assignedInventoryIds.has(String(row.id||''))
+    isElevated||String(row.spocId||'')===signedInUserId||assignedInventoryIds.has(String(row.id||''))
    );
    const teams=Array.isArray(dashboard.teams)?dashboard.teams:[];
    const teamById=new Map(teams.map(team=>[String(team.id),team.name||'Unassigned']));
