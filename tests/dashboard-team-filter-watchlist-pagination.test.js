@@ -39,3 +39,23 @@ test('Latest impact findings hides organization-wide Team and Product filters fr
   assert.ok(app.includes('const latestFindings = latestFindingBase.filter(row =>'));
   assert.ok(app.includes('teamStatusSummary'));
 });
+
+
+test('Latest impact findings toolbar has responsive spacing, separated count, and consistent select focus styling', () => {
+  const app = readFrontendSource();
+  const styles = require('./helpers/application-source').readStyles();
+  assert.ok(app.includes('className="legacy-watchlist-tools latest-findings-tools"'));
+  assert.ok(styles.includes('.legacy-watchlist-tools.latest-findings-tools{'));
+  assert.ok(styles.includes('flex-wrap:wrap'));
+  assert.ok(styles.includes('gap:12px 16px'));
+  assert.ok(styles.includes('.latest-findings-tools .legacy-updated-label'));
+  assert.ok(styles.includes('margin-left:auto'));
+  assert.ok(styles.includes('select:focus-visible'));
+  assert.ok(styles.includes('@media(max-width:650px)'));
+  assert.ok(styles.includes('html[data-theme="dark"] .latest-findings-tools'));
+});
+
+test('shared panel headings do not introduce an unnecessary bottom margin', () => {
+  const styles = require('./helpers/application-source').readStyles();
+  assert.ok(styles.includes('.legacy-panel-heading h2{margin:0}'));
+});
