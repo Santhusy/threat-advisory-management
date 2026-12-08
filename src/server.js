@@ -657,20 +657,25 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
    });
    const advisories=Array.isArray(dashboard.advisories)?dashboard.advisories:[];
    const results=Array.isArray(dashboard.results)?dashboard.results:[];
-   const inventory=Array.isArray(dashboard.inventory)?dashboard.inventory:[];
-   const onPremInventory=Array.isArray(dashboard.onPremInventory)?dashboard.onPremInventory:[];
+   const assignedInventoryIds=new Set(results.map(row=>String(row.inventoryItemId||'')).filter(Boolean));
+   const inventory=(Array.isArray(dashboard.inventory)?dashboard.inventory:[]).filter(row=>
+    String(row.spocId||'')===signedInUserId||assignedInventoryIds.has(String(row.id||''))
+   );
+   const onPremInventory=(Array.isArray(dashboard.onPremInventory)?dashboard.onPremInventory:[]).filter(row=>
+    String(row.spocId||'')===signedInUserId||assignedInventoryIds.has(String(row.id||''))
+   );
    const teams=Array.isArray(dashboard.teams)?dashboard.teams:[];
    const teamById=new Map(teams.map(team=>[String(team.id),team.name||'Unassigned']));
    const remediation=dashboard.remediationSummary||{};
    // Dashboard impact metrics represent affected inventory components, not CVE rows.
    // Keep CVE-level records intact in Recent Findings and remediation history.
    const componentKey=row=>{
-    const inventoryId=String(row.inventoryItemId||'').trim();
-    if(inventoryId)return 'inventory:'+inventoryId;
     const productId=String(row.productId||row.productMasterId||'').trim();
     const product=productId||norm(row.product||'');
     const component=norm(row.componentId||row.component||'');
-    return component?'component:'+product+'|'+component:'result:'+String(row.id||'');
+    if(component)return 'component:'+product+'|'+component;
+    const inventoryId=String(row.inventoryItemId||'').trim();
+    return inventoryId?'inventory:'+inventoryId:'result:'+String(row.id||'');
    };
    const uniqueComponentCount=rows=>new Set(rows.map(componentKey)).size;
    // Present one row per product/component, while retaining all CVEs linked to that component.
