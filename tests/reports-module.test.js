@@ -4,19 +4,20 @@ const { readFrontendSource, readRouteSource, readServerSource, readServiceSource
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createReportingService } = require('../src/services/reporting');
+const { buildReportsPayload } = require('../src/routes/reports');
 
 const frontend = readFrontendSource();
 const server = readServerSource();
 const reportsRoute = readRouteSource('reports.js');
 const reportingService = readServiceSource('reporting.js');
 
-test('Reports is a dedicated Admin and Super Admin-only React module', () => {
+test('Reports is available to team users and administrators with server-side team scoping', () => {
   const app = frontend.slice(frontend.indexOf('const NAV_ITEMS'), frontend.indexOf('const EMPTY_SUMMARY'));
   assert.ok(app.includes('id: "reports"'));
   assert.ok(app.includes('admin: true'));
   assert.ok(frontend.includes('function ReportsPage({ user })'));
   assert.ok(reportsRoute.includes("u.pathname !== '/api/reports/data'"));
-  assert.ok(reportsRoute.includes("requireRole(a, res, ['admin'])"));
+  assert.ok(reportsRoute.includes("requireRole(a, res, ['admin', 'superadmin', 'analyst', 'viewer'])"));
   assert.ok(server.includes('handleReportsRoute'));
 });
 
@@ -149,4 +150,41 @@ test('report snapshots retain finding-age metrics without SLA tracking', () => {
   assert.equal(metrics.agingOver30Days, 2);
   assert.equal(metrics.agingOver60Days, 1);
   assert.equal(metrics.agingOver90Days, 1);
+});
+
+
+test('team report payload contains only the signed-in users teams and related records', () => {
+  const db = {
+    results: [
+      { id: 'a', teamId: 'team-a', status: 'Open', verdict: 'IMPACTED', cve: 'CVE-A' },
+      { id: 'b', teamId: 'team-b', status: 'Open', verdict: 'IMPACTED', cve: 'CVE-B' }
+    ],
+    inventory: [
+      { id: 'ia', teamId: 'team-a', product: 'Product A', component: 'lib-a' },
+      { id: 'ib', teamId: 'team-b', product: 'Product B', component: 'lib-b' }
+    ],
+    onPremInventory: [],
+    products: [{ id: 'pa', teamId: 'team-a', name: 'Product A' }, { id: 'pb', teamId: 'team-b', name: 'Product B' }],
+    teams: [{ id: 'team-a', name: 'Team A' }, { id: 'team-b', name: 'Team B' }],
+    advisories: [{ cve: 'CVE-A' }, { cve: 'CVE-B' }],
+    auditLog: [{ id: 'ea', resultId: 'a', teamId: 'team-a' }, { id: 'eb', resultId: 'b', teamId: 'team-b' }],
+    reportSnapshots: [{ date: '2026-12-01', metrics: { totalFindings: 999 } }]
+  };
+  const payload = buildReportsPayload(db, '', { role: 'analyst', teamIds: ['team-a'] });
+  assert.deepEqual(payload.results.map(row => row.id), ['a']);
+  assert.deepEqual(payload.inventory.map(row => row.id), ['ia']);
+  assert.deepEqual(payload.products.map(row => row.id), ['pa']);
+  assert.deepEqual(payload.teams.map(row => row.id), ['team-a']);
+  assert.deepEqual(payload.advisories.map(row => row.cve), ['CVE-A']);
+  assert.deepEqual(payload.auditLog.map(row => row.id), ['ea']);
+  assert.equal(payload.snapshots.length, 0);
+  assert.equal(payload.scope, 'team');
+});
+
+test('legacy Patched remediation status is normalized to Patch Applied', () => {
+  const payload = buildReportsPayload({
+    results: [{ id: 'legacy', teamId: 'team-a', status: 'Patched', verdict: 'IMPACTED' }],
+    inventory: [], onPremInventory: [], products: [], teams: [], advisories: [], auditLog: [], reportSnapshots: []
+  }, '', { role: 'analyst', teamIds: ['team-a'] });
+  assert.equal(payload.results[0].status, 'Patch Applied');
 });
