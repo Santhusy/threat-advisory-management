@@ -155,6 +155,45 @@ async function handleFeedRoutes(context = {}) {
     return true;
   }
 
+  if (req.method === 'GET' && u.pathname === '/api/threat-intelligence/news') {
+    const articles = Array.isArray(db.threatIntelligenceArticles) ? db.threatIntelligenceArticles : [];
+    const search = String(u.searchParams.get('q') || '').trim().toLowerCase().slice(0, 200);
+    const source = String(u.searchParams.get('source') || '').trim().toLowerCase();
+    const days = Math.max(0, Math.min(90, Number(u.searchParams.get('days')) || 30));
+    const page = Math.max(1, Number(u.searchParams.get('page')) || 1);
+    const pageSize = Math.max(10, Math.min(100, Number(u.searchParams.get('pageSize')) || 25));
+    const cutoff = days ? Date.now() - days * 86400000 : 0;
+    const filtered = articles.filter(item => {
+      if (source && String(item.source || '').toLowerCase() !== source) return false;
+      const published = Date.parse(item.publishedAt || item.updatedAt || '') || 0;
+      if (cutoff && published && published < cutoff) return false;
+      if (search && ![item.title, item.summary, item.source, ...(item.cves || [])].join(' ').toLowerCase().includes(search)) return false;
+      return true;
+    }).sort((x,y) => Date.parse(y.publishedAt || y.updatedAt || 0) - Date.parse(x.publishedAt || x.updatedAt || 0));
+    const userId = String(a.user.id);
+    const items = filtered.slice((page - 1) * pageSize, page * pageSize).map(item => ({
+      ...item, isRead: Array.isArray(item.readBy) && item.readBy.includes(userId), readBy: undefined
+    }));
+    const sources = [...new Set(articles.map(item => String(item.source || '')).filter(Boolean))].sort();
+    send(res, 200, { items, total: filtered.length, page, pageSize, sources, unread: articles.filter(item => !(item.readBy || []).includes(userId)).length });
+    return true;
+  }
+
+  if (req.method === 'POST' && u.pathname === '/api/threat-intelligence/news/read') {
+    const values = await body(req);
+    const ids = new Set((Array.isArray(values.ids) ? values.ids : [values.id]).map(String).filter(Boolean).slice(0, 200));
+    const userId = String(a.user.id);
+    let updated = 0;
+    for (const item of (Array.isArray(db.threatIntelligenceArticles) ? db.threatIntelligenceArticles : [])) {
+      if (!ids.has(String(item.id))) continue;
+      item.readBy = Array.isArray(item.readBy) ? item.readBy : [];
+      if (!item.readBy.includes(userId)) { item.readBy.push(userId); updated++; }
+    }
+    if (updated) saveDb();
+    send(res, 200, { ok: true, updated });
+    return true;
+  }
+
   if (req.method === 'GET' && u.pathname === '/api/feeds/status') {
     send(res, 200, redactFeedRefreshStatus(feedRefreshState.snapshot(), a?.user));
     return true;
