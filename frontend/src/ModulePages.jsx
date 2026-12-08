@@ -1066,6 +1066,13 @@ function ImpactResultsPage({ user }) {
     const normalized = String(value ?? "").toLowerCase();
     return value === true || ["yes", "true", "listed"].includes(normalized) ? "Yes" : "No";
   }
+  function vulnerabilitySourceUrl(row) {
+    const candidates = [row?.url, ...(Array.isArray(row?.references) ? row.references.map(reference => reference?.url) : [])];
+    const sourceUrl = candidates.find(value => typeof value === "string" && /^https?:\/\//i.test(value));
+    if (sourceUrl) return sourceUrl;
+    const cve = String(row?.cve || row?.advisoryId || "").trim();
+    return /^CVE-\d{4}-\d{4,}$/i.test(cve) ? "https://www.cve.org/CVERecord?id=" + encodeURIComponent(cve) : "";
+  }
   function findingDraft(row) {
     return drafts[row.id] || { status: row.status || "Open", patchedVersion: row.patchedVersion || "", notes: row.notes || "" };
   }
@@ -1143,7 +1150,7 @@ function ImpactResultsPage({ user }) {
                 const availableStatuses = [...new Set([...RESULT_STATUSES, ...(row.status ? [row.status] : [])])];
                 return (
                   <tr key={row.id}>
-                    <td><strong className="cve-cell">{row.cve || row.advisoryId || "—"}</strong></td>
+                    <td>{vulnerabilitySourceUrl(row) ? <a className="cve-cell" href={vulnerabilitySourceUrl(row)} target="_blank" rel="noopener noreferrer" title="Open the source vulnerability record">{row.cve || row.advisoryId || "—"}</a> : <strong className="cve-cell">{row.cve || row.advisoryId || "—"}</strong>}</td>
                     <td>{row.publishedDate ? dateLabel(row.publishedDate).split(",")[0] : "—"}</td>
                     <td>{row.source || "—"}</td><td>{row.component || "—"}</td><td><strong>{row.product || "—"}</strong></td>
                     <td className="numeric-cell">{row.cvss ?? "—"}</td><td className="numeric-cell">{percentLabel(row.epss)}</td>
