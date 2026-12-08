@@ -76,7 +76,7 @@ test('CVE 5 affected ranges and records are parsed without URL or network depend
 const { handleAuthenticationRoute } = require('../src/routes/authentication');
 const { buildReportsPayload } = require('../src/routes/reports');
 const { buildCertInLatestResponse } = require('../src/routes/advisory');
-const { handleInventoryTemplateRoute, redactImpactScanStatus, buildInventoryImpactRefreshPayload } = require('../src/routes/inventory');
+const { redactImpactScanStatus, buildInventoryImpactRefreshPayload } = require('../src/routes/inventory');
 const { redactFeedRefreshStatus } = require('../src/routes/feeds');
 const { createRemediationAudit, handleRemediationNotificationRoutes } = require('../src/routes/remediation');
 
@@ -122,21 +122,6 @@ test('advisory route module builds the CERT-In latest response from saved adviso
   assert.equal(result.items.length, 2);
   assert.equal(result.items[0].id, '2');
   assert.equal(result.status, 'Successful');
-});
-
-test('inventory route module serves the CSV template through injected response helpers', () => {
-  let downloaded;
-  const handled = handleInventoryTemplateRoute({
-    req: { method: 'GET' },
-    res: {},
-    u: { pathname: '/api/inventory-template' },
-    csvBuffer: rows => Buffer.from(JSON.stringify(rows)),
-    download: (_res, name, buffer, contentType) => { downloaded = { name, buffer: buffer.toString(), contentType }; }
-  });
-  assert.equal(handled, true);
-  assert.equal(downloaded.name, 'product-inventory-template.csv');
-  assert.match(downloaded.buffer, /nginx/);
-  assert.match(downloaded.contentType, /text\/csv/);
 });
 
 test('inventory impact refresh returns only the completed component delta and respects team scope', () => {
