@@ -50,3 +50,16 @@ test('Pre-existing Product Inventory records without analysis status are queued 
   assert.match(server, /!item\.analysisStatus/);
   assert.match(server, /persistInventoryAndQueueImpact\(unanalysedInventory/);
 });
+
+test('Administration directory refresh ignores stale responses after newer loads', () => {
+  const start = frontend.indexOf('function AdministrationPage(');
+  const end = frontend.indexOf('function ', start + 10);
+  const page = frontend.slice(start, end);
+  assert.match(page, /const loadRequestSequence = useRef\(0\)/);
+  assert.match(page, /const directoryRequestSequence = useRef\(0\)/);
+  assert.match(page, /if \(directoryRequestId === directoryRequestSequence\.current\)/);
+  assert.match(page, /if \(requestId === loadRequestSequence\.current\) setLoading\(false\)/);
+  assert.match(page, /const requestId = \+\+directoryRequestSequence\.current/);
+  assert.match(page, /if \(requestId === directoryRequestSequence\.current\) \{/);
+  assert.match(page, /directoryRequestSequence\.current \+= 1/);
+});

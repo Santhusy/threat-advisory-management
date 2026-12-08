@@ -1915,28 +1915,48 @@ function AdministrationPage({ user, initialTab = "users" }) {
   const [slaPolicy, setSlaPolicy] = useState({ Critical: 1, High: 7, Medium: 30, Low: 90 });
   const [slaPolicyBusy, setSlaPolicyBusy] = useState(false);
   const superAdmin = String(user?.role || "").toLowerCase() === "superadmin";
+  const loadRequestSequence = useRef(0);
+  const directoryRequestSequence = useRef(0);
 
   const load = useCallback(async () => {
+    const requestId = ++loadRequestSequence.current;
+    const directoryRequestId = ++directoryRequestSequence.current;
     setLoading(true); setError("");
     try {
       const requests = [api("/api/users")];
       if (superAdmin) requests.push(api("/api/admin/auth-config"));
       if (superAdmin && initialTab === "settings") requests.push(api("/api/admin/remediation-sla-policy"));
       const values = await Promise.all(requests);
-      setUsers(values[0]?.users || []); setTeams(values[0]?.teams || []);
-      if (superAdmin && initialTab === "settings" && values[2]?.policy) setSlaPolicy(values[2].policy);
-      if (superAdmin) { setAuth(values[1]); setAuthForm(values[1]); }
-    } catch (requestError) { setError(shortError(requestError)); }
-    finally { setLoading(false); }
-  }, [superAdmin]);
-  useEffect(() => { load(); }, [load]);
+      if (directoryRequestId === directoryRequestSequence.current) {
+        setUsers(values[0]?.users || []); setTeams(values[0]?.teams || []);
+      }
+      if (requestId === loadRequestSequence.current) {
+        if (superAdmin && initialTab === "settings" && values[2]?.policy) setSlaPolicy(values[2].policy);
+        if (superAdmin) { setAuth(values[1]); setAuthForm(values[1]); }
+      }
+    } catch (requestError) {
+      if (requestId === loadRequestSequence.current) setError(shortError(requestError));
+    } finally {
+      if (requestId === loadRequestSequence.current) setLoading(false);
+    }
+  }, [superAdmin, initialTab]);
+  useEffect(() => {
+    void load();
+    return () => {
+      loadRequestSequence.current += 1;
+      directoryRequestSequence.current += 1;
+    };
+  }, [load]);
 
   // Keep the directory current when another administrator changes users or teams.
   const refreshDirectory = useCallback(async () => {
+    const requestId = ++directoryRequestSequence.current;
     try {
       const result = await api("/api/users");
-      setUsers(result?.users || []);
-      setTeams(result?.teams || []);
+      if (requestId === directoryRequestSequence.current) {
+        setUsers(result?.users || []);
+        setTeams(result?.teams || []);
+      }
     } catch {
       // Background refresh failures should not disrupt an active admin workflow.
     }
