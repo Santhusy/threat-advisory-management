@@ -32,7 +32,7 @@ test('configured RSS and custom sources report the current item and position', (
 
 test('upstream retry delays are capped and visible in refresh progress', () => {
   assert.match(ingestion, /Math\.min\(60000,Math\.max\(retryAfter\*1000/);
-  assert.match(ingestion, /Retrying \\$\{host\} after HTTP/);
+  assert.ok(ingestion.includes('Retrying ${host} after HTTP'));
 });
 
 test('CVE detail fallback failures are retained in the refresh log', () => {
