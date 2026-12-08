@@ -105,7 +105,7 @@ test('reports route module preserves terminal statuses and filters irrelevant fi
       { id: 'd', verdict: 'IMPACTED', status: 'In Progress' }
     ],
     advisories: [], inventory: [], onPremInventory: [], products: [], teams: [], auditLog: []
-  }, '');
+  }, '', { role: 'admin' });
   assert.deepEqual(payload.results.map(row => row.id), ['a', 'b', 'd']);
   assert.equal(payload.snapshots.length, 1);
   assert.ok(payload.generatedAt);

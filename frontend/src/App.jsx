@@ -12,7 +12,7 @@ const NAV_ITEMS = [
   { id: "notifications", label: "Notifications & Reminders", icon: "✉", admin: true },
   { id: "priority", label: "Risk Prioritization", icon: "⚑", admin: true },
   { id: "teams", label: "Team Management", icon: "◫", admin: true },
-  { id: "reports", label: "Reports", icon: "▥", admin: true },
+  { id: "reports", label: "Reports", icon: "▥" },
   { id: "configurations", label: "Configurations", icon: "⚙", superAdmin: true }
 ];
 

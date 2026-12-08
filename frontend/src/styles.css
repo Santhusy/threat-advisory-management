@@ -580,3 +580,9 @@ html[data-theme="dark"] .legacy-dashboard .legacy-chart-summary small{color:#93a
  .legacy-dashboard .legacy-chart-summary strong{font-size:25px}
  .legacy-dashboard .legacy-team-chart-row{grid-template-columns:1fr;gap:10px}
 }
+
+.reports-scope-note{margin:0 0 14px;padding:11px 14px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--muted);font-size:11px;line-height:1.55}
+.reports-page .reports-section-title{padding:2px 0 4px}
+.reports-page .reports-grid .content-card{min-width:0}
+.reports-page .reports-grid table{min-width:560px}
+@media(max-width:700px){.reports-page .reports-grid table{min-width:500px}}

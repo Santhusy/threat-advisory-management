@@ -12,9 +12,9 @@ function createTeamAccessService({ getDb, getTeams, getSettings, norm, cleanUser
 
   function teamScopedResults(user) {
     const db = getDb();
-    if (isCrossTeamUser(user)) return db.results || [];
+    if (isCrossTeamUser(user)) return (db.results || []).map(row => row.status === 'Patched' ? { ...row, status: 'Patch Applied' } : row);
     const allowed = userTeamSet(user);
-    return (db.results || []).filter(row => allowed.has(String(row.teamId || '')));
+    return (db.results || []).filter(row => allowed.has(String(row.teamId || ''))).map(row => row.status === 'Patched' ? { ...row, status: 'Patch Applied' } : row);
   }
 
   function visibleResults(user) {
