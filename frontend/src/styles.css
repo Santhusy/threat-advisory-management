@@ -494,3 +494,13 @@ html[data-theme="dark"] .legacy-history-comment{background:#1b2c45;border-color:
 .news-pagination{display:flex;justify-content:space-between;align-items:center;gap:12px;color:var(--muted);font-size:12px}
 .news-pagination>div{display:flex;gap:8px}
 @media(max-width:760px){.news-summary-row{grid-template-columns:1fr}.news-filter-card{grid-template-columns:1fr}.news-article-card{padding:14px}.news-article-meta{flex-wrap:wrap}.news-article-meta time{margin-left:0}}
+
+
+/* Threat intelligence article correlation */
+.news-correlation-summary{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:12px 0 8px;padding:9px 11px;border:1px solid var(--border-color, #d9e0e8);border-radius:10px;background:var(--surface-muted, rgba(127,127,127,.06));font-size:12px}
+.news-correlation-summary strong{font-weight:650}
+.news-correlation-summary span{color:var(--text-muted, #667085)}
+.news-correlation-list{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 12px}
+.news-correlation-list span{padding:4px 8px;border-radius:999px;background:var(--surface-muted, rgba(127,127,127,.08));font-size:11px;color:var(--text-secondary, #475467)}
+.news-filter-toggle{display:flex;align-items:center;gap:7px;min-height:38px;font-size:13px}
+.news-filter-toggle input{width:auto;accent-color:var(--accent, #5267d8)}
