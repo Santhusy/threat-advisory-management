@@ -33,7 +33,7 @@ function parseSbomDocument(document) {
         componentVendor: clean(item.group || item.publisher || item.supplier?.name, 200),
         purl, cpe, componentAliases: clean(item.bomRef, 300),
         assetCriticality: clean(property('threavise:asset-criticality') || property('asset-criticality'), 40),
-        internetFacing: /^(true|yes|1)$/i.test(String(property('threavise:internet-facing') || property('internet-facing') || '')),
+        internetFacing: (property('threavise:internet-facing') ?? property('internet-facing')) === undefined ? null : /^(true|yes|1)$/i.test(String(property('threavise:internet-facing') ?? property('internet-facing'))),
         sbomType: clean(item.type, 40), licenses: (item.licenses || []).slice(0, 10).map(x => clean(x.license?.id || x.license?.name || x.expression, 120)).filter(Boolean)
       };
     });
