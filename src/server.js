@@ -668,13 +668,13 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
   }
   if(req.method==='GET'&&u.pathname==='/api/dashboard-summary'){
    const dashboard=teamScopedDashboardData(a.user);
-   // Super Admin has a global oversight dashboard; standard users retain their personal assigned-work view.
+   // Admin and Super Admin retain the global oversight dashboard; standard users retain their personal assigned-work view.
    const signedInUserId=String(a.user?.id||'');
-   const isSuperAdmin=String(a.user?.role||'').toLowerCase()==='superadmin';
+   const isElevated=['admin','superadmin'].includes(String(a.user?.role||'').toLowerCase());
    const allResults=Array.isArray(dashboard.results)?dashboard.results:[];
-   const assignedResults=isSuperAdmin?allResults:allResults.filter(row=>String(row.assignedTo||'')===signedInUserId);
+   const assignedResults=isElevated?allResults:allResults.filter(row=>String(row.assignedTo||'')===signedInUserId);
    dashboard.results=assignedResults;
-   if(!isSuperAdmin){
+   if(!isElevated){
     const assignedCves=new Set(assignedResults.map(row=>String(row.cve||row.advisoryId||'').trim().toUpperCase()).filter(Boolean));
     const assignedComponents=new Set(assignedResults.map(row=>norm(row.component||'')).filter(Boolean));
     dashboard.advisories=(Array.isArray(dashboard.advisories)?dashboard.advisories:[]).filter(row=>{
@@ -686,7 +686,7 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
    const results=Array.isArray(dashboard.results)?dashboard.results:[];
    const assignedInventoryIds=new Set(results.map(row=>String(row.inventoryItemId||'')).filter(Boolean));
    const inventory=(Array.isArray(dashboard.inventory)?dashboard.inventory:[]).filter(row=>
-    isSuperAdmin||String(row.spocId||'')===signedInUserId||assignedInventoryIds.has(String(row.id||''))
+    isElevated||String(row.spocId||'')===signedInUserId||assignedInventoryIds.has(String(row.id||''))
    );
    const onPremInventory=(Array.isArray(dashboard.onPremInventory)?dashboard.onPremInventory:[]).filter(row=>
     isSuperAdmin||String(row.spocId||'')===signedInUserId||assignedInventoryIds.has(String(row.id||''))
@@ -809,6 +809,11 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
     kev:cveSet(highRisk.filter(isKev)).size,
     highEpss:cveSet(highRisk.filter(row=>numeric(row.epss)&&Number(row.epss)>=Number(rules.epssThreshold??0.1))).size
    };
+   const feedStatus=isElevated?feedRefreshSnapshot():null;
+   const feedHistory=isElevated?(Array.isArray(dashboard.feedLog)?dashboard.feedLog:[]).slice(0,12).map(entry=>({
+    source:String(entry.source||'Threat feed refresh'),time:entry.time||null,
+    added:Number(entry.added)||0,updated:Number(entry.updated)||0,removed:Number(entry.removed)||0
+   })):[];
    return send(res,200,{
     summary:{
      advisories:new Set(results.map(row=>String(row.cve||row.advisoryId||'').trim().toUpperCase()).filter(Boolean)).size,
@@ -838,6 +843,12 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
     watchlistTotal:highRisk.length,
     watchlistCounts,
     recentResults,
+    feedStatus:feedStatus?{
+     running:!!feedStatus.running,phase:feedStatus.phase||'Idle',
+     startedAt:feedStatus.startedAt||null,lastCompletedAt:feedStatus.lastCompletedAt||null,
+     lastError:feedStatus.lastError||'',lastResult:feedStatus.lastResult||null
+    }:null,
+    feedHistory,
     updatedAt:dashboard.updatedAt||null
    });
   }
