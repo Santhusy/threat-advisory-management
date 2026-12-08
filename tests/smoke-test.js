@@ -10,7 +10,7 @@ const dataDir=fs.mkdtempSync(path.join(os.tmpdir(),'tas-smoke-'));
 let child,base;
 async function wait(){for(let i=0;i<60;i++){try{const r=await fetch(base+'/api/setup-status');if(r.ok)return}catch{}await new Promise(r=>setTimeout(r,150))}throw Error('Server did not start')}
 async function post(url,body,token){return fetch(base+url,{method:'POST',headers:{'content-type':'application/json',...(token?{authorization:'Bearer '+token}:{})},body:JSON.stringify(body)})}
-test('local app authentication, RBAC, exact matching and CSV template',async(t)=>{
+test('local app authentication, RBAC and exact inventory matching',async(t)=>{
  base=`http://127.0.0.1:${port}`;
  child=spawn(process.execPath,['server.js'],{cwd:path.resolve(__dirname,'..'),env:{...process.env,PORT:String(port),DATA_DIR:dataDir,INITIAL_ADMIN_SETUP_TOKEN:'smoke-test-setup-token'},stdio:'ignore'});
  t.after(()=>{child?.kill();fs.rmSync(dataDir,{recursive:true,force:true})});
@@ -65,13 +65,11 @@ test('local app authentication, RBAC, exact matching and CSV template',async(t)=
  r=await post('/api/login',{username:'viewer',password:'ViewerTestPassword123!'});let viewer=(await r.json()).token;
  r=await fetch(base+'/api/config',{headers:{authorization:'Bearer '+viewer}});assert.equal(r.status,403);
   r=await fetch(base+'/api/products',{headers:{authorization:'Bearer '+viewer}});assert.equal(r.status,403,'Product management lookup must be restricted to Admin and Super Admin');
- r=await fetch(base+'/api/inventory-template',{headers:{authorization:'Bearer '+token}});assert.equal(r.status,200);assert.match(r.headers.get('content-type'),/text\/csv/);
- const csv=Buffer.from('Product,Component,Version,UsedFor,Environment,Owner\nIT Infra,nginx,1.24,Web,Production,infra@example.com').toString('base64');
- r=await post('/api/inventory-upload',{file:csv,teamId:team,productId:product.id,spocId:spoc},token);assert.equal(r.status,201);const uploadResponse=await r.json();assert.equal(uploadResponse.imported,1);assert.equal(uploadResponse.analysisQueued,true);assert.equal(uploadResponse.analysisJobs.length,1);assert.equal(uploadResponse.items.length,1);
+ r=await fetch(base+'/api/inventory-template',{headers:{authorization:'Bearer '+token}});assert.equal(r.status,404);
+ r=await post('/api/inventory-upload',{csv:'Component,Version',teamId:team,productId:product.id,spocId:spoc},token);assert.equal(r.status,404);
  /* impact-scan-cooperative-smoke-v1 */
 /* bulk-inventory-async-smoke-v1 */
  /* cve-identity-remediation-regression-v1 */
-let afterUpload=await (await fetch(base+'/api/data',{headers:{authorization:'Bearer '+token}})).json();assert.equal(afterUpload.inventory.find(x=>x.component==='nginx').spocId,spoc);
 
  // CVE identity is stable across feed refreshes; each inventory product/environment keeps its own impact row.
  const cve='CVE-2026-50001';
