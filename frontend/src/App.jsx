@@ -599,6 +599,24 @@ function DashboardPage({ user, onNavigate }) {
           <article className="legacy-kpi-card"><label>Inventory items</label><strong>{metric(summary.inventoryComponents)}</strong></article>
         </div>
 
+        {isElevated(user) && <section className="legacy-panel">
+          <div className="legacy-panel-heading"><div><h2>Threat feed refresh</h2><p>Global feed collection status and recent source update history.</p></div>
+            <button className="legacy-link-button" type="button" onClick={() => onNavigate("feeds")}>Open Threat Feeds →</button></div>
+          <div className="legacy-kpi-grid">
+            <article className="legacy-kpi-card"><label>Refresh status</label><strong>{data.feedStatus?.running ? "Running" : data.feedStatus?.lastError ? "Needs attention" : "Idle"}</strong><small>{data.feedStatus?.phase || "No refresh in progress"}</small></article>
+            <article className="legacy-kpi-card"><label>Last completed</label><strong>{formatDate(data.feedStatus?.lastCompletedAt)}</strong><small>{data.feedStatus?.lastError || "Most recent feed refresh"}</small></article>
+            <article className="legacy-kpi-card"><label>New advisories</label><strong>{metric(data.feedStatus?.lastResult?.added)}</strong><small>Latest completed refresh</small></article>
+            <article className="legacy-kpi-card"><label>Updated advisories</label><strong>{metric(data.feedStatus?.lastResult?.updated)}</strong><small>Latest completed refresh</small></article>
+          </div>
+          {data.feedStatus?.running && <div className="refresh-progress"><span className="loader" /><div><strong>Feed refresh in progress</strong><p>{data.feedStatus.phase || "Fetching advisory sources and updating EPSS scores."}</p></div></div>}
+          {data.feedStatus?.lastError && <div className="error-banner" role="alert">{data.feedStatus.lastError}</div>}
+          <h3>Recent feed activity</h3>
+          <DataTable columns={[
+            {key:"source",label:"Source"},{key:"time",label:"Last updated",render:row=>formatDate(row.time)},
+            {key:"added",label:"Added"},{key:"updated",label:"Updated"},{key:"removed",label:"Removed"}
+          ]} rows={data.feedHistory || []} empty="No feed refresh history is available yet." />
+        </section>}
+
         <section className="legacy-panel legacy-watchlist-panel">
           <div className="legacy-panel-heading"><div><h2>High-risk CVE / EPSS watchlist</h2><p>Automatically highlights CISA KEV-listed findings and Critical / High risk findings based on the configured CVSS and EPSS policy.</p></div>
             <label className="legacy-page-size">Display <select value={watchPageSize} onChange={event => { setWatchPageSize(Number(event.target.value)); setWatchPage(0); }}><option value={5}>5</option><option value={10}>10</option><option value={20}>20</option><option value={50}>50</option></select> per page</label>

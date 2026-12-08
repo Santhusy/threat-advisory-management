@@ -668,24 +668,28 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
   }
   if(req.method==='GET'&&u.pathname==='/api/dashboard-summary'){
    const dashboard=teamScopedDashboardData(a.user);
-   // The dashboard is a personal work queue: only findings explicitly assigned to the signed-in user count here.
+   // Admin and Super Admin retain the global oversight dashboard; standard users retain their personal assigned-work view.
    const signedInUserId=String(a.user?.id||'');
-   const assignedResults=(Array.isArray(dashboard.results)?dashboard.results:[]).filter(row=>String(row.assignedTo||'')===signedInUserId);
+   const isElevated=['admin','superadmin'].includes(String(a.user?.role||'').toLowerCase());
+   const allResults=Array.isArray(dashboard.results)?dashboard.results:[];
+   const assignedResults=isElevated?allResults:allResults.filter(row=>String(row.assignedTo||'')===signedInUserId);
    dashboard.results=assignedResults;
-   const assignedCves=new Set(assignedResults.map(row=>String(row.cve||row.advisoryId||'').trim().toUpperCase()).filter(Boolean));
-   const assignedComponents=new Set(assignedResults.map(row=>norm(row.component||'')).filter(Boolean));
-   dashboard.advisories=(Array.isArray(dashboard.advisories)?dashboard.advisories:[]).filter(row=>{
-    const cve=String(row.cve||row.advisoryId||row.id||'').trim().toUpperCase();
-    return (cve&&assignedCves.has(cve))||assignedComponents.has(norm(row.component||''));
-   });
+   if(!isElevated){
+    const assignedCves=new Set(assignedResults.map(row=>String(row.cve||row.advisoryId||'').trim().toUpperCase()).filter(Boolean));
+    const assignedComponents=new Set(assignedResults.map(row=>norm(row.component||'')).filter(Boolean));
+    dashboard.advisories=(Array.isArray(dashboard.advisories)?dashboard.advisories:[]).filter(row=>{
+     const cve=String(row.cve||row.advisoryId||row.id||'').trim().toUpperCase();
+     return (cve&&assignedCves.has(cve))||assignedComponents.has(norm(row.component||''));
+    });
+   }
    const advisories=Array.isArray(dashboard.advisories)?dashboard.advisories:[];
    const results=Array.isArray(dashboard.results)?dashboard.results:[];
    const assignedInventoryIds=new Set(results.map(row=>String(row.inventoryItemId||'')).filter(Boolean));
    const inventory=(Array.isArray(dashboard.inventory)?dashboard.inventory:[]).filter(row=>
-    String(row.spocId||'')===signedInUserId||assignedInventoryIds.has(String(row.id||''))
+    isElevated||String(row.spocId||'')===signedInUserId||assignedInventoryIds.has(String(row.id||''))
    );
    const onPremInventory=(Array.isArray(dashboard.onPremInventory)?dashboard.onPremInventory:[]).filter(row=>
-    String(row.spocId||'')===signedInUserId||assignedInventoryIds.has(String(row.id||''))
+    isSuperAdmin||String(row.spocId||'')===signedInUserId||assignedInventoryIds.has(String(row.id||''))
    );
    const teams=Array.isArray(dashboard.teams)?dashboard.teams:[];
    const teamById=new Map(teams.map(team=>[String(team.id),team.name||'Unassigned']));
@@ -753,8 +757,11 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
     const component=String(row.component||'').trim().toLowerCase();
     return cve?cve+'|'+component:'';
    };
+   // The public threat-intelligence watchlist is available to every role.
+   // Product/inventory associations below still come only from this user's authorised results.
+   const watchlistAdvisories=Array.isArray(db.advisories)?db.advisories:advisories;
    const advisoryByKey=new Map();
-   advisories.forEach(row=>{
+   watchlistAdvisories.forEach(row=>{
     const key=watchKey(row);
     if(key&&!advisoryByKey.has(key))advisoryByKey.set(key,row);
    });
@@ -805,6 +812,11 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
     kev:cveSet(highRisk.filter(isKev)).size,
     highEpss:cveSet(highRisk.filter(row=>numeric(row.epss)&&Number(row.epss)>=Number(rules.epssThreshold??0.1))).size
    };
+   const feedStatus=isElevated?feedRefreshSnapshot():null;
+   const feedHistory=isElevated?(Array.isArray(dashboard.feedLog)?dashboard.feedLog:[]).slice(0,12).map(entry=>({
+    source:String(entry.source||'Threat feed refresh'),time:entry.time||null,
+    added:Number(entry.added)||0,updated:Number(entry.updated)||0,removed:Number(entry.removed)||0
+   })):[];
    return send(res,200,{
     summary:{
      advisories:new Set(results.map(row=>String(row.cve||row.advisoryId||'').trim().toUpperCase()).filter(Boolean)).size,
@@ -834,6 +846,12 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
     watchlistTotal:highRisk.length,
     watchlistCounts,
     recentResults,
+    feedStatus:feedStatus?{
+     running:!!feedStatus.running,phase:feedStatus.phase||'Idle',
+     startedAt:feedStatus.startedAt||null,lastCompletedAt:feedStatus.lastCompletedAt||null,
+     lastError:feedStatus.lastError||'',lastResult:feedStatus.lastResult||null
+    }:null,
+    feedHistory,
     updatedAt:dashboard.updatedAt||null
    });
   }
