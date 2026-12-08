@@ -1445,6 +1445,47 @@ function ReportsPage({ user }) {
     return [team?.name || row.teamName || "Unassigned", row.teamId];
   }));
   const productCounts = countRows(rows.map(row => [row.product || "Unspecified product", row.product]));
+  const productNameOf = row => {
+    const rawId = row.productId || row.productMasterId || "";
+    const rawName = String(row.product || "").trim();
+    const product = (data?.products || []).find(item => String(item.id) === String(rawId)) ||
+      (rawName ? (data?.products || []).find(item => String(item.name || "").toLowerCase() === rawName.toLowerCase()) : null);
+    return product?.name || rawName || (rawId ? "Product " + rawId : "Unassigned product");
+  };
+  const productRecords = new Map();
+  (data?.products || []).forEach(product => {
+    const name = product.name || (product.id ? "Product " + product.id : "Unspecified product");
+    const owningTeam = teams.find(team => String(team.id) === String(product.teamId));
+    productRecords.set(name, { product: name, affected: 0, pending: 0, inProgress: 0, closed: 0, critical: 0, high: 0, medium: 0, low: 0, overdue: 0, teams: new Set(owningTeam?.name ? [owningTeam.name] : []) });
+  });
+  rows.forEach(row => {
+    const name = productNameOf(row);
+    if (!productRecords.has(name)) productRecords.set(name, { product: name, affected: 0, pending: 0, inProgress: 0, closed: 0, critical: 0, high: 0, medium: 0, low: 0, overdue: 0, teams: new Set() });
+    const item = productRecords.get(name);
+    const status = String(row.status || "").trim().toLowerCase();
+    if (status === "verified patched") item.closed++;
+    else if (["open", "acknowledged"].includes(status)) { item.affected++; item.pending++; }
+    else if (["in progress", "patch applied", "validation pending"].includes(status)) { item.affected++; item.inProgress++; }
+    else return;
+    const severity = severityOf(row);
+    if (severity === "Critical") item.critical++;
+    else if (severity === "High") item.high++;
+    else if (severity === "Medium") item.medium++;
+    else if (severity === "Low") item.low++;
+    if (row.teamId || row.teamName) {
+      const team = teams.find(entry => String(entry.id) === String(row.teamId));
+      item.teams.add(team?.name || row.teamName || String(row.teamId));
+    }
+    if (slaStateOf(row) === "Overdue") item.overdue++;
+  });
+  const productReportRows = [...productRecords.values()].map(item => ({
+    ...item, tracked: item.affected + item.closed, teamNames: [...item.teams].sort().join(", ") || "Unassigned",
+    closureRate: item.tracked ? Math.round(item.closed / item.tracked * 100) : 0
+  })).sort((a, b) => b.affected - a.affected || a.product.localeCompare(b.product));
+  const productTotals = productReportRows.reduce((totals, item) => {
+    ["affected", "pending", "inProgress", "closed", "critical", "high", "medium", "low", "overdue", "tracked"].forEach(key => { totals[key] += item[key]; });
+    return totals;
+  }, { affected: 0, pending: 0, inProgress: 0, closed: 0, critical: 0, high: 0, medium: 0, low: 0, overdue: 0, tracked: 0 });
   const teamInventoryCounts = countRows(inventory.map(row => {
     const team = teams.find(item => String(item.id) === String(row.teamId || ""));
     return [team?.name || "Unassigned", row.teamId];
@@ -1625,8 +1666,10 @@ function ReportsPage({ user }) {
     };
   });
 
-  const reportTitle = report === "inventory" ? "Inventory Health Report" : report === "trends" ? "Vulnerability Trend Analysis" : "Security Posture Report";
-  const exportRows = report === "inventory"
+  const reportTitle = report === "inventory" ? "Inventory Health Report" : report === "trends" ? "Vulnerability Trend Analysis" : report === "products" ? "Product Security Analysis" : "Security Posture Report";
+  const exportRows = report === "products"
+    ? [["Product", "Affected", "Pending", "In progress", "Closed / verified patched", "Critical", "High", "Medium", "Low", "Overdue", "Owning / assigned teams", "Closure rate"], ...productReportRows.map(item => [item.product, item.affected, item.pending, item.inProgress, item.closed, item.critical, item.high, item.medium, item.low, item.overdue, item.teamNames, item.closureRate + "%"]) ]
+    : report === "inventory"
     ? [
       ["Inventory Health Metric", "Value"], ["Total inventory records", inventory.length], ["Complete records", complete],
       ["Incomplete records", incomplete], ["Data completeness", completeness + "%"], ["Potential duplicate records", duplicateGroups.reduce((sum, item) => sum + item.records - 1, 0)],
@@ -1688,7 +1731,7 @@ function ReportsPage({ user }) {
       <ModuleError error={error} retry={load} />
       {data?.snapshotWarning && <div className="error-banner">Snapshot warning: {data.snapshotWarning}</div>}
       <div className="report-controls reports-toolbar">
-        <label>Report<select value={report} onChange={event => setReport(event.target.value)}><option value="posture">Security Posture</option><option value="inventory">Inventory Health</option><option value="trends">Vulnerability Trend Analysis</option></select></label>
+        <label>Report<select value={report} onChange={event => setReport(event.target.value)}><option value="posture">Security Posture</option><option value="inventory">Inventory Health</option><option value="products">Product-wise Analysis</option><option value="trends">Vulnerability Trend Analysis</option></select></label>
         <label>Period<select value={period} onChange={event => setPeriod(event.target.value)}><option value="3">Last 3 months</option><option value="6">Last 6 months</option><option value="12">Last 12 months</option><option value="current-year">Current year</option><option value="previous-year">Previous year</option><option value="custom">Custom date range</option></select></label>
         <label>Group by<select value={granularity} onChange={event => setGranularity(event.target.value)}><option value="monthly">Monthly</option><option value="quarterly">Quarterly</option><option value="yearly">Yearly</option></select></label>
         {period === "custom" && <>
@@ -1703,7 +1746,42 @@ function ReportsPage({ user }) {
       {!validRange && !loading && <div className="error-banner">The report start date must be earlier than or equal to the end date.</div>}
       {loading ? <ModuleLoading label="Generating reports…" /> : data && validRange ? <>
         <div className="reports-section-title"><h2>{reportTitle}</h2><span>{period === "custom" ? dateRange.from + " to " + dateRange.to : period === "current-year" ? "Current year" : period === "previous-year" ? "Previous year" : "Last " + period + " months"} · Grouped {granularity}</span></div>
-        {report === "inventory" ? <>
+        {report === "products" ? <>
+          <div className="metric-grid module-metrics">
+            <MetricCardModule title="Affected findings" value={productTotals.affected.toLocaleString()} detail="Currently actionable affected findings" />
+            <MetricCardModule title="Pending" value={productTotals.pending.toLocaleString()} detail="Open or acknowledged" />
+            <MetricCardModule title="In progress" value={productTotals.inProgress.toLocaleString()} detail="Remediation underway or awaiting validation" />
+            <MetricCardModule title="Closed / verified" value={productTotals.closed.toLocaleString()} detail="Verified patched findings" />
+          </div>
+          <div className="reports-grid">
+            <Card title="Product-wise remediation status" description="Current affected findings and verified closures grouped by product.">
+              <DataTable columns={[
+                { key: "product", label: "Product", render: row => <strong>{row.product}</strong> },
+                { key: "affected", label: "Affected" }, { key: "pending", label: "Pending" },
+                { key: "inProgress", label: "In progress" }, { key: "closed", label: "Closed" },
+                { key: "closureRate", label: "Closure rate", render: row => row.closureRate + "%" }
+              ]} rows={productReportRows} empty="No product-linked affected findings are available." />
+            </Card>
+            <Card title="Product risk and ownership" description="Severity exposure, overdue remediation and the teams associated with each product.">
+              <DataTable columns={[
+                { key: "product", label: "Product" }, { key: "critical", label: "Critical" },
+                { key: "high", label: "High" }, { key: "medium", label: "Medium" },
+                { key: "low", label: "Low" }, { key: "overdue", label: "Overdue" },
+                { key: "teamNames", label: "Teams" }
+              ]} rows={productReportRows} empty="No product risk data is available." />
+            </Card>
+          </div>
+          <Card title="Product exposure comparison" description="Products are ranked by currently affected findings; closed findings are excluded from this exposure view.">
+            <div className="reports-trend-chart">{productReportRows.length ? productReportRows.slice(0, 12).map(item => {
+              const max = Math.max(1, ...productReportRows.map(row => row.affected));
+              return <div className="reports-trend-row" key={item.product}>
+                <span className="reports-trend-label">{item.product}</span>
+                <span className="reports-trend-bars"><span className="reports-trend-bar"><i style={{ width: (item.affected / max * 100) + "%" }} /></span></span>
+                <span className="reports-trend-numbers">{item.affected} affected · {item.pending} pending · {item.inProgress} in progress</span>
+              </div>;
+            }) : <div className="reports-empty">No product-linked findings are available.</div>}</div>
+          </Card>
+        </> : report === "inventory" ? <>
           <div className="metric-grid module-metrics">
             <MetricCardModule title="Total inventory" value={inventory.length.toLocaleString()} detail="Product and on-premises components" />
             <MetricCardModule title="Complete records" value={complete.toLocaleString()} detail={completeness + "% of recorded inventory"} />
