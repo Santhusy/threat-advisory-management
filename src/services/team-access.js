@@ -25,10 +25,17 @@ function createTeamAccessService({ getDb, getTeams, getSettings, norm, cleanUser
   }
 
   function assignedNotifications(user) {
+    const db = getDb();
+    const dismissals = Array.isArray(db.notificationDismissals) ? db.notificationDismissals : [];
     return visibleResults(user)
       .filter(row => row.assignedTo === user.id &&
         ['IMPACTED', 'LIKELY IMPACTED', 'VERIFY MATCH'].includes(row.verdict) &&
         !['Verified Patched', 'Not Affected', 'False positive', 'Accepted risk'].includes(row.status))
+      .filter(row => {
+        const fingerprint = [row.assignedAt || row.updatedAt || '', row.status || 'Open', row.verdict || ''].join('|');
+        return !dismissals.some(item => String(item.userId) === String(user.id) &&
+          String(item.resultId) === String(row.id) && String(item.fingerprint || '') === fingerprint);
+      })
       .map(row => ({
         id: row.id,
         cve: row.cve || row.advisoryId,
