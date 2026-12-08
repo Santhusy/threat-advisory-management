@@ -588,13 +588,14 @@ function DashboardPage({ user, onNavigate }) {
       </div>
       {error && <div className="error-banner" role="alert">{error}<button type="button" onClick={() => load()}>Retry</button></div>}
       {notice && <div className="success-notice">{notice}<button type="button" onClick={() => setNotice("")}>Dismiss</button></div>}
-      {loading && !data ? <div className="legacy-kpi-grid">{[1, 2, 3, 4, 5, 6].map(item => <div className="legacy-kpi-card skeleton-card" key={item} />)}</div> : <>
+      {loading && !data ? <div className="legacy-kpi-grid">{[1, 2, 3, 4, 5, 6, 7].map(item => <div className="legacy-kpi-card skeleton-card" key={item} />)}</div> : <>
         <div className="legacy-kpi-grid">
           <article className="legacy-kpi-card"><label>Advisories</label><strong>{metric(summary.advisories)}</strong></article>
           <article className="legacy-kpi-card"><label>Impacted</label><strong className="risk-red">{metric(summary.impacted)}</strong></article>
           <article className="legacy-kpi-card"><label>Likely / verify</label><strong className="risk-orange">{metric(summary.needsReview)}</strong></article>
           <article className="legacy-kpi-card"><label>Verified patched</label><strong className="risk-green">{metric(summary.verifiedPatched)}</strong></article>
           <article className="legacy-kpi-card"><label>Awaiting verification</label><strong className="risk-orange">{metric(summary.awaitingVerification)}</strong></article>
+          <article className="legacy-kpi-card"><label>N/A components</label><strong>{metric(summary.naComponents)}</strong></article>
           <article className="legacy-kpi-card"><label>Inventory items</label><strong>{metric(summary.inventoryComponents)}</strong></article>
         </div>
 
