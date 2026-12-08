@@ -1516,16 +1516,6 @@ function ReportsPage({ user }) {
   const internetFacingAssets = inventory.filter(row => row.internetFacing === true || /^(true|yes|1)$/i.test(String(row.internetFacing || ""))).length;
   const criticalInternetFacingAssets = inventory.filter(row => (row.internetFacing === true || /^(true|yes|1)$/i.test(String(row.internetFacing || ""))) && /critical|tier\\s*1/i.test(String(row.assetCriticality || ""))).length;
   const exposureUnknown = inventory.filter(row => row.internetFacing === undefined || row.internetFacing === null || row.internetFacing === "").length;
-  const attackTechniqueCounts = (() => {
-    const counts = new Map();
-    [...advisories, ...rows].forEach(record => {
-      const values = [record.attackTechniques, record.mitreAttack, record.mitreTechniques, record.attackTechnique];
-      const source = values.flatMap(value => Array.isArray(value) ? value : [value]).map(value => typeof value === "object" ? value?.id || value?.techniqueId || "" : value).join(" ");
-      for (const match of source.matchAll(/\\bT\\d{4}(?:\\.\\d{3})?\\b/gi)) counts.set(match[0].toUpperCase(), (counts.get(match[0].toUpperCase()) || 0) + 1);
-    });
-    return [...counts.entries()].map(([id, count]) => ({ id, count })).sort((a, b) => b.count - a.count || a.id.localeCompare(b.id));
-  })();
-
 
   const today = dateInput(new Date());
   const dateRange = (() => {
@@ -1858,9 +1848,7 @@ function ReportsPage({ user }) {
               <DataTable columns={[{ key: "product", label: "Product" }, { key: "count", label: "Findings" }]} rows={productCounts.map(item => ({ product: item[0], count: item[1] }))} />
             </Card>
           </div>
-          <Card title="MITRE ATT&CK technique coverage" description="Technique IDs are displayed only when present in advisory or finding metadata. Threavise does not infer or fabricate technique mappings.">
-            <DataTable columns={[{ key: "id", label: "Technique ID" }, { key: "count", label: "Mapped records" }]} rows={attackTechniqueCounts} empty="No MITRE ATT&CK technique identifiers are recorded in the current advisory or finding data." />
-          </Card>
+
           <Card title="Period-wise security posture" description="Last saved daily snapshot in each selected period. Historical backlog is unavailable until snapshots exist.">
             <DataTable columns={[{ key: "period", label: "Period" }, { key: "total", label: "Tracked" }, { key: "identified", label: "Identified / affected" }, { key: "critical", label: "Critical" }, { key: "high", label: "High" }, { key: "open", label: "Open backlog" }, { key: "patched", label: "Verified patched" }, { key: "kev", label: "CISA KEV" }, { key: "epss", label: "High EPSS" }, { key: "snapshotDate", label: "Snapshot date" }]} rows={postureHistory} />
           </Card>
