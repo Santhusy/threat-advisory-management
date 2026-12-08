@@ -100,3 +100,12 @@ test('assistant API exposes mode and validates authenticated questions', async (
   assert.equal(response.status, 400);
   assert.match(response.payload.error, /at least 3 characters/);
 });
+
+
+test('React navigation exposes the team-scoped Analyst Assistant module', () => {
+  const app = require('./helpers/application-source').readFrontendSource();
+  const modulePages = require('./helpers/application-source').readFrontendSource('ModulePages.jsx');
+  assert.match(app, /id: "assistant", label: "Analyst Assistant"/);
+  assert.match(modulePages, /case "assistant": return <AnalystAssistantPage user=\{user\} \/>/);
+  assert.match(modulePages, /api\("\/api\/analyst-assistant\/query"/);
+});
