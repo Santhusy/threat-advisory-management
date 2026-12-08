@@ -595,7 +595,7 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
     const cves=[...new Set(findings.map(row=>String(row.cve||row.advisoryId||'').trim()).filter(Boolean))].sort();
     const statuses=[...new Set(findings.map(row=>String(row.status||'Open')))];
     const verdicts=[...new Set(findings.map(row=>String(row.verdict||'Unknown')))];
-    return {...representative,id:'component-group:'+key,cves,findings,findingCount:findings.length,
+    return {...representative,groupKey:key,cves,findings,findingCount:findings.length,
       status:statuses.length===1?statuses[0]:'Multiple',verdict:verdicts.length===1?verdicts[0]:'Multiple'};
    });
    if(queryOptions.verdict)grouped=grouped.filter(group=>group.findings.some(row=>row.verdict===queryOptions.verdict));
@@ -604,7 +604,7 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
    const direction=queryOptions.direction==='asc'?1:-1;
    grouped.sort((left,right)=>{
     let a=left.updatedAt||'',b=right.updatedAt||'';
-    if(queryOptions.sort==='status'){a=left.status;b=right.status;}
+    if(queryOptions.sort==='status'){const normalizeStatus=value=>['Patched','Validation Pending'].includes(String(value||''))?'Patch Applied':String(value||'Open');a=normalizeStatus(left.status);b=normalizeStatus(right.status);}
     else if(queryOptions.sort==='epss'||queryOptions.sort==='cvss'){
      const field=queryOptions.sort;
      a=Math.max(...left.findings.map(row=>Number(row[field])).filter(Number.isFinite),-Infinity);
