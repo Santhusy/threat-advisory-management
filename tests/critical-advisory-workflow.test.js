@@ -2,7 +2,7 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const crypto=require('node:crypto');
-const {normalizeCriticalProducts,upsertCriticalProduct,buildOnPremEmailDraft,updateManualCommunication,parentWorkflowStatus}=require('../src/services/critical-advisory-workflow');
+const {normalizeCriticalProducts,upsertCriticalProduct,buildOnPremEmailDraft,buildPublicAdvisoryStage,updateManualCommunication,parentWorkflowStatus}=require('../src/services/critical-advisory-workflow');
 
 test('Critical Advisory product catalogue stores names only and prevents duplicates',()=>{
  const first=upsertCriticalProduct([], {name:'SureMDM'}, {now:'2026-12-09T00:00:00Z',crypto});
@@ -46,4 +46,18 @@ test('parent advisory remains open until both deployment tracks are resolved or 
  assert.equal(parentWorkflowStatus([{deployment:'SaaS',status:'Resolved'},{deployment:'On-premise',status:'Affected'}]),'Partially Resolved');
  assert.equal(parentWorkflowStatus([{deployment:'SaaS',status:'Resolved'},{deployment:'On-premise',status:'Resolved'}]),'Resolved');
  assert.equal(parentWorkflowStatus([{deployment:'SaaS',status:'Not Affected'},{deployment:'On-premise',status:'Not Affected'}]),'Not Affected');
+});
+
+test('public advisory stages reflect independent Cloud and On-premises progress and the six-hour target',()=>{
+ const item={cve:'CVE-2026-1002',component:'OpenSSL',cvss:9.8,severity:'Critical',clockStartAt:'2026-12-09T00:00:00.000Z',t0At:'2026-12-09T00:00:00.000Z'};
+ const investigation=buildPublicAdvisoryStage({item,tracks:[{deployment:'SaaS',status:'Under Investigation'}],productName:'Device Manager',now:'2026-12-09T01:00:00.000Z'});
+ assert.equal(investigation.status,'Under Investigation');
+ assert.equal(investigation.stage1DueAt,'2026-12-09T06:00:00.000Z');
+ assert.equal(investigation.stage1TATStatus,'Within target');
+ const cloudResolved=buildPublicAdvisoryStage({item,tracks:[{deployment:'SaaS',status:'Resolved (Cloud)',updatedAt:'2026-12-09T02:00:00.000Z'},{deployment:'On-premise',status:'Affected',affectedVersions:'5.0'}],productName:'Device Manager',now:'2026-12-09T03:00:00.000Z'});
+ assert.equal(cloudResolved.status,'Affected / Resolved (Cloud)');
+ assert.match(cloudResolved.explanation,/SaaS deployment has been fixed/);
+ const onPremFix=buildPublicAdvisoryStage({item,tracks:[{deployment:'SaaS',status:'Resolved (Cloud)'},{deployment:'On-premise',status:'Fix Available (On-premise)',fixedVersion:'5.2',affectedVersions:'5.0',communicationStatus:'Completed'}],productName:'Device Manager',now:'2026-12-09T04:00:00.000Z'});
+ assert.equal(onPremFix.status,'Fix Available (On-premise)');
+ assert.match(onPremFix.explanation,/Customers have been sent upgrade instructions/);
 });
