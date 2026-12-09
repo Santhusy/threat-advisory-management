@@ -2300,6 +2300,19 @@ function CriticalAdvisoryPage({ user }) {
 
   const teamName=id=>teams.find(team=>String(team.id)===String(id))?.name||'Unassigned';
   const selectedPlaybookStep=(workflowTrack?.communicationPlaybook?.steps||[]).find(row=>row.id===selectedCommunicationStepId)||{};
+  const communicationStepReadiness=(stepId)=>{
+    if(!workflowTrack||workflowTrack.deployment!=='On-premise')return {ready:false,reason:'Customer communication is available only for the On-premises deployment track.'};
+    const steps=workflowTrack.communicationPlaybook?.steps||[];
+    const initialComplete=steps.find(row=>row.id==='initial-notification')?.status==='Completed';
+    const fixComplete=steps.find(row=>row.id==='fix-availability')?.status==='Completed';
+    const affected=['Affected','Confirmed used'].includes(workflowTrack.impactStatus)&&!['Resolved','Resolved (Cloud)','Resolved (SaaS)','Not Affected'].includes(workflowTrack.status);
+    if(stepId==='initial-notification')return affected?{ready:true,reason:''}:{ready:false,reason:'Confirm that the On-premises deployment is affected before preparing the initial notification.'};
+    if(stepId==='fix-availability')return initialComplete&&affected&&!!workflowTrack.fixedVersion?{ready:true,reason:''}:{ready:false,reason:!initialComplete?'Complete the initial customer notification first.':'Record a tested On-premises fixed product version first.'};
+    if(stepId==='final-resolution')return fixComplete&&['Resolved','Resolved (Cloud)','Resolved (SaaS)'].includes(workflowTrack.status)&&!!workflowTrack.fixedVersion&&!!workflowTrack.validationEvidence?{ready:true,reason:''}:{ready:false,reason:!fixComplete?'Complete the fix-availability notification first.':'Resolve the On-premises track and record fixed-version validation evidence first.'};
+    return {ready:false,reason:'Select a valid communication step.'};
+  };
+  const selectedCommunicationReadiness=communicationStepReadiness(selectedCommunicationStepId);
+
   const roleKey=String(user?.role||'').toLowerCase();
   const isSuperAdmin=roleKey==='superadmin';
   const isAdmin=roleKey==='admin'||isSuperAdmin;
@@ -2379,7 +2392,9 @@ function CriticalAdvisoryPage({ user }) {
           <Field label="Impact summary"><input value={workflowForm.impactSummary} onChange={event=>setWorkflowForm({...workflowForm,impactSummary:event.target.value})}/></Field>
           <Field label="Workaround / customer guidance"><input value={workflowForm.workaround} onChange={event=>setWorkflowForm({...workflowForm,workaround:event.target.value})}/></Field>
           {selectedCommunicationStepId==='final-resolution'&&<Field label="Remediation validation evidence" wide><textarea rows={2} value={workflowForm.validationEvidence} onChange={event=>setWorkflowForm({...workflowForm,validationEvidence:event.target.value})}/></Field>}
-          <div className="field-wide"><button type="button" className="primary-button" onClick={generateOnPremDraft} disabled={!workflowForm.productName.trim()||((selectedCommunicationStepId==='fix-availability'||selectedCommunicationStepId==='final-resolution')&&!workflowForm.fixedVersion.trim())}>Generate {selectedCommunicationStepId==='initial-notification'?'initial notification':selectedCommunicationStepId==='fix-availability'?'fix availability email':'final resolution email'}</button></div>
+          <div className="field-wide"><button type="button" className="primary-button" onClick={generateOnPremDraft} disabled={!selectedCommunicationReadiness.ready||!workflowForm.productName.trim()||selectedPlaybookStep.status==='Completed'}>Generate {selectedCommunicationStepId==='initial-notification'?'initial notification':selectedCommunicationStepId==='fix-availability'?'fix availability email':'final resolution email'}</button></div>
+          {!selectedCommunicationReadiness.ready&&<p className="subtle-note field-wide">{selectedCommunicationReadiness.reason}</p>}
+          {selectedPlaybookStep.status==='Completed'&&<p className="success-banner field-wide">This email step is completed. Its draft and send evidence are retained and cannot be overwritten.</p>}
         </div>
         {emailDraft&&<div className="critical-email-editor">
           <div className="critical-email-editor-heading"><div><strong>{emailDraft.subject||'Customer email draft'}</strong><small>Draft prepared {dateLabel(emailDraft.draftedAt||emailDraft.updatedAt)} · {emailDraft.draftedBy||'Assigned user'}</small></div><StatusTag value={emailDraft.status||'Draft Ready'}/></div>
