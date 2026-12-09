@@ -109,7 +109,21 @@ function buildPublicAdvisoryStage({ item, tracks = [], productName = '', now, ti
   let affectedProductsVersions = 'Under investigation';
   let fixedVersion = 'Not yet available';
   let customerAction = 'None at this time';
-  if (onPremFix) {
+  const allTracksSafe = tracks.length > 0 && tracks.every(track => ['Resolved','Resolved (Cloud)','Resolved (SaaS)','Not Affected'].includes(track.status));
+  const allTracksNotAffected = allTracksSafe && tracks.every(track => track.status === 'Not Affected');
+  if (allTracksNotAffected) {
+    status = 'Not Affected';
+    explanation = 'The assessment confirmed that ' + product + ' is not affected by this vulnerability.';
+    affectedProductsVersions = product + ': no affected SaaS or On-premise versions identified';
+    fixedVersion = 'Not required';
+    customerAction = 'None';
+  } else if (allTracksSafe) {
+    status = 'Resolved';
+    explanation = 'The affected deployment tracks for ' + product + ' have been resolved. Refer to the deployment-specific remediation records for details.';
+    affectedProductsVersions = product + ': affected deployment tracks remediated or confirmed not affected';
+    fixedVersion = [saas?.fixedVersion ? 'Cloud: ' + saas.fixedVersion : '', onPrem?.fixedVersion ? 'On-premise: ' + onPrem.fixedVersion : ''].filter(Boolean).join('; ') || 'See deployment remediation records';
+    customerAction = onPrem?.communicationStatus === 'Completed' ? 'On-premise upgrade instructions were sent manually.' : 'No further action for resolved tracks.';
+  } else if (onPremFix) {
     status = 'Fix Available (On-premise)';
     const communicationComplete = onPrem.communicationStatus === 'Completed';
     explanation = clean(item.component || 'The component') + ' in ' + product + ' On-premise versions ' + clean(onPrem.affectedVersions || 'under investigation') + ' is affected. A fixed version is available.' + (communicationComplete ? ' Customers have been sent upgrade instructions.' : ' Customer upgrade instructions are ready for manual communication.');
