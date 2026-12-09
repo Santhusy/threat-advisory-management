@@ -145,16 +145,11 @@ function createCriticalCase({ advisory={}, db={}, user={}, crypto, timeZone='Asi
     now, timeZone
   });
   const teamIds = [...new Set(matches.map(item => text(item.teamId)).filter(Boolean))];
-  const productEntries = matches.map(item => ({
-    inventoryItemId:item.id || '',
-    product:item.product || '',
-    component:item.component || advisory.component || '',
-    version:item.version || '',
-    deployment:item.scope === 'onprem' || /on.?prem/i.test(item.environment || '') ? 'On-premise' : 'SaaS',
-    teamId:item.teamId || '',
-    spocId:item.spocId || '',
-    impactStatus:'Suspected'
-  }));
+  const productEntries = matches.flatMap(item => {
+    const declared=text(item.deployment||(item.scope==='onprem'||/on.?prem/i.test(item.environment||'')?'On-premise':'SaaS'));
+    const scopes=declared==='Both'?['SaaS','On-premise']:[declared==='On-premise'?'On-premise':'SaaS'];
+    return scopes.map(deployment=>({inventoryItemId:item.id||'',product:item.product||'',component:item.component||advisory.component||'',version:item.version||'',deployment,teamId:item.teamId||'',spocId:item.spocId||'',impactStatus:'Suspected',source:'inventory'}));
+  });
   const sourceDeployment=advisory.deployment==='Cloud'?'SaaS':advisory.deployment;
   const derivedDeployment=sourceDeployment&&['SaaS','On-premise','Both','Unknown'].includes(sourceDeployment)?sourceDeployment:(productEntries.some(entry=>entry.deployment==='SaaS')&&productEntries.some(entry=>entry.deployment==='On-premise')?'Both':productEntries.some(entry=>entry.deployment==='SaaS')?'SaaS':productEntries.some(entry=>entry.deployment==='On-premise')?'On-premise':'Unknown');
   const deploymentTracks=['SaaS','On-premise'].filter(scope=>productEntries.some(entry=>(entry.deployment==='Cloud'?'SaaS':entry.deployment)===scope)).map(scope=>{
@@ -414,20 +409,43 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
 
 
   const trackMatch=u.pathname.match(/^\/api\/critical-advisories\/([^/]+)\/tracks\/(SaaS|On-premise)$/);
-  if(trackMatch&&req.method==='PUT'){
+  if(trackMatch&&(req.method==='POST'||req.method==='PUT')){
     const item=(db.criticalAdvisories||[]).find(row=>String(row.id)===decodeURIComponent(trackMatch[1]));
     if(!item)return send(res,404,{error:'Critical advisory case not found.'});
     if(!visibleToUser(item,a.user,isCrossTeamUser,userTeamSet))return send(res,403,{error:'You do not have access to this critical advisory case.'});
     if(!requireRole(a,res,['admin','superadmin','analyst']))return true;
-    const scope=trackMatch[2],track=(item.deploymentTracks||[]).find(row=>row.deployment===scope);
-    if(!track)return send(res,404,{error:'This deployment is not affected in the current case.'});
-    const payload=await body(req),allowed=['teamId','assignedTo','impactStatus','status','affectedVersions','fixedVersion','workaround','engineeringAssessment'];
+    const scope=trackMatch[2],payload=await body(req);
+    item.deploymentTracks=Array.isArray(item.deploymentTracks)?item.deploymentTracks:[];
+    let track=item.deploymentTracks.find(row=>row.deployment===scope);
+    if(req.method==='POST'){
+      if(track)return send(res,409,{error:'This deployment track already exists.'});
+      const teamId=text(payload.teamId),assignedTo=text(payload.assignedTo);
+      const team=teams.find(row=>String(row.id)===teamId);
+      if(!team)return send(res,400,{error:'Select a valid owning team.'});
+      if(!isCrossTeamUser(a.user)&&!userTeamSet(a.user).has(teamId))return send(res,403,{error:'You can only assign a deployment to your assigned team.'});
+      const spoc=users.find(person=>String(person.id)===assignedTo&&person.active!==false&&(person.teamIds||[]).some(id=>String(id)===teamId));
+      if(!spoc)return send(res,400,{error:'Select an active SPOC belonging to the selected team.'});
+      const products=(Array.isArray(payload.products)?payload.products:[]).map(row=>({product:text(row.product).slice(0,250),component:text(row.component).slice(0,250),version:text(row.version).slice(0,120),deployment:scope,teamId,spocId:assignedTo,impactStatus:'Suspected',source:'manual'})).filter(row=>row.product||row.component);
+      track={deployment:scope,teamId,assignedTo,inventoryItemIds:[],products,productAssignments:products,impactStatus:'Suspected',status:'Under Investigation',affectedVersions:[...new Set(products.map(row=>row.version).filter(Boolean))].join(', '),fixedVersion:'',workaround:'',engineeringAssessment:'',updatedAt:new Date().toISOString()};
+      item.deploymentTracks.push(track);
+      item.teamIds=[...new Set([...(item.teamIds||[]),teamId])];item.teamId=item.teamIds.length===1?teamId:'';
+      item.deployment=item.deploymentTracks.length===2?'Both':scope;
+      item.events.unshift({id:crypto.randomUUID(),type:'Deployment track created',message:scope+' deployment track assigned to '+team.name+'.',createdAt:track.updatedAt,actor:a.user.displayName||a.user.username||a.user.id});
+      item.updatedAt=track.updatedAt;saveDb();return send(res,201,{ok:true,item});
+    }
+    if(!track)return send(res,404,{error:'This deployment track does not exist.'});
+    const allowed=['teamId','assignedTo','impactStatus','status','affectedVersions','fixedVersion','workaround','engineeringAssessment','products','productAssignments'];
     for(const key of allowed)if(payload[key]!==undefined){const value=payload[key];
       if(key==='teamId'&&value&&!teams.some(team=>String(team.id)===String(value)))return send(res,400,{error:'Selected team does not exist.'});
-      if(key==='assignedTo'&&value&&!users.some(person=>String(person.id)===String(value)&&person.active!==false))return send(res,400,{error:'Selected SPOC is not an active user.'});
+      if(key==='teamId'&&value&&!isCrossTeamUser(a.user)&&!userTeamSet(a.user).has(String(value)))return send(res,403,{error:'You can only assign a deployment to your assigned team.'});
+      if(key==='assignedTo'&&value&&!users.some(person=>String(person.id)===String(value)&&person.active!==false&&(person.teamIds||[]).some(id=>String(id)===String(payload.teamId||track.teamId))))return send(res,400,{error:'Selected SPOC must be an active member of the owning team.'});
       if(key==='impactStatus'&&!['Unknown','Suspected','Confirmed used','Not used','Affected','Not Affected','More time required'].includes(String(value)))return send(res,400,{error:'Invalid deployment impact status.'});
       if(key==='status'&&!['Under Investigation','Affected','Not Affected','Mitigation in progress','Mitigated','Fix in progress','Fix available','Resolved','Customer action required'].includes(String(value)))return send(res,400,{error:'Invalid deployment track status.'});
-      track[key]=typeof value==='string'?value.slice(0,4000):value;
+      if((key==='products'||key==='productAssignments')&&!Array.isArray(value))return send(res,400,{error:'Products must be supplied as a list.'});
+      if(key==='products'||key==='productAssignments'){
+        const rows=value.map(row=>({product:text(row.product).slice(0,250),component:text(row.component).slice(0,250),version:text(row.version).slice(0,120),deployment:scope,teamId:track.teamId||'',spocId:track.assignedTo||'',impactStatus:'Suspected',source:row.source==='inventory'?'inventory':'manual'})).filter(row=>row.product||row.component);
+        track.products=rows;track.productAssignments=rows;
+      }else track[key]=typeof value==='string'?value.slice(0,4000):value;
       if(key==='teamId'&&value)item.teamIds=[...new Set([...(item.teamIds||[]),String(value)])];
     }
     track.updatedAt=new Date().toISOString();syncParentStatus(item);item.updatedAt=track.updatedAt;item.events.unshift({id:crypto.randomUUID(),type:'Deployment track updated',message:scope+' track updated.',createdAt:item.updatedAt,actor:a.user.displayName||a.user.username||a.user.id});saveDb();return send(res,200,{ok:true,item});
