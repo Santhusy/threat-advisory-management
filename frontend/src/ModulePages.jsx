@@ -2175,7 +2175,7 @@ function CriticalAdvisoryPage({ user }) {
   },[selectedId]);
   const overdue=items.reduce((total,item)=>total+(item.milestones||[]).filter(step=>!['Completed','Not applicable'].includes(step.status)&&new Date(step.dueAt).getTime()<Date.now()).length,0);
   const awaiting=items.filter(item=>['Impact assessment required','Under Investigation'].includes(item.status)).length;
-  const resolved=items.filter(item=>['Closed','Not Applicable','Resolved (Cloud)'].includes(item.status)).length;
+  const resolved=items.filter(item=>item.status==='Closed'||item.status==='Not Applicable'||(item.deployment==='Cloud'&&item.cloudStatus==='Resolved (Cloud)')).length;
 
   async function discover() {
     setDiscovering(true);setError('');setNotice('');
