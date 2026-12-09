@@ -806,3 +806,10 @@ html[data-theme="dark"] .critical-summary-card,html[data-theme="dark"] .critical
 .critical-approval-pending{color:var(--muted);font-size:11px}
 .critical-email-body{max-height:360px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;padding:14px;border:1px solid var(--line);border-radius:8px;background:var(--panel);font:12px/1.6 inherit}
 @media(max-width:640px){.critical-approval-list>div{align-items:flex-start;flex-direction:column}.critical-document-heading{align-items:flex-start;flex-direction:column}}
+
+.critical-subscription-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.critical-subscription-card{display:grid;gap:10px;padding:14px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+.critical-subscription-card p{margin:0;color:var(--muted);font-size:12px;line-height:1.5}
+.critical-subscription-card small{color:var(--muted);font-size:11px}
+.critical-subscription-card .module-field{margin:0}
+@media(max-width:700px){.critical-subscription-grid{grid-template-columns:1fr}}
