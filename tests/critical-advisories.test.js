@@ -340,7 +340,9 @@ test('automatic discovery refreshes existing EPSS and KEV data and upgrades the 
  assert.deepEqual(created.item.deploymentTracks.map(track=>track.deployment).sort(),['On-premise','SaaS']);
  assert.ok(created.item.deploymentTracks.some(track=>track.deployment==='On-premise'&&track.teamId==='team-onprem'));
  assert.ok(created.item.products.some(product=>product.inventoryItemId==='inv-onprem'));
- assert.equal(Object.hasOwn(created.item,'milestones'),false);
+ assert.equal(Object.hasOwn(created.item,'milestones'),true);
+ assert.ok(created.item.milestones.some(step=>step.id==='under-investigation'));
+ assert.ok(created.item.milestones.every(step=>step.status==='Pending'||step.status==='Not applicable'));
 });
 
 test('public advisory sequence honors the administrator-seeded last issued number',()=>{
