@@ -670,6 +670,15 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
       }
       if(item.deployment==='Cloud')item.deployment='SaaS';
       if(item.products)for(const product of item.products)if(product.deployment==='Cloud')product.deployment='SaaS';
+      if(!Array.isArray(item.milestones)||item.milestones.length===0){
+        const timeZone=item.clockTimeZone||process.env.CRITICAL_ADVISORY_TIME_ZONE||'Asia/Kolkata';
+        const clockStartAt=item.clockStartAt||normalizeClockStart(item.t0At||item.createdAt||new Date().toISOString(),timeZone);
+        item.clockStartAt=clockStartAt;item.clockTimeZone=timeZone;
+        const tracks=item.deploymentTracks||[];
+        const hasSaas=tracks.some(track=>track.deployment==='SaaS');
+        item.milestones=buildMilestones(clockStartAt,hasSaas,{highExploitability:item.highExploitability===true,deployment:item.deployment||tracks.map(track=>track.deployment).join(' / '),onPremComponentType:item.onPremComponentType||'unknown',timeZone});
+        migrated=true;
+      }
     }
     if(migrated)saveDb();
     const crossTeam=isCrossTeamUser(a.user),allowed=new Set([...userTeamSet(a.user)].map(String).filter(teamId=>criticalAdvisoryTeamEntitled(teamId,teams)));
