@@ -157,12 +157,13 @@ function createCriticalCase({ advisory={}, db={}, user={}, crypto, timeZone='Asi
     product:item.product || '',
     component:item.component || advisory.component || '',
     version:item.version || '',
-    deployment:item.scope === 'onprem' || /on.?prem/i.test(item.environment || '') ? 'On-premise' : 'Cloud',
+    deployment:item.scope === 'onprem' || /on.?prem/i.test(item.environment || '') ? 'On-premise' : 'SaaS',
     teamId:item.teamId || '',
     spocId:item.spocId || '',
     impactStatus:'Suspected'
   }));
-  const derivedDeployment=advisory.deployment&&['Cloud','On-premise','Both','Unknown'].includes(advisory.deployment)?advisory.deployment:(productEntries.some(entry=>entry.deployment==='Cloud')&&productEntries.some(entry=>entry.deployment==='On-premise')?'Both':productEntries.some(entry=>entry.deployment==='Cloud')?'Cloud':productEntries.some(entry=>entry.deployment==='On-premise')?'On-premise':'Unknown');
+  const sourceDeployment=advisory.deployment==='Cloud'?'SaaS':advisory.deployment;
+  const derivedDeployment=sourceDeployment&&['SaaS','On-premise','Both','Unknown'].includes(sourceDeployment)?sourceDeployment:(productEntries.some(entry=>entry.deployment==='SaaS')&&productEntries.some(entry=>entry.deployment==='On-premise')?'Both':productEntries.some(entry=>entry.deployment==='SaaS')?'SaaS':productEntries.some(entry=>entry.deployment==='On-premise')?'On-premise':'Unknown');
   const deploymentTracks=['SaaS','On-premise'].filter(scope=>productEntries.some(entry=>(entry.deployment==='Cloud'?'SaaS':entry.deployment)===scope)).map(scope=>{
     const rows=productEntries.filter(entry=>(entry.deployment==='Cloud'?'SaaS':entry.deployment)===scope);
     const teamIds=[...new Set(rows.map(row=>String(row.teamId||'')).filter(Boolean))];
@@ -309,7 +310,7 @@ function makeAdvisoryDraft(item,status,payload,now){
  };
  return {advisoryId:item.publicAdvisoryId,cve:item.cve,deploymentScope:scope,shortenedDescription:text(payload.shortenedDescription)||((item.component||'Component')+': '+text(payload.flawType||'security vulnerability')),status,severity:String(item.cvss)+' - Critical',products:text(payload.products)||product,issueDate:item.publication?.issueDate||playbookDate(item.t0At||item.createdAt||now,item.clockTimeZone),updatedOn:playbookDate(now,item.clockTimeZone),explanation:text(payload.explanation)||explanations[status],affectedProductsVersions:versions,fixedVersion,customerAction:text(payload.customerAction)||(status==='Resolved (Cloud)'?'None. No customer action required.':status==='Under Investigation'?'None at this time':status==='Not Affected'?'None.':status==='Affected'?'No customer action required at this time.':status==='Fix Available (On-premise)'?'Upgrade to '+fixedVersion+' as per the customer email sent.':'Upgrade the customer-managed component to '+fixedVersion+' as per the customer email sent.'),workaround:text(payload.workaround??item.workaround)||'None',reference:text(payload.reference)||'https://www.cve.org/CVERecord?id='+encodeURIComponent(item.cve)+' ; https://nvd.nist.gov/vuln/detail/'+encodeURIComponent(item.cve),contact:text(process.env.PUBLIC_ADVISORY_CONTACT)||'Configured security advisory contact',draftedAt:now,draftedBy:''};
 }
-function cloudFixMilestoneComplete(item){const milestoneId=String(item.responsePath||'').startsWith('Standard response')?'low-exploitability-fix':'saas-fix';return (item.milestones||[]).some(step=>step.id===milestoneId&&step.status==='Completed')}
+function cloudFixMilestoneComplete(item){return Boolean(text(item.fixedVersionCloud))}
 function approvalIsApproved(item,type,role){const a=type==='advisory'?item.publication?.approvals:item.onPremEmail?.approvals;return a?.[role]?.decision==='Approved'}
 function allApprovalsApproved(item,type){const roles=type==='advisory'?ADVISORY_REVIEWERS:EMAIL_REVIEWERS;return roles.every(role=>approvalIsApproved(item,type,role))}
 function priorApprovalsComplete(item,type,role){if(type!=='onprem-email')return true;const index=EMAIL_REVIEWERS.indexOf(role);return index<=0||EMAIL_REVIEWERS.slice(0,index).every(previous=>approvalIsApproved(item,type,previous))}
@@ -540,15 +541,10 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
       if (nextItem.status==='Not Applicable' && nextItem.impactStatus!=='Not used') return send(res,409,{error:'Mark the component as Not used before closing the case as Not Applicable.'});
       if (nextItem.impactStatus==='Not used') nextItem.status='Not Applicable';
       if (nextItem.status==='Closed') {
-        if (!['Not required','Closed'].includes(nextItem.warRoomStatus||'Not required')) return send(res,409,{error:'Close the internal war room before closing the critical advisory case.'});
-        const cloudDone=['Not in scope','Resolved (Cloud)'].includes(nextItem.cloudStatus);
-        const onPremDone=['Not in scope','Fix Available (On-premise)','Customer action required (On-premise)'].includes(nextItem.onPremStatus);
-        const cloudMilestonesDone=(nextItem.milestones||[]).filter(step=>step.deployment==='Cloud').every(step=>step.status==='Completed'||step.status==='Not applicable');
-        if (!(nextItem.impactStatus==='Not used') && (!cloudDone||!onPremDone||!cloudMilestonesDone)) return send(res,409,{error:'Complete the in-scope Cloud and On-premise response steps before closing this case.'});
+        const activeTracks=nextItem.deploymentTracks||[];
+        if(nextItem.impactStatus!=='Not used'&&activeTracks.some(track=>!['Resolved','Not Affected'].includes(track.status)))return send(res,409,{error:'Resolve or mark every affected deployment track Not Affected before closing the parent case.'});
       }
       Object.assign(item,updates);
-      if (nextItem.warRoomStatus!==item.warRoomStatus) item.warRoomStatus=nextItem.warRoomStatus;
-      if (nextItem.milestones!==item.milestones) item.milestones=nextItem.milestones;
       if (payload.teamId!==undefined) item.teamIds=[...new Set([...(item.teamIds||[]).filter(id=>id!==item.teamId),text(item.teamId)].filter(Boolean))];
       const now=new Date().toISOString();
       item.updatedAt=now;
