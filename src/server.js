@@ -988,7 +988,13 @@ r.remediationUpdatedBy=String((typeof a!=='undefined'&&a&&a.user&&(a.user.displa
   return send(res,404,{error:'API route not found'});
  }
  if(u.pathname==='/legacy'||u.pathname==='/legacy/'){res.writeHead(308,{location:'/','cache-control':'no-store'});return res.end()}const reactEntryRequest=u.pathname==='/'||u.pathname==='/react'||u.pathname==='/react/';const staticPath=reactEntryRequest?'/index.html':u.pathname;let file=path.join(PUBLIC,path.normalize(staticPath).replace(/^[/\\]+/,''));if(!file.startsWith(PUBLIC))return send(res,403,{error:'Forbidden'});fs.readFile(file,(e,d)=>{if(e){res.writeHead(404,{'cache-control':'no-store','x-content-type-options':'nosniff'});res.end('Not found')}else{const extension=path.extname(file).toLowerCase(),cacheControl=extension==='.html'?'no-store':(['.js','.css'].includes(extension)?'no-cache, must-revalidate':'public, max-age=300');res.writeHead(200,{'content-type':mime[extension]||'application/octet-stream','cache-control':cacheControl,'x-content-type-options':'nosniff'});res.end(d)}})
- }catch(e){send(res,500,{error:e.message||'Unexpected error'})}});
+ }catch(e){
+  console.error('HTTP request handler failed:',e.message||e);
+  // Async route handlers and response callbacks can race with this fallback.
+  // Once headers are committed, a second JSON response would crash Node with
+  // ERR_HTTP_HEADERS_SENT; leave the existing response intact instead.
+  if(!res.headersSent&&!res.destroyed&&!res.writableEnded)send(res,500,{error:e.message||'Unexpected error'});
+ }});
 
 async function startServer(){
  await initializeStorage();
