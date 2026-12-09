@@ -375,7 +375,8 @@ function refreshCriticalCase(existing,advisory,{db,crypto,timeZone='Asia/Kolkata
   const nextMilestoneIds=new Set(nextMilestones.map(step=>step.id));
   const reconciledMilestones=nextMilestones.map(step=>{
     const previous=previousMilestoneMap.get(step.id);
-    return previous?{...step,status:previous.status||step.status,completedAt:previous.completedAt||null,completedBy:previous.completedBy||'',notes:previous.notes||''}:step;
+    const previousStatus=previous?.status;
+    return previous?{...step,status:previousStatus==='Not applicable'&&step.status!=='Not applicable'?step.status:(previousStatus||step.status),completedAt:previous.completedAt||null,completedBy:previous.completedBy||'',notes:previous.notes||''}:step;
   });
   for(const previous of previousMilestones){
     if(nextMilestoneIds.has(previous.id))continue;
