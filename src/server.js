@@ -22,7 +22,7 @@ const { createFeedIngestionService } = require('./services/feed-ingestion');
 const { createFeedRefreshScheduler } = require('./services/feed-refresh-scheduler');
 const { handleFeedRoutes } = require('./routes/feeds');
 const { handleSbomRoutes } = require('./routes/sbom');
-const { handleCriticalAdvisoryRoutes } = require('./routes/critical-advisories');
+const { handleCriticalAdvisoryRoutes, discoverCriticalCases } = require('./routes/critical-advisories');
 const { resolvePublicDirectory } = require('./http/public-directory');
 const { createPostgresStateStore } = require('./storage/postgres-state-store');
 const PORT=Number(process.env.PORT||3000),HOST=process.env.HOST||'0.0.0.0',ROOT=path.resolve(__dirname,'..'),PUBLIC=resolvePublicDirectory(ROOT,__dirname),DATA=process.env.DATA_DIR||path.join(ROOT,'data');
@@ -975,6 +975,9 @@ r.remediationUpdatedBy=String((typeof a!=='undefined'&&a&&a.user&&(a.user.displa
 async function startServer(){
  await initializeStorage();
  getImpactNotificationSettings();
+ const criticalAdvisoryDiscovery=()=>{try{const result=discoverCriticalCases({db,crypto,timeZone:process.env.CRITICAL_ADVISORY_TIME_ZONE||'Asia/Kolkata'});if(result.created){saveDb();console.log('Automatically created '+result.created+' critical advisory case(s).')}}catch(error){console.error('Automatic critical advisory discovery failed:',error.message||error)}};
+ criticalAdvisoryDiscovery();
+ setInterval(criticalAdvisoryDiscovery,60000).unref?.();
  setInterval(()=>processImpactEmailOutbox().catch(()=>{}),15000).unref?.();
  if(postgresStateStore.enabled){
   let lastFlushError='';
