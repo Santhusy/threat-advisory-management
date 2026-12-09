@@ -284,6 +284,13 @@ function discoverCriticalCases({ db, crypto, user={id:'system',displayName:'Syst
     if(result.created){created++;ids.push(result.item.id);}
     else {existing++;if(refreshCriticalCase(prior,advisory,{db,crypto,timeZone})){updated++;ids.push(prior.id);}}
   }
+  const candidateCves=new Set(candidates.map(row=>text(row.cve||row.advisoryId||row.id).toUpperCase()));
+  for(const item of db.criticalAdvisories||[]){
+    if(candidateCves.has(text(item.cve).toUpperCase()))continue;
+    if(refreshCriticalCase(item,{cve:item.cve,component:item.component,cvss:item.cvss,epss:item.epss,kev:item.kev,vendorExploited:item.vendorExploited,publicExploit:item.publicExploit},{db,crypto,timeZone})){
+      updated++;ids.push(item.id);
+    }
+  }
   return {created,existing,updated,unmatched,scanned:candidates.length,ids};
 }
 
