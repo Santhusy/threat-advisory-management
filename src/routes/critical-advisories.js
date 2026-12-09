@@ -436,7 +436,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
   if(trackMatch&&(req.method==='POST'||req.method==='PUT')){
     const item=(db.criticalAdvisories||[]).find(row=>String(row.id)===decodeURIComponent(trackMatch[1]));
     if(!item)return send(res,404,{error:'Critical advisory case not found.'});
-    if(!visibleToUser(item,a.user,isCrossTeamUser,userTeamSet))return send(res,403,{error:'You do not have access to this critical advisory case.'});
+    if(!visibleToUser(item,a.user,isCrossTeamUser,userTeamSet,teams))return send(res,403,{error:'You do not have access to this critical advisory case.'});
     if(!requireRole(a,res,['admin','superadmin','analyst']))return true;
     const scope=trackMatch[2],payload=await body(req);
     item.deploymentTracks=Array.isArray(item.deploymentTracks)?item.deploymentTracks:[];
@@ -492,7 +492,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
   if(actionMatch){
    const item=(db.criticalAdvisories||[]).find(row=>String(row.id)===decodeURIComponent(actionMatch[1]));
    if(!item)return send(res,404,{error:'Critical advisory case not found.'});
-   if(!visibleToUser(item,a.user,isCrossTeamUser,userTeamSet))return send(res,403,{error:'You do not have access to this critical advisory case.'});
+   if(!visibleToUser(item,a.user,isCrossTeamUser,userTeamSet,teams))return send(res,403,{error:'You do not have access to this critical advisory case.'});
    const action=actionMatch[2];
    if(req.method==='PUT'&&action==='approver-assignments'){
     if(!requireRole(a,res,['admin']))return true;
@@ -583,7 +583,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
   if (match) {
     const item=(db.criticalAdvisories||[]).find(row=>String(row.id)===decodeURIComponent(match[1]));
     if (!item) return send(res,404,{error:'Critical advisory case not found.'});
-    if (!visibleToUser(item,a.user,isCrossTeamUser,userTeamSet)) return send(res,403,{error:'You do not have access to this critical advisory case.'});
+    if (!visibleToUser(item,a.user,isCrossTeamUser,userTeamSet,teams)) return send(res,403,{error:'You do not have access to this critical advisory case.'});
     if (req.method==='PUT' && !match[2]) {
       if (!requireRole(a,res,['admin','superadmin','analyst'])) return true;
       const payload=await body(req);
