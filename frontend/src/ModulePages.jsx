@@ -2258,6 +2258,7 @@ function CriticalAdvisoryPage({ user }) {
   async function publishAdvisory() { await caseAction('advisory/publish',{}); }
   async function escalateEngineering() { await caseAction('escalate',{reason:'Engineering impact assessment needs escalation or an updated ETA.'}); }
   async function sendCustomerEmail() { await caseAction('onprem-email/send',{bccRecipients:emailDraft.bccRecipients}); }
+  async function completeArtEmailCheck() { await caseAction('onprem-email/art-check',{}); }
   async function markEmailSent() {
     if(!window.confirm('Confirm that the approved customer email has already been sent to the on-premise customer contacts?'))return;
     await caseAction('onprem-email/mark-sent',{confirmSent:true});
@@ -2265,12 +2266,14 @@ function CriticalAdvisoryPage({ user }) {
   const reviewerLabels={productOwner:'Product Owner',marketing:'Marketing',engineeringSPOCHead:'Engineering SPOC head',productHead:'Product head',legal:'Legal'};
   const assignedReviewer=role=>users.find(person=>person.id===(selected?.approvalAssignments||{})[role]);
   const canSendCustomerEmail=canEdit(user)||user?.role==='superadmin'||selected?.approvalAssignments?.onPremSender===user?.id;
+  const canDraftOnPrem=canSendCustomerEmail;
   const canPublishAdvisory=canEdit(user)||user?.role==='superadmin'||selected?.approvalAssignments?.marketing===user?.id;
   const approvalButton=(type,role)=> {
     const doc=type==='advisory'?selected?.publication:selected?.onPremEmail;
     const approval=doc?.approvals?.[role];
     const assigned=(selected?.approvalAssignments||{})[role];
     if(!assigned)return <span className="critical-approval-pending">Not assigned</span>;
+    if(type==='onprem-email'&&!doc?.artCheckedAt)return <span className="critical-approval-pending">Waiting for ART check</span>;
     if(approval?.decision==='Approved')return <StatusTag value="Approved"/>;
     if(approval?.decision==='Rejected')return <StatusTag value="Rejected"/>;
     if(assigned!==user?.id&&user?.role!=='superadmin')return <span className="critical-approval-pending">Awaiting {assignedReviewer(role)?.displayName||'assigned reviewer'}</span>;
@@ -2414,11 +2417,12 @@ function CriticalAdvisoryPage({ user }) {
           <Field label="Workaround"><input value={emailDraft.workaround||selected.workaround||''} onChange={e=>setEmailDraft({...emailDraft,workaround:e.target.value})}/></Field>
           <Field label="Advisory URL"><input value={emailDraft.advisoryUrl} onChange={e=>setEmailDraft({...emailDraft,advisoryUrl:e.target.value})}/></Field>
           <Field label="Customer Bcc addresses" wide><textarea rows="3" value={emailDraft.bccRecipients} onChange={e=>setEmailDraft({...emailDraft,bccRecipients:e.target.value})} placeholder="customer1@example.com, customer2@example.com"/></Field>
-          <div className="field-wide module-form-actions"><button type="submit" className="primary-button" disabled={busy||!canEdit(user)}>Generate customer email draft</button></div>
+          <div className="field-wide module-form-actions"><button type="submit" className="primary-button" disabled={busy||!canDraftOnPrem}>Generate customer email draft</button></div>
         </form>
         {selected.onPremEmail&&<div className="critical-document-preview">
           <div className="critical-document-heading"><strong>{selected.onPremEmail.subject}</strong><StatusTag value={selected.onPremEmail.sentAt?'Sent':'Draft'}/></div>
           <p><strong>To / Bcc:</strong> {selected.onPremEmail.to} · <strong>From:</strong> {selected.onPremEmail.from}</p>
+          <div className="critical-document-heading"><span>ART check: {selected.onPremEmail.artCheckedAt?'Completed by '+selected.onPremEmail.artCheckedBy:'Pending'}</span><button type="button" className="secondary-button" disabled={busy||!canEdit(user)||!!selected.onPremEmail.artCheckedAt} onClick={completeArtEmailCheck}>Confirm ART check</button></div>
           <pre className="critical-email-body">{selected.onPremEmail.body}</pre>
           <div className="critical-approval-list">{['engineeringSPOCHead','productHead','marketing','legal'].map(role=><div key={role}><span>{reviewerLabels[role]} · {assignedReviewer(role)?.displayName||'Reviewer not assigned'}</span>{approvalButton('onprem-email',role)}</div>)}</div>
           <button type="button" className="primary-button" disabled={busy||!canSendCustomerEmail||selected.onPremEmail.sentAt||!emailDraft.bccRecipients.trim()||!['engineeringSPOCHead','productHead','marketing','legal'].every(role=>selected.onPremEmail.approvals?.[role]?.decision==='Approved')} onClick={sendCustomerEmail}>Send approved email via SMTP</button>
