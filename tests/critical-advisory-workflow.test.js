@@ -84,3 +84,21 @@ test('public advisory stages reflect independent Cloud and On-premises progress 
  assert.match(saasStillAffected.explanation,/2.0/);
  assert.match(onPremFix.explanation,/Customers have been sent upgrade instructions/);
 });
+
+test('public advisory draft keeps SaaS impact visible when On-premises has a fix available',()=>{
+ const item={cve:'CVE-2026-88888',component:'OpenSSL',cvss:9.8,severity:'Critical',clockStartAt:'2026-12-09T00:00:00.000Z',t0At:'2026-12-09T00:00:00.000Z'};
+ const result=buildPublicAdvisoryStage({
+  item,
+  tracks:[
+   {deployment:'SaaS',status:'Affected',impactStatus:'Affected',affectedVersions:'2.0-2.1'},
+   {deployment:'On-premise',status:'Fix Available (On-premise)',impactStatus:'Affected',affectedVersions:'5.0',fixedVersion:'5.2'}
+  ],
+  productName:'Device Manager',
+  now:'2026-12-09T05:00:00Z'
+ });
+ assert.equal(result.status,'Affected');
+ assert.match(result.explanation,/SaaS \/ Cloud/);
+ assert.match(result.explanation,/fixed On-premises version is available/);
+ assert.match(result.affectedProductsVersions,/SaaS \/ Cloud: affected/);
+ assert.match(result.fixedVersion,/5.2/);
+});
