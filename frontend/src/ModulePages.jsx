@@ -2148,7 +2148,7 @@ function CriticalAdvisoryPage({ user }) {
   const [details,setDetails]=useState({});
   const [form,setForm]=useState({cve:'',component:'',cvss:'9.0',epss:'',kev:false,vendorExploited:false,publicExploit:false,deployment:'Unknown',onPremComponentType:'bundled',teamId:''});
   const [publicationStatus,setPublicationStatus]=useState('Under Investigation');
-  const [publicationDraft,setPublicationDraft]=useState({shortenedDescription:'',explanation:'',affectedProductsVersions:'',fixedVersion:'',customerAction:'',workaround:'',impactSummary:''});
+  const [publicationDraft,setPublicationDraft]=useState({deploymentScope:'Cloud',shortenedDescription:'',explanation:'',affectedProductsVersions:'',fixedVersion:'',customerAction:'',workaround:'',impactSummary:''});
   const [emailDraft,setEmailDraft]=useState({affectedVersions:'',fixedVersion:'',impactSummary:'',upgradeSteps:'',downloadLink:'',restartVerification:'',workaround:'',advisoryUrl:''});
 
   const load=useCallback(async()=>{
@@ -2165,6 +2165,12 @@ function CriticalAdvisoryPage({ user }) {
   useEffect(()=>{void load();},[load]);
 
   const selected=items.find(item=>item.id===selectedId)||null;
+  useEffect(()=>{
+    if(!selected)return;
+    setPublicationStatus(selected.publication?.status||'Under Investigation');
+    setPublicationDraft({deploymentScope:selected.publication?.deploymentScope||((selected.deployment==='Both'||selected.deployment==='Cloud')?'Cloud':selected.deployment),shortenedDescription:selected.publication?.shortenedDescription||'',explanation:selected.publication?.explanation||'',affectedProductsVersions:selected.publication?.affectedProductsVersions||selected.affectedVersions||'',fixedVersion:selected.publication?.fixedVersion||'',customerAction:selected.publication?.customerAction||'',workaround:selected.publication?.workaround||selected.workaround||'',impactSummary:''});
+    setEmailDraft({affectedVersions:selected.onPremEmail?.affectedVersions||selected.affectedVersions||'',fixedVersion:selected.fixedVersionOnPrem||'',impactSummary:selected.onPremEmail?.impactSummary||'',upgradeSteps:selected.onPremEmail?.upgradeSteps||'',downloadLink:selected.onPremEmail?.downloadLink||'',restartVerification:'',workaround:selected.onPremEmail?.workaround||selected.workaround||'',advisoryUrl:selected.publication?.advisoryId||''});
+  },[selectedId]);
   const overdue=items.filter(item=>(item.milestones||[]).some(step=>!['Completed','Not applicable'].includes(step.status)&&new Date(step.dueAt).getTime()<Date.now())).length;
   const awaiting=items.filter(item=>['Impact assessment required','Under Investigation'].includes(item.status)).length;
   const resolved=items.filter(item=>['Closed','Not Applicable','Resolved (Cloud)'].includes(item.status)).length;
@@ -2347,6 +2353,7 @@ function CriticalAdvisoryPage({ user }) {
         <div className="critical-detail-grid"><div><span>Advisory ID</span><strong>{selected.publicAdvisoryId||'—'}</strong></div><div><span>Publication status</span><strong>{selected.publication?.published?'Published':'Draft / not published'}</strong></div><div><span>Issue date</span><strong>{dateLabel(selected.publication?.issueDate||selected.createdAt)}</strong></div><div><span>Updated on</span><strong>{dateLabel(selected.publication?.updatedOn||selected.updatedAt)}</strong></div></div>
         <form className="module-form" onSubmit={createPublicationDraft}>
           <Field label="Advisory status"><select value={publicationStatus} onChange={e=>setPublicationStatus(e.target.value)}>{['Under Investigation','Affected','Not Affected','Resolved (Cloud)','Fix Available (On-premise)','Customer action required (On-premise)'].map(status=><option key={status}>{status}</option>)}</select></Field>
+          <Field label="Deployment covered by this update"><select value={publicationDraft.deploymentScope||'Cloud'} onChange={e=>setPublicationDraft({...publicationDraft,deploymentScope:e.target.value})}><option>Cloud</option><option>On-premise</option><option>Both</option></select></Field>
           <Field label="Affected products and versions"><input value={publicationDraft.affectedProductsVersions||selected.affectedVersions||''} onChange={e=>setPublicationDraft({...publicationDraft,affectedProductsVersions:e.target.value})} /></Field>
           <Field label="Shortened description"><input value={publicationDraft.shortenedDescription} onChange={e=>setPublicationDraft({...publicationDraft,shortenedDescription:e.target.value})} placeholder="Component: type of flaw"/></Field>
           <Field label="Fixed version"><input value={publicationDraft.fixedVersion} onChange={e=>setPublicationDraft({...publicationDraft,fixedVersion:e.target.value})}/></Field>
