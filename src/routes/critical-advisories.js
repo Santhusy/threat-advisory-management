@@ -465,7 +465,12 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
       const tracks=(item.deploymentTracks||[]).filter(track=>allowed.has(String(track.teamId||'')));
       const inventoryProducts=(item.products||[]).filter(product=>allowed.has(String(product.teamId||'')));
       const teamIds=[...new Set(tracks.map(track=>String(track.teamId||'')).filter(Boolean))];
-      return {...item,deploymentTracks:tracks,products:inventoryProducts,teamIds,teamId:teamIds.length===1?teamIds[0]:'',assignedToName:users.find(person=>person.id===item.assignedTo)?.displayName||users.find(person=>person.id===item.assignedTo)?.username||''};
+      const assignedTo=tracks.find(track=>track.assignedTo)?.assignedTo||'';
+      const scopedDeploymentSet=new Set(inventoryProducts.map(product=>product.deployment==='Cloud'?'SaaS':product.deployment).filter(value=>value==='SaaS'||value==='On-premise'));
+      const scopedDeployment=scopedDeploymentSet.size===2?'Both':scopedDeploymentSet.size===1?[...scopedDeploymentSet][0]:'Unknown';
+      const view={...item,deploymentTracks:tracks,products:inventoryProducts,teamIds,teamId:teamIds.length===1?teamIds[0]:'',assignedTo,assignedToName:users.find(person=>person.id===assignedTo)?.displayName||users.find(person=>person.id===assignedTo)?.username||'',deployment:scopedDeployment};
+      syncParentStatus(view);
+      return view;
     });
     return send(res,200,{items,eligibility:'SaaS / On-premise inventory match; CVSS does not gate inclusion'});
   }
