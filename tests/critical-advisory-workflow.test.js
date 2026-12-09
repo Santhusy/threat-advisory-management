@@ -16,10 +16,11 @@ test('On-premises email draft requires affected track and tested fixed version',
  const item={cve:'CVE-2026-1000',cvss:9.8,component:'OpenSSL',publicAdvisoryId:'42G-2026-001',saasStatus:'Affected'};
  const track={deployment:'On-premise',impactStatus:'Affected',affectedVersions:'5.0-5.1',fixedVersion:'5.2',products:[{product:'Device Manager'}]};
  assert.throws(()=>buildOnPremEmailDraft({item,track:{...track,fixedVersion:''},payload:{},now:'2026-12-09T00:00:00Z'}),/fixed On-premise/);
- const draft=buildOnPremEmailDraft({item,track,payload:{downloadLink:'https://vendor.example/download',restartVerification:'Restart service'},now:'2026-12-09T00:00:00Z'});
+ const draft=buildOnPremEmailDraft({item,track,payload:{downloadLink:'https://vendor.example/download',restartVerification:'Restart service',fixedComponentVersion:'3.2.1'},now:'2026-12-09T00:00:00Z'});
  assert.match(draft.subject,/Device Manager/);
  assert.match(draft.body,/CVE-2026-1000/);
  assert.match(draft.body,/5.2/);
+ assert.match(draft.body,/3.2.1/);
  assert.doesNotMatch(draft.body,/Cloud customers do not need/);
  assert.equal(draft.status,'Draft Prepared');
  assert.equal(draft.sentAt,null);
