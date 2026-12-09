@@ -56,7 +56,13 @@ The React application includes the dashboard, Product Management with Product In
 
 ### Critical Advisory Management
 
-Critical Advisory Management automatically creates cases for feed advisories with CVSS 9.0 or higher, matches components against Product Inventory, assigns the matching team/SPOC, evaluates exploitability signals (CISA KEV, EPSS >= 10%, vendor-confirmed exploitation, or public exploit), and tracks the Critical Clock milestones. The overnight 08:00 start uses `CRITICAL_ADVISORY_TIME_ZONE`; the default is `Asia/Kolkata`. Set this environment variable to the organisation's agreed time zone if different. The module stores its cases in the existing workspace state and PostgreSQL persistence. Jira and Google Chat integrations are not included.
+Critical Advisory Management automatically creates cases for feed advisories with CVSS 9.0 or higher, matches components against Product Inventory, assigns the matching team/SPOC, evaluates exploitability signals (CISA KEV, EPSS >= 10%, vendor-confirmed exploitation, or public exploit), and tracks the Critical Clock milestones. The overnight 08:00 start uses `CRITICAL_ADVISORY_TIME_ZONE`; the default is `Asia/Kolkata`. Set this environment variable to the organisation's agreed time zone if different. The module stores its cases in the existing workspace state and PostgreSQL persistence.
+
+The module follows the playbook's scenario paths: high-exploitability response, low-exploitability P2-style response with a 14-day fix target and Monday KEV review, bundled On-premise patch readiness, and customer-managed component compatibility validation. Engineering can record an ETA and escalate to the assigned Engineering SPOC head by email.
+
+Public advisory drafts use the `42G-YYYY-NNN` identifier and the playbook's six public statuses. Product Owner approval is required before Marketing approval and publication. Published, customer-safe advisory records are available through the unauthenticated read-only endpoint `GET /api/public/critical-advisories` and individual records through `GET /api/public/critical-advisories/:advisoryId`. Only approved public fields are exposed; internal investigation notes are not returned.
+
+The On-premise customer email follows the supplied template and requires approvals from Engineering SPOC head, Product head, Marketing and Legal. Once approved, the email can be sent through configured SMTP with customer addresses in Bcc, or recorded as sent after manual delivery. Jira and Google Chat integrations are intentionally excluded.
 
 ## Change guidelines
 
