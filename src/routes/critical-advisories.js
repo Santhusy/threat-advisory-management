@@ -393,6 +393,13 @@ function eligibleInventoryItemIds(db={}) {
   for(const item of db.onPremInventory||[])if(item.id&&text(item.teamId)&&inventoryDeploymentScopes(item,'onPremInventory').length)ids.add(String(item.id));
   return ids;
 }
+function isCriticalRiskEligible(item,settings={cvssThreshold:9,severity:'Critical'}) {
+  const score=numberOrNull(item?.cvss);
+  const threshold=Number(settings?.cvssThreshold??9);
+  const requiredSeverity=normalized(settings?.severity||'Critical');
+  const reportedSeverity=normalized(item?.reportedSeverity||item?.severity);
+  return score!==null&&Number.isFinite(threshold)&&score>=threshold&&reportedSeverity===requiredSeverity;
+}
 function isEligibleCriticalCase(item,db={}) {
   const eligibleIds=eligibleInventoryItemIds(db);
   return (item.products||[]).some(row=>row.source!=='manual'&&row.inventoryItemId&&eligibleIds.has(String(row.inventoryItemId)));
@@ -516,7 +523,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
     const crossTeam=isCrossTeamUser(a.user),allowed=new Set([...userTeamSet(a.user)].map(String).filter(teamId=>criticalAdvisoryTeamEntitled(teamId,teams)));
     const riskConfig=db.criticalAdvisoryRiskPrioritization||{cvssThreshold:9,severity:'Critical'};
     const threshold=Number(riskConfig.cvssThreshold??9);
-    const items = (db.criticalAdvisories || []).filter(item => isEligibleCriticalCase(item,db) && Number(item.cvss)>=threshold && normalized(item.reportedSeverity||item.severity)==='critical' && visibleToUser(item,a.user,isCrossTeamUser,userTeamSet,teams,db)).map(item=>{
+    const items = (db.criticalAdvisories || []).filter(item => isEligibleCriticalCase(item,db) && isCriticalRiskEligible(item,riskConfig) && visibleToUser(item,a.user,isCrossTeamUser,userTeamSet,teams,db)).map(item=>{
       if(crossTeam)return {...item,assignedToName:users.find(person=>person.id===item.assignedTo)?.displayName||users.find(person=>person.id===item.assignedTo)?.username||''};
       const tracks=(item.deploymentTracks||[]).filter(track=>allowed.has(String(track.teamId||'')));
       const inventoryProducts=(item.products||[]).filter(product=>allowed.has(String(product.teamId||'')));
@@ -808,5 +815,5 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
 
 module.exports = {
   CRITICAL_CVSS, MILESTONES, normalizeClockStart, resolveT0, buildMilestones, nextMondayAtNine, nextPublicAdvisoryId,
-  normalizeEpss, exploitabilitySignals, inventoryMatches, criticalAdvisoryTeamEntitled, trackOwnershipMutation, visibleToUser, createCriticalCase, discoverCriticalCases, refreshCriticalCase, makeAdvisoryDraft, approvalIsApproved, allApprovalsApproved, priorApprovalsComplete, distinctEmailApprovers, onPremEmailReadyToSend, cloudFixMilestoneComplete, handleCriticalAdvisoryRoutes
+  normalizeEpss, exploitabilitySignals, inventoryMatches, isCriticalRiskEligible, criticalAdvisoryTeamEntitled, trackOwnershipMutation, visibleToUser, createCriticalCase, discoverCriticalCases, refreshCriticalCase, makeAdvisoryDraft, approvalIsApproved, allApprovalsApproved, priorApprovalsComplete, distinctEmailApprovers, onPremEmailReadyToSend, cloudFixMilestoneComplete, handleCriticalAdvisoryRoutes
 };
