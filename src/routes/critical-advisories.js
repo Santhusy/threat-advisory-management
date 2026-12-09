@@ -449,9 +449,11 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
       item.events=Array.isArray(item.events)?item.events:[];
       item.teamIds=[...new Set([...(item.teamIds||[]),teamId])];item.teamId=item.teamIds.length===1?teamId:'';
       item.deployment=item.deploymentTracks.length===2?'Both':scope;
+      if(scope==='SaaS'){if(!item.saasStatus||item.saasStatus==='Not in scope')item.saasStatus='Under Investigation';if(!item.cloudStatus||item.cloudStatus==='Not in scope')item.cloudStatus='Under Investigation';}
+      if(scope==='On-premise'&&(!item.onPremStatus||item.onPremStatus==='Not in scope'))item.onPremStatus='Under Investigation';
       item.products=[...(item.products||[]),...products];
       item.events.unshift({id:crypto.randomUUID(),type:'Deployment track created',message:scope+' deployment track assigned to '+team.name+'.',createdAt:track.updatedAt,actor:a.user.displayName||a.user.username||a.user.id});
-      item.updatedAt=track.updatedAt;saveDb();return send(res,201,{ok:true,item});
+      item.updatedAt=track.updatedAt;syncParentStatus(item);saveDb();return send(res,201,{ok:true,item});
     }
     if(!track)return send(res,404,{error:'This deployment track does not exist.'});
     if(!isCrossTeamUser(a.user)&&!userTeamSet(a.user).has(String(track.teamId||'')))return send(res,403,{error:'You can only update deployment tracks assigned to your team.'});
