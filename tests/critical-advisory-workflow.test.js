@@ -45,6 +45,7 @@ test('manual communication completion records actor, time and evidence without s
 });
 
 test('parent advisory remains open until both deployment tracks are resolved or not affected',()=>{
+ const item={cve:'CVE-2026-1002',component:'OpenSSL',cvss:9.8,severity:'Critical',clockStartAt:'2026-12-09T00:00:00.000Z',t0At:'2026-12-09T00:00:00.000Z'};
  assert.equal(parentWorkflowStatus([{deployment:'SaaS',status:'Resolved'},{deployment:'On-premise',status:'Affected'}]),'Partially Resolved');
  assert.equal(parentWorkflowStatus([{deployment:'SaaS',status:'Resolved'},{deployment:'On-premise',status:'Resolved'}]),'Resolved');
  assert.equal(parentWorkflowStatus([{deployment:'SaaS',status:'Not Affected'},{deployment:'On-premise',status:'Not Affected'}]),'Not Affected');
