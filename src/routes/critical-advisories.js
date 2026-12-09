@@ -81,7 +81,7 @@ function buildMilestones(clockStartAt,includeSaas=true,options={highExploitabili
   const start=new Date(clockStartAt).getTime(),timeZone=options.timeZone||'Asia/Kolkata';
   const base=MILESTONES.map(item=>({
     ...item,
-    label:item.id==='start-response'&&!options.highExploitability?'Start standard response (P2 priority; no war room)':item.label,
+    label:item.id==='start-response'&&!options.highExploitability?'Start standard response (P2 priority)':item.label,
     dueAt:new Date(start+item.offsetMs).toISOString(),
     status:item.deployment==='Cloud'&&!includeSaas?'Not applicable':'Pending',
     completedAt:null,completedBy:'',notes:''
