@@ -242,6 +242,13 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
         const includeSaas=payload.deployment==='Cloud'||payload.deployment==='Both';
         for (const step of item.milestones||[]) if (step.deployment==='Cloud') step.status=includeSaas?(step.status==='Not applicable'?'Pending':step.status):'Not applicable';
       }
+      if (item.status==='Not Applicable' && item.impactStatus!=='Not used') return send(res,409,{error:'Mark the component as Not used before closing the case as Not Applicable.'});
+      if (item.status==='Closed') {
+        const cloudDone=['Not in scope','Resolved (Cloud)'].includes(item.cloudStatus);
+        const onPremDone=['Not in scope','Fix Available (On-premise)','Customer action required (On-premise)'].includes(item.onPremStatus);
+        const cloudMilestonesDone=(item.milestones||[]).filter(step=>step.deployment==='Cloud').every(step=>step.status==='Completed'||step.status==='Not applicable');
+        if (!(item.impactStatus==='Not used') && (!cloudDone||!onPremDone||!cloudMilestonesDone)) return send(res,409,{error:'Complete the in-scope Cloud and On-premise response steps before closing this case.'});
+      }
       if (payload.teamId!==undefined) item.teamIds=[...new Set([...(item.teamIds||[]).filter(id=>id!==item.teamId),text(item.teamId)].filter(Boolean))];
       const now=new Date().toISOString();
       item.updatedAt=now;
@@ -255,6 +262,10 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
       const milestone=item.milestones?.find(row=>row.id===decodeURIComponent(match[2]));
       if (!milestone) return send(res,404,{error:'Milestone not found.'});
       if (milestone.status!=='Completed') {
+        if (milestone.id==='under-investigation' && !['Confirmed used','Affected'].includes(item.impactStatus)) return send(res,409,{error:'Engineering must confirm that the component is used before the Under Investigation advisory milestone can be completed.'});
+        if (milestone.id==='impact-status' && !(item.milestones||[]).some(step=>step.id==='under-investigation'&&step.status==='Completed')) return send(res,409,{error:'Complete the Under Investigation milestone before updating the impact status.'});
+        if (milestone.id==='saas-fix' && !(item.milestones||[]).some(step=>step.id==='saas-mitigation'&&step.status==='Completed')) return send(res,409,{error:'Confirm SaaS mitigation before completing the SaaS fix milestone.'});
+        if (milestone.id==='saas-fix' && !text(item.fixedVersionCloud)) return send(res,409,{error:'Enter the fixed Cloud version before completing this milestone.'});
         const payload=await body(req);
         milestone.status='Completed';
         milestone.completedAt=new Date().toISOString();
