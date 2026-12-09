@@ -2248,6 +2248,15 @@ function CriticalAdvisoryPage({ user }) {
     finally { setBusy(false); }
   }
 
+  async function saveTrackProducts(track) {
+    const key=selected.id+'-'+track.deployment+'-manual-products';
+    const manual=String(details[key]??(track.products||[]).filter(row=>row.source==='manual').map(row=>[row.product,row.component,row.version].join(' | ')).join('\\n')).split(/\\r?\\n/).map(line=>line.trim()).filter(Boolean).map(line=>{
+      const [product,component,version]=line.split('|').map(value=>String(value||'').trim());
+      return {product,component,version,source:'manual'};
+    });
+    await updateDeploymentTrack(track.deployment,{products:[...(track.products||[]).filter(row=>row.source==='inventory'),...manual]});
+  }
+
   async function updateDeploymentTrack(deployment,patch) {
     if(!selected)return;
     setBusy(true);setError('');
@@ -2403,8 +2412,10 @@ function CriticalAdvisoryPage({ user }) {
         </div>)}
         {(selected.deploymentTracks||[]).map(track=><div className="critical-deployment-track" key={track.deployment}>
           <h3>{track.deployment}</h3>
-          <p>{(track.products||[]).map(product=>product.product+' · '+product.component+' '+product.version).join('; ')}</p>
+          <p>{(track.products||[]).map(product=>product.product+' · '+product.component+' '+product.version).join('; ')||'No products or components recorded yet.'}</p>
           <div className="module-form critical-edit-form">
+            <Field label="Add / edit manual products and components (one per line: Product | Component | Version)" wide><textarea rows="3" value={details[selected.id+'-'+track.deployment+'-manual-products']??(track.products||[]).filter(row=>row.source==='manual').map(row=>[row.product,row.component,row.version].join(' | ')).join('\\n')} disabled={!canEdit(user)||busy} onChange={e=>setDetails(current=>({...current,[selected.id+'-'+track.deployment+'-manual-products']:e.target.value}))}/></Field>
+            <div className="field-wide"><button type="button" className="secondary-button" disabled={!canEdit(user)||busy} onClick={()=>saveTrackProducts(track)}>Save products / components</button></div>
             <Field label="Owning team"><select value={track.teamId||''} disabled={!canEdit(user)||busy} onChange={e=>updateDeploymentTrack(track.deployment,{teamId:e.target.value})}><option value="">Select team</option>{teams.map(team=><option key={team.id} value={team.id}>{team.name}</option>)}</select></Field>
             <Field label="Assigned SPOC"><select value={track.assignedTo||''} disabled={!canEdit(user)||busy} onChange={e=>updateDeploymentTrack(track.deployment,{assignedTo:e.target.value})}><option value="">Unassigned</option>{users.filter(person=>!track.teamId||(person.teamIds||[]).map(String).includes(String(track.teamId))).map(person=><option key={person.id} value={person.id}>{person.displayName||person.username}</option>)}</select></Field>
             <Field label="Impact assessment"><select value={track.impactStatus||'Suspected'} disabled={!canEdit(user)||busy} onChange={e=>updateDeploymentTrack(track.deployment,{impactStatus:e.target.value})}>{['Unknown','Suspected','Confirmed used','Not used','Affected','Not Affected','More time required'].map(value=><option key={value}>{value}</option>)}</select></Field>
