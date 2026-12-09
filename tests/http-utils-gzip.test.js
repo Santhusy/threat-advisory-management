@@ -61,3 +61,27 @@ test('gzip quality zero is respected and caller response headers are retained', 
   assert.equal(response.headers['retry-after'], '30');
   assert.deepEqual(JSON.parse(response.body.toString('utf8')), payload);
 });
+
+
+test('duplicate JSON responses are ignored after headers have been sent', () => {
+  const response = mockResponse();
+  send(response, 200, { ok: true });
+  const originalBody = response.body;
+  response.headersSent = true;
+
+  assert.equal(send(response, 500, { error: 'late failure' }), false);
+  assert.equal(response.status, 200);
+  assert.deepEqual(response.body, originalBody);
+});
+
+test('JSON responses are ignored for destroyed or ended responses', () => {
+  const destroyed = mockResponse();
+  destroyed.destroyed = true;
+  assert.equal(send(destroyed, 500, { error: 'closed' }), false);
+  assert.equal(destroyed.status, null);
+
+  const ended = mockResponse();
+  ended.writableEnded = true;
+  assert.equal(send(ended, 500, { error: 'ended' }), false);
+  assert.equal(ended.status, null);
+});
