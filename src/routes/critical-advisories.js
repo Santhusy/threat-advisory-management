@@ -487,7 +487,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
       if(item.products)for(const product of item.products)if(product.deployment==='Cloud')product.deployment='SaaS';
     }
     if(migrated)saveDb();
-    const crossTeam=isCrossTeamUser(a.user),entitledTeamIds=eligibleInventoryTeamIds(db),allowed=new Set([...userTeamSet(a.user)].map(String).filter(teamId=>entitledTeamIds.has(teamId)));
+    const crossTeam=isCrossTeamUser(a.user),allowed=new Set([...userTeamSet(a.user)].map(String).filter(teamId=>criticalAdvisoryTeamEntitled(teamId,teams)));
     const items = (db.criticalAdvisories || []).filter(item => isEligibleCriticalCase(item,db) && visibleToUser(item,a.user,isCrossTeamUser,userTeamSet,teams,db)).map(item=>{
       if(crossTeam)return {...item,assignedToName:users.find(person=>person.id===item.assignedTo)?.displayName||users.find(person=>person.id===item.assignedTo)?.username||''};
       const tracks=(item.deploymentTracks||[]).filter(track=>allowed.has(String(track.teamId||'')));
@@ -652,11 +652,13 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
    }
    if(req.method==='POST'&&action==='onprem-email/art-check'){
     if(!requireRole(a,res,['admin','analyst']))return true;
+    if((item.deploymentTracks||[]).filter(track=>track.deployment==='On-premise').length>1)return send(res,409,{error:'On-premise email review is disabled at case level while multiple teams own this deployment.'});
     if(!item.onPremEmail)return send(res,409,{error:'Create the customer email draft first.'});
     item.onPremEmail.artCheckedAt=new Date().toISOString();item.onPremEmail.artCheckedBy=a.user.displayName||a.user.username||a.user.id;item.updatedAt=item.onPremEmail.artCheckedAt;item.events.unshift({id:crypto.randomUUID(),type:'ART email review completed',message:'ART checked the On-premise customer email draft.',createdAt:item.updatedAt,actor:item.onPremEmail.artCheckedBy});saveDb();return send(res,200,{ok:true,item});
    }
    if(req.method==='POST'&&action==='approvals'){
     const payload=await body(req),type=text(payload.documentType),role=text(payload.reviewerRole),decision=text(payload.decision),roles=type==='advisory'?ADVISORY_REVIEWERS:type==='onprem-email'?EMAIL_REVIEWERS:null;
+    if(type==='onprem-email'&&(item.deploymentTracks||[]).filter(track=>track.deployment==='On-premise').length>1)return send(res,409,{error:'On-premise email approvals are disabled at case level while multiple teams own this deployment.'});
     if(!roles||!roles.includes(role))return send(res,400,{error:'Invalid document type or reviewer role.'});
     if(!['Approved','Rejected'].includes(decision))return send(res,400,{error:'Decision must be Approved or Rejected.'});
     const doc=type==='advisory'?item.publication:item.onPremEmail;if(!doc)return send(res,409,{error:'Create the document draft first.'});
