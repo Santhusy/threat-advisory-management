@@ -865,7 +865,7 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
    rows.forEach((row,index)=>{const values=new Map(Object.entries(row||{}).map(([key,value])=>[String(key).trim().toLowerCase(),String(value||'').trim()]));const read=(...keys)=>{for(const key of keys){const value=values.get(key.toLowerCase());if(value!==undefined)return value}return ''};const component=read('component','component name');
     if(!component){errors.push({row:index+2,error:'Component is required'});return}
     const key=norm(component);if(existing.has(key)||seen.has(key)){errors.push({row:index+2,error:'Duplicate component for '+productMaster.name+': '+component});return}seen.add(key);
-    const deployment=read('deployment','deployment type')||'SaaS';if(!['SaaS','On-premise','Both'].includes(deployment)){errors.push({row:index+2,error:'Deployment must be SaaS, On-premise or Both'});return}
+    const deployment=read('deployment','deployment type')||( /on.?prem/i.test(read('environment'))?'On-premise':'SaaS');if(!['SaaS','On-premise','Both'].includes(deployment)){errors.push({row:index+2,error:'Deployment must be SaaS, On-premise or Both'});return}
     added.push({id:crypto.randomUUID(),productId:productMaster.id,product:productMaster.name,component,version:read('version'),usedFor:read('usedfor','used for'),environment:read('environment'),deployment,owner:read('owner'),teamId:team.id,spocId:spoc.id,scope:'product'});
    });
    if(errors.length)return send(res,400,{error:'Inventory file validation failed. Correct the listed rows and upload again.',errors,validRows:added.length});
