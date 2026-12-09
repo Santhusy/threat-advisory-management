@@ -329,13 +329,21 @@ function discoverCriticalCases({ db, crypto, user={id:'system',displayName:'Syst
   return {created,existing,updated,unmatched,scanned:candidates.length,ids};
 }
 
+function eligibleInventoryItemIds(db={}) {
+  const ids=new Set();
+  for(const item of db.inventory||[])if(item.id&&text(item.teamId)&&inventoryDeploymentScopes(item,'inventory').length)ids.add(String(item.id));
+  for(const item of db.onPremInventory||[])if(item.id&&text(item.teamId)&&inventoryDeploymentScopes(item,'onPremInventory').length)ids.add(String(item.id));
+  return ids;
+}
+function isEligibleCriticalCase(item,db={}) {
+  const eligibleIds=eligibleInventoryItemIds(db);
+  return (item.products||[]).some(row=>row.source==='inventory'&&row.inventoryItemId&&eligibleIds.has(String(row.inventoryItemId)));
+}
 function visibleToUser(item, user, isCrossTeamUser, userTeamSet, teams=[], db={}) {
   if (isCrossTeamUser(user)) return true;
   const eligible=eligibleInventoryTeamIds(db);
   const allowed=new Set([...userTeamSet(user)].map(String).filter(teamId=>eligible.has(teamId)));
-  const tracks=item.deploymentTracks||[];
-  const ownedTeams=[...(item.teamIds||[]),item.teamId,...tracks.map(track=>track.teamId),...(item.products||[]).map(row=>row.teamId)].filter(Boolean).map(String);
-  return ownedTeams.some(teamId=>allowed.has(teamId));
+  return (item.products||[]).some(row=>row.source==='inventory'&&row.inventoryItemId&&allowed.has(String(row.teamId||''))&&eligibleInventoryItemIds(db).has(String(row.inventoryItemId)));
 }
 
 
@@ -418,7 +426,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
     }
     if(migrated)saveDb();
     const crossTeam=isCrossTeamUser(a.user),entitledTeamIds=eligibleInventoryTeamIds(db),allowed=new Set([...userTeamSet(a.user)].map(String).filter(teamId=>entitledTeamIds.has(teamId)));
-    const items = (db.criticalAdvisories || []).filter(item => visibleToUser(item,a.user,isCrossTeamUser,userTeamSet,teams,db)).map(item=>{
+    const items = (db.criticalAdvisories || []).filter(item => isEligibleCriticalCase(item,db) && visibleToUser(item,a.user,isCrossTeamUser,userTeamSet,teams,db)).map(item=>{
       if(crossTeam)return {...item,assignedToName:users.find(person=>person.id===item.assignedTo)?.displayName||users.find(person=>person.id===item.assignedTo)?.username||''};
       const tracks=(item.deploymentTracks||[]).filter(track=>allowed.has(String(track.teamId||'')));
       const inventoryProducts=(item.products||[]).filter(product=>allowed.has(String(product.teamId||'')));
