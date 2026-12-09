@@ -264,6 +264,9 @@ function refreshCriticalCase(existing,advisory,{db,crypto,timeZone='Asia/Kolkata
   const previousDeployment=existing.deployment||'Unknown';
   const matches=inventoryMatches(db,advisory);
   existing.products=Array.isArray(existing.products)?existing.products:[];
+  const eligibleIds=eligibleInventoryItemIds(db),previousProductCount=existing.products.length;
+  existing.products=existing.products.filter(row=>row.source==='manual'||!row.inventoryItemId||eligibleIds.has(String(row.inventoryItemId)));
+  if(existing.products.length!==previousProductCount)changed=true;
   const known=new Set(existing.products.map(row=>String(row.inventoryItemId||'')+':'+(row.deployment==='Cloud'?'SaaS':row.deployment||'')));
   for(const match of matches){
     for(const scope of match.criticalDeploymentScopes||[]){
@@ -313,7 +316,7 @@ function refreshCriticalCase(existing,advisory,{db,crypto,timeZone='Asia/Kolkata
   existing.deploymentTracks=existing.deploymentTracks.filter(row=>{
     const scope=row.deployment==='Cloud'?'SaaS':row.deployment;
     if(row.teamId)return ownershipGroups.has(scope+'::'+String(row.teamId))||(row.products||[]).some(product=>product.source==='manual');
-    return ![...ownershipGroups.values()].some(group=>group.scope===scope);
+    return (row.products||[]).some(product=>product.source==='manual');
   });
   for(const [key,group] of ownershipGroups){
     let track=existing.deploymentTracks.find(row=>(row.id===key)||(row.deployment===group.scope&&String(row.teamId||'')===group.teamId));
