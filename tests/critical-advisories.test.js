@@ -2,7 +2,7 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const crypto=require('node:crypto');
-const {createCriticalCase,discoverCriticalCases,normalizeClockStart,resolveT0,normalizeEpss,exploitabilitySignals,buildMilestones,nextMondayAtNine,nextPublicAdvisoryId,makeAdvisoryDraft,allApprovalsApproved,DEFAULT_SUBSCRIPTIONS}=require('../src/routes/critical-advisories');
+const {createCriticalCase,discoverCriticalCases,normalizeClockStart,resolveT0,normalizeEpss,exploitabilitySignals,buildMilestones,nextMondayAtNine,nextPublicAdvisoryId,makeAdvisoryDraft,allApprovalsApproved,distinctEmailApprovers,onPremEmailReadyToSend,DEFAULT_SUBSCRIPTIONS}=require('../src/routes/critical-advisories');
 
 test('critical case creation enforces CVSS 9.0 threshold and matches inventory',()=>{
  const db={inventory:[{id:'inv-1',product:'Console',component:'Node.js',version:'20.1',teamId:'team-a',spocId:'user-a'}],onPremInventory:[],criticalAdvisories:[]};
@@ -186,4 +186,13 @@ test('On-premise advisory draft uses the resolved fixed version in customer acti
  const draft=makeAdvisoryDraft(item,'Fix Available (On-premise)',{deploymentScope:'On-premise'},'2026-12-09T01:00:00.000Z');
  assert.equal(draft.fixedVersion,'5.0.2');
  assert.match(draft.customerAction,/5\.0\.2/);
+});
+
+test('On-premise customer email requires four distinct reviewers and ART review',()=>{
+ const approvals={engineeringSPOCHead:{decision:'Approved'},productHead:{decision:'Approved'},marketing:{decision:'Approved'},legal:{decision:'Approved'}};
+ const assignments={engineeringSPOCHead:'u1',productHead:'u2',marketing:'u3',legal:'u4'};
+ assert.equal(distinctEmailApprovers(assignments),true);
+ assert.equal(onPremEmailReadyToSend({onPremEmail:{artCheckedAt:'2026-12-09T00:00:00Z',approvals},approvalAssignments:assignments}),true);
+ assert.equal(distinctEmailApprovers({...assignments,legal:'u3'}),false);
+ assert.equal(onPremEmailReadyToSend({onPremEmail:{approvals},approvalAssignments:assignments}),false);
 });
