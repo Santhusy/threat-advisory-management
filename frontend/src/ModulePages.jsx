@@ -2310,7 +2310,7 @@ function CriticalAdvisoryPage({ user }) {
   };
 
   const teamName=id=>teams.find(team=>String(team.id)===String(id))?.name||'Unassigned';
-  const canEditCritical=canEditCritical||Boolean(selected&&(selected.teamIds||[]).some(id=>(user?.teamIds||[]).map(String).includes(String(id))));
+  const canEditCritical=canEdit(user)||Boolean(selected&&(selected.teamIds||[]).some(id=>(user?.teamIds||[]).map(String).includes(String(id))));
 
   return <section className="module-page critical-advisory-page">
     <PageHeading eyebrow="SECURITY RESPONSE" title="Critical Advisory Management"
