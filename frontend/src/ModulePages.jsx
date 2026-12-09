@@ -2279,7 +2279,7 @@ function CriticalAdvisoryPage({ user }) {
   }
   const reviewerLabels={productOwner:'Product Owner',marketing:'Marketing',engineeringSPOCHead:'Engineering SPOC head',productHead:'Product head',legal:'Legal'};
   const assignedReviewer=role=>users.find(person=>person.id===(selected?.approvalAssignments||{})[role]);
-  const canSendCustomerEmail=canEdit(user)||user?.role==='superadmin'||selected?.approvalAssignments?.onPremSender===user?.id;
+  const canSendCustomerEmail=user?.role==='admin'||user?.role==='superadmin'||selected?.approvalAssignments?.onPremSender===user?.id;
   const canDraftOnPrem=canSendCustomerEmail;
   const canPublishAdvisory=canEdit(user)||user?.role==='superadmin'||selected?.approvalAssignments?.marketing===user?.id;
   const approvalButton=(type,role)=> {
