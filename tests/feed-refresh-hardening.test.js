@@ -83,3 +83,16 @@ test('daily EPSS synchronization waits while an impact scan is queued or running
   assert.ok(scheduler.includes('impactStatus.running || impactStatus.queued'));
   assert.ok(scheduler.includes('impact?.isActive?.()'));
 });
+
+test('shared feed HTTP requests retry AbortError and TimeoutError responses', () => {
+  const feedIngestion = readServiceSource('feed-ingestion.js');
+  const start = feedIngestion.indexOf('async function fetchJsonWithHeaders(url,headers={})');
+  const end = feedIngestion.indexOf('function isMajorComponent', start);
+  assert.ok(start >= 0 && end > start);
+  const request = feedIngestion.slice(start, end);
+  assert.match(request, /e\?\.name==='AbortError'/);
+  assert.match(request, /e\?\.name==='TimeoutError'/);
+  assert.match(request, /timeout\|aborted\|fetch failed\|ECONNRESET\|ETIMEDOUT/);
+  assert.match(request, /attempt<3/);
+  assert.match(request, /AbortSignal\.timeout\(30000\)/);
+});
