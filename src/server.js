@@ -558,7 +558,9 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
    const batch=new Set();
    for(const x of items){const component=String(x.component||'').trim();if(!component)return send(res,400,{error:'Every component must have a name.'});if(x.deployment!==undefined&&!['SaaS','On-premise','Both'].includes(String(x.deployment)))return send(res,400,{error:'Deployment must be SaaS, On-premise or Both.'});const k=norm(component);if(existing.has(k)||batch.has(k))return send(res,409,{error:`Duplicate component "${component}" for ${product.name}.`});batch.add(k);}
    const added=items.map(x=>({id:crypto.randomUUID(),productId:product.id,product:product.name,component:String(x.component).trim(),version:String(x.version||'').trim(),usedFor:String(x.usedFor||'').trim(),environment:String(x.environment||'').trim(),deployment:['SaaS','On-premise','Both'].includes(String(x.deployment||''))?String(x.deployment):'SaaS',teamId:team.id,spocId:spoc.id}));
-   db.inventory.push(...added);const analysisJobs=await persistInventoryAndQueueImpact(added,'inventory-add');return send(res,201,{ok:true,imported:added.length,analysisQueued:true,analysisJobs,items:added});
+   db.inventory.push(...added);const analysisJobs=await persistInventoryAndQueueImpact(added,'inventory-add');
+   const criticalAdvisorySync=discoverCriticalCases({db,crypto,user:{id:'system',displayName:'Inventory synchronization'},timeZone:process.env.CRITICAL_ADVISORY_TIME_ZONE||'Asia/Kolkata'});if(criticalAdvisorySync.created||criticalAdvisorySync.updated)saveDb();
+   return send(res,201,{ok:true,imported:added.length,analysisQueued:true,analysisJobs,criticalAdvisorySync,items:added});
   }
   if(req.method==='PUT'&&u.pathname.startsWith('/api/inventory-items/')){
    if(!requireRole(a,res,['admin','analyst']))return;
@@ -572,7 +574,9 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
    if(db.inventory.some(x=>x.id!==id&&norm(x.product)===norm(product.name)&&norm(x.component)===norm(component)))return send(res,409,{error:`Duplicate component "${component}" for ${product.name}.`});
    const deployment=String(b.deployment||item.deployment||'SaaS');if(!['SaaS','On-premise','Both'].includes(deployment))return send(res,400,{error:'Select SaaS, On-premise or Both for component deployment.'});
    Object.assign(item,{productId:product.id,product:product.name,component,version:String(b.version||'').trim(),usedFor:String(b.usedFor||'').trim(),environment:String(b.environment||'').trim(),deployment,teamId:team.id,spocId:spoc.id});
-   const analysisJobs=await persistInventoryAndQueueImpact([item],'inventory-update');return send(res,200,{ok:true,item,analysisQueued:true,analysisJobs});
+   const analysisJobs=await persistInventoryAndQueueImpact([item],'inventory-update');
+   const criticalAdvisorySync=discoverCriticalCases({db,crypto,user:{id:'system',displayName:'Inventory synchronization'},timeZone:process.env.CRITICAL_ADVISORY_TIME_ZONE||'Asia/Kolkata'});if(criticalAdvisorySync.created||criticalAdvisorySync.updated)saveDb();
+   return send(res,200,{ok:true,item,analysisQueued:true,analysisJobs,criticalAdvisorySync});
   }
   if(req.method==='DELETE'&&u.pathname.startsWith('/api/inventory-items/')){
    if(!requireRole(a,res,['admin','analyst']))return;
@@ -866,7 +870,8 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
    });
    if(errors.length)return send(res,400,{error:'Inventory file validation failed. Correct the listed rows and upload again.',errors,validRows:added.length});
    db.inventory.push(...added);const analysisJobs=await persistInventoryAndQueueImpact(added,'inventory-csv-upload');
-   return send(res,201,{ok:true,imported:added.length,analysisQueued:true,analysisJobs,product:productMaster.name,team:team.name,spoc:spoc.displayName,items:added});
+   const criticalAdvisorySync=discoverCriticalCases({db,crypto,user:{id:'system',displayName:'Inventory synchronization'},timeZone:process.env.CRITICAL_ADVISORY_TIME_ZONE||'Asia/Kolkata'});if(criticalAdvisorySync.created||criticalAdvisorySync.updated)saveDb();
+   return send(res,201,{ok:true,imported:added.length,analysisQueued:true,analysisJobs,criticalAdvisorySync,product:productMaster.name,team:team.name,spoc:spoc.displayName,items:added});
   }
   /* inventory-delta-import-with-automatic-analysis-v2 */
   if(req.method==='POST'&&u.pathname==='/api/data'){
