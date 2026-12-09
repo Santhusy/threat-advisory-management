@@ -2315,7 +2315,7 @@ function CriticalAdvisoryPage({ user }) {
   // The API already scopes Team users to their entitled teams; use those returned tracks as the authoritative work queue.
   const myTracks=isAdmin?allTracks:allTracks.filter(track=>!track.teamId||!currentTeamIds.length||currentTeamIds.includes(String(track.teamId))||String(track.assignedTo||'')===String(user?.id||''));
   const myCases=new Set(myTracks.map(track=>track.caseId));
-  const myOverdueMilestones=items.reduce((count,item)=>count+(item.milestones||[]).filter(step=>step.status==='Pending'&&step.dueAt&&Date.parse(step.dueAt)<Date.now()&&(!step.teamId||!currentTeamIds.length||currentTeamIds.includes(String(step.teamId)))).length,0);
+  const myOverdueMilestones=items.filter(item=>myCases.has(item.id)).reduce((count,item)=>{const myDeployments=new Set(myTracks.filter(track=>track.caseId===item.id).map(track=>track.deployment));return count+(item.milestones||[]).filter(step=>step.status==='Pending'&&step.dueAt&&Date.parse(step.dueAt)<Date.now()&&(!step.deployment||myDeployments.has(step.deployment==='Cloud'?'SaaS':step.deployment))).length;},0);
   const actionRows=[
     ...items.flatMap(item=>(item.milestones||[]).filter(step=>step.status==='Pending'&&step.dueAt&&Date.parse(step.dueAt)<Date.now()).map(step=>({id:item.id+'-'+step.id,cve:item.cve,action:step.label,owner:step.owner||'Unassigned',status:'Overdue'}))),
     ...allTracks.filter(track=>!track.assignedTo).map(track=>({id:track.caseId+'-'+track.id,cve:track.cve,action:track.deployment+' track needs an SPOC',owner:teamName(track.teamId),status:'Unassigned'})),
