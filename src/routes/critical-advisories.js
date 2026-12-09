@@ -93,7 +93,8 @@ function buildMilestones(clockStartAt,includeSaas=true,options={highExploitabili
   }
   if(options.deployment==='On-premise'||options.deployment==='Both'){
     if(options.onPremComponentType==='customer-managed')base.push({id:'customer-managed-compatibility',label:'Confirm supported and tested customer-managed component version',owner:'Engineering SPOC',dueAt:new Date(start+3*60*60*1000).toISOString(),status:'Pending',completedAt:null,completedBy:'',notes:''});
-    else base.push({id:'onprem-patch-ready',label:'Prepare and verify patched On-premise build',owner:'Engineering / On-prem team',dueAt:new Date(start+7*24*60*60*1000).toISOString(),status:'Pending',completedAt:null,completedBy:'',notes:''});
+    else if(options.onPremComponentType==='bundled')base.push({id:'onprem-patch-ready',label:'Prepare and verify patched On-premise build',owner:'Engineering / On-prem team',dueAt:new Date(start+7*24*60*60*1000).toISOString(),status:'Pending',completedAt:null,completedBy:'',notes:''});
+    else base.push({id:'classify-onprem-component',label:'Confirm whether the On-premise component is bundled or customer-managed',owner:'Engineering SPOC',dueAt:new Date(start+3*60*60*1000).toISOString(),status:'Pending',completedAt:null,completedBy:'',notes:''});
   }
   return base;
 }
@@ -157,7 +158,7 @@ function createCriticalCase({ advisory={}, db={}, user={}, crypto, timeZone='Asi
     impactStatus:'Suspected'
   }));
   const derivedDeployment=advisory.deployment&&['Cloud','On-premise','Both','Unknown'].includes(advisory.deployment)?advisory.deployment:(productEntries.some(entry=>entry.deployment==='Cloud')&&productEntries.some(entry=>entry.deployment==='On-premise')?'Both':productEntries.some(entry=>entry.deployment==='Cloud')?'Cloud':productEntries.some(entry=>entry.deployment==='On-premise')?'On-premise':'Unknown');
-  const onPremComponentType=['bundled','customer-managed'].includes(advisory.onPremComponentType)?advisory.onPremComponentType:'bundled';
+  const onPremComponentType=['bundled','customer-managed'].includes(advisory.onPremComponentType)?advisory.onPremComponentType:'unknown';
   const item = {
     id:crypto.randomUUID(),
     cve,
@@ -299,7 +300,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
       const item=result.item;
       if (teamId) { item.teamId=teamId; item.teamIds=[...new Set([...(item.teamIds||[]),teamId])]; }
       if (payload.assignedTo) item.assignedTo=text(payload.assignedTo);
-      if (payload.onPremComponentType && ['bundled','customer-managed'].includes(payload.onPremComponentType)) item.onPremComponentType=payload.onPremComponentType;
+      if (payload.onPremComponentType && ['bundled','customer-managed','unknown'].includes(payload.onPremComponentType)) item.onPremComponentType=payload.onPremComponentType;
       if (payload.deployment && ['Cloud','On-premise','Both','Unknown'].includes(payload.deployment)) {
         item.deployment=payload.deployment;
         if (payload.deployment==='Cloud'||payload.deployment==='Both') item.cloudStatus='Under Investigation';
@@ -345,6 +346,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
     const payload=await body(req),fixed=text(payload.fixedVersion||item.fixedVersionOnPrem),downloadLink=text(payload.downloadLink);
     item.publicAdvisoryId=item.publicAdvisoryId||nextPublicAdvisoryId(db,new Date());
     if(!fixed)return send(res,400,{error:'A tested fixed On-premise version is required.'});
+    if(!['bundled','customer-managed'].includes(item.onPremComponentType))return send(res,409,{error:'Confirm whether the On-premise component is bundled or customer-managed first.'});
     const requiredMilestone=item.onPremComponentType==='customer-managed'?'customer-managed-compatibility':'onprem-patch-ready';
     if(!(item.milestones||[]).some(step=>step.id===requiredMilestone&&step.status==='Completed'))return send(res,409,{error:'Complete the On-premise patch / compatibility milestone before drafting customer communication.'});
     if(!downloadLink)return send(res,400,{error:'The On-premise download link is required.'});
@@ -416,7 +418,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
         if (key==='onPremComponentType' && !['bundled','customer-managed'].includes(String(value))) return send(res,400,{error:'Invalid On-premise component type.'});
         item[key]=typeof value==='string'?value.slice(0,key==='internalNotes'?10000:4000):value;
       }
-      if (payload.onPremComponentType!==undefined && !['bundled','customer-managed'].includes(payload.onPremComponentType)) return send(res,400,{error:'On-premise component type must be bundled or customer-managed.'});
+      if (payload.onPremComponentType!==undefined && !['bundled','customer-managed','unknown'].includes(payload.onPremComponentType)) return send(res,400,{error:'On-premise component type must be bundled or customer-managed.'});
       if (payload.deployment!==undefined || payload.onPremComponentType!==undefined) {
         const regenerated=buildMilestones(item.clockStartAt,item.deployment==='Cloud'||item.deployment==='Both',{deployment:item.deployment,highExploitability:item.highExploitability,onPremComponentType:item.onPremComponentType,timeZone:item.clockTimeZone});
         const prior=new Map((item.milestones||[]).map(step=>[step.id,step]));
@@ -449,6 +451,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
         if (milestone.id==='under-investigation' && !['Confirmed used','Affected'].includes(item.impactStatus)) return send(res,409,{error:'Engineering must confirm that the component is used before the Under Investigation advisory milestone can be completed.'});
         if (milestone.id==='impact-status' && !(item.milestones||[]).some(step=>step.id==='under-investigation'&&step.status==='Completed')) return send(res,409,{error:'Complete the Under Investigation milestone before updating the impact status.'});
         if (milestone.id==='low-exploitability-fix' && !text(item.patchPath||item.fixedVersionCloud||item.fixedVersionOnPrem)) return send(res,409,{error:'Record the fix path or fixed version before completing the low-exploitability fix milestone.'});
+        if (milestone.id==='classify-onprem-component' && !['bundled','customer-managed'].includes(item.onPremComponentType)) return send(res,409,{error:'Select whether the component is bundled or customer-managed before completing classification.'});
         if (milestone.id==='customer-managed-compatibility' && !text(item.fixedVersionOnPrem)) return send(res,409,{error:'Record the supported and tested customer-managed version before completing compatibility validation.'});
         if (milestone.id==='onprem-patch-ready' && !text(item.fixedVersionOnPrem)) return send(res,409,{error:'Record the patched On-premise build version before completing this milestone.'});
         if (milestone.id==='saas-mitigation' && !['Mitigated','Resolved (Cloud)'].includes(item.cloudStatus)) return send(res,409,{error:'Record a live Cloud mitigation before completing this milestone.'});
