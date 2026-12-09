@@ -58,3 +58,14 @@ test('manual source-test endpoints have bounded request timeouts', () => {
   assert.match(routes, /ThreatAdvisoryImpactScanner\/2\.1'\}, signal: AbortSignal\.timeout\(15000\)/);
   assert.match(routes, /signal: AbortSignal\.timeout\(15000\)/);
 });
+
+
+test('manual feed refresh does not report success when a core source collection is partial', () => {
+  const manualStart = routes.indexOf("if (req.method === 'POST' && u.pathname === '/api/feeds/refresh')");
+  const manualEnd = routes.indexOf("if (req.method === 'GET' && u.pathname === '/api/source-catalog')", manualStart);
+  assert.ok(manualStart >= 0 && manualEnd > manualStart, 'manual refresh route should be present');
+  const manual = routes.slice(manualStart, manualEnd);
+  assert.match(manual, /result = await runAllFeeds\(true\);[\s\S]*?if \(result\?\.partial\)/);
+  assert.match(manual, /lastFeedRunStatus = 'Failed'/);
+  assert.match(manual, /finishFeedRefreshStatus\(failure\)/);
+});
