@@ -4,7 +4,7 @@ This document tracks deployment prerequisites. A successful source build and pas
 
 ## Runtime configuration
 
-- Node.js 18 or later
+- Node.js 20.19.0 or later (matches `package.json` `engines.node`)
 - Run `npm run build` before `npm start`
 - Set `DATABASE_URL` to the existing Prisma Postgres connection string. Keep the credential only in the hosting provider's encrypted secret settings.
 - Bind the server to `0.0.0.0` and use the hosting provider's `PORT` variable.
