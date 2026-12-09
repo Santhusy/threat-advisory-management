@@ -57,12 +57,12 @@ function resolveT0({ publishedAt, firstSeenAt, reportedAt, now, timeZone }) {
   return { t0At:t0.toISOString(), clockStartAt:normalizeClockStart(t0, timeZone) };
 }
 
-function buildMilestones(clockStartAt) {
+function buildMilestones(clockStartAt, includeSaas=true) {
   const start = new Date(clockStartAt).getTime();
   return MILESTONES.map(item => ({
     ...item,
     dueAt:new Date(start + item.offsetMs).toISOString(),
-    status:'Pending',
+    status:item.deployment==='Cloud'&&!includeSaas?'Not applicable':'Pending',
     completedAt:null,
     completedBy:'',
     notes:''
@@ -113,6 +113,7 @@ function createCriticalCase({ advisory={}, db={}, user={}, crypto, timeZone='Asi
     spocId:item.spocId || '',
     impactStatus:'Suspected'
   }));
+  const derivedDeployment=advisory.deployment&&['Cloud','On-premise','Both','Unknown'].includes(advisory.deployment)?advisory.deployment:(productEntries.some(entry=>entry.deployment==='Cloud')&&productEntries.some(entry=>entry.deployment==='On-premise')?'Both':productEntries.some(entry=>entry.deployment==='Cloud')?'Cloud':productEntries.some(entry=>entry.deployment==='On-premise')?'On-premise':'Unknown');
   const item = {
     id:crypto.randomUUID(),
     cve,
@@ -133,8 +134,8 @@ function createCriticalCase({ advisory={}, db={}, user={}, crypto, timeZone='Asi
     clockTimeZone:timeZone,
     status:matches.length?'Impact assessment required':'Impact assessment required',
     impactStatus:matches.length?'Suspected':'Unknown',
-    responsePath:signals.high?'High exploitability':'Critical CVSS / low exploitability',
-    deployment:productEntries.some(entry=>entry.deployment==='Cloud')&&productEntries.some(entry=>entry.deployment==='On-premise')?'Both':productEntries.some(entry=>entry.deployment==='Cloud')?'Cloud':productEntries.some(entry=>entry.deployment==='On-premise')?'On-premise':'Unknown',
+    responsePath:signals.high?(matches.length?'Full critical path':'High exploitability - impact unclear'):'Critical CVSS / low exploitability',
+    deployment:derivedDeployment,
     teamIds,
     teamId:teamIds.length===1?teamIds[0]:'',
     assignedTo:matches.find(match=>match.spocId)?.spocId || '',
@@ -149,7 +150,7 @@ function createCriticalCase({ advisory={}, db={}, user={}, crypto, timeZone='Asi
     fixedVersionCloud:'',
     fixedVersionOnPrem:'',
     internalNotes:'',
-    milestones:buildMilestones(t0.clockStartAt),
+    milestones:buildMilestones(t0.clockStartAt,derivedDeployment==='Cloud'||derivedDeployment==='Both'),
     events:[{id:crypto.randomUUID(),type:'Created',message:'Critical advisory case created.',createdAt:now,actor:user.displayName||user.username||'System'}],
     createdAt:now,
     updatedAt:now,
@@ -203,7 +204,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
     const advisory={
       cve:payload.cve,component:payload.component,title:payload.title,cvss:payload.cvss,epss:payload.epss,
       kev:payload.kev===true,vendorExploited:payload.vendorExploited===true,publicExploit:payload.publicExploit===true,
-      publishedAt:payload.publishedAt,reportedAt:payload.reportedAt
+      deployment:payload.deployment,publishedAt:payload.publishedAt,reportedAt:payload.reportedAt
     };
     try {
       const result=createCriticalCase({advisory,db,user:a.user,crypto,timeZone:process.env.CRITICAL_ADVISORY_TIME_ZONE||'Asia/Kolkata'});
@@ -236,6 +237,10 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
         if (key==='status' && !ALLOWED_STATUSES.includes(String(value))) return send(res,400,{error:'Invalid critical advisory status.'});
         if (key==='teamId' && value && !teams.some(team=>String(team.id)===String(value))) return send(res,400,{error:'Selected team does not exist.'});
         item[key]=typeof value==='string'?value.slice(0,key==='internalNotes'?10000:4000):value;
+      }
+      if (payload.deployment!==undefined && ['Cloud','On-premise','Both','Unknown'].includes(payload.deployment)) {
+        const includeSaas=payload.deployment==='Cloud'||payload.deployment==='Both';
+        for (const step of item.milestones||[]) if (step.deployment==='Cloud') step.status=includeSaas?(step.status==='Not applicable'?'Pending':step.status):'Not applicable';
       }
       if (payload.teamId!==undefined) item.teamIds=[...new Set([...(item.teamIds||[]).filter(id=>id!==item.teamId),text(item.teamId)].filter(Boolean))];
       const now=new Date().toISOString();
