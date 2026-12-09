@@ -148,6 +148,13 @@ function buildPublicAdvisoryStage({ item, tracks = [], productName = '', now, ti
     affectedProductsVersions = product + ': affected deployment tracks remediated or confirmed not affected';
     fixedVersion = [saas?.fixedVersion ? 'Cloud: ' + saas.fixedVersion : '', onPrem?.fixedVersion ? 'On-premise: ' + onPrem.fixedVersion : ''].filter(Boolean).join('; ') || 'See deployment remediation records';
     customerAction = onPrem?.communicationStatus === 'Completed' ? 'On-premise upgrade instructions were sent manually.' : 'No further action for resolved tracks.';
+  } else if (onPremFix && saasAffected) {
+    status = 'Affected';
+    const communicationComplete = onPrem.communicationStatus === 'Completed';
+    explanation = clean(item.component || 'The component') + ' remains affected in ' + product + ' SaaS / Cloud. The On-premises deployment is also affected, but a fixed On-premises version is available.';
+    affectedProductsVersions = product + ' SaaS / Cloud: affected; On-premise: ' + clean(onPrem.affectedVersions || 'affected versions');
+    fixedVersion = product + ' On-premise: ' + clean(onPrem.fixedVersion) + '; SaaS / Cloud: remediation still in progress';
+    customerAction = communicationComplete ? 'On-premises customers should upgrade to ' + clean(onPrem.fixedVersion) + ' as instructed; SaaS remediation remains in progress.' : 'On-premises customers should follow the upgrade instructions for ' + clean(onPrem.fixedVersion) + '; SaaS remediation remains in progress.';
   } else if (onPremFix) {
     status = 'Fix Available (On-premise)';
     const communicationComplete = onPrem.communicationStatus === 'Completed';
