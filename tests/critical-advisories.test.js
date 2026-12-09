@@ -28,6 +28,25 @@ test('inventory components marked Both create independent SaaS and On-premise tr
  assert.equal(result.item.products.length,2);
 });
 
+test('Both inventory supports independent SaaS and On-premise teams and SPOCs',()=>{
+ const db={inventory:[{
+  id:'inv-both-independent',product:'Gateway',component:'OpenSSL',version:'3.2',deployment:'Both',
+  teamId:'legacy-team',spocId:'legacy-spoc',
+  saasTeamId:'team-saas',saasSpocId:'spoc-saas',
+  onPremTeamId:'team-onprem',onPremSpocId:'spoc-onprem'
+ }],onPremInventory:[],criticalAdvisories:[]};
+ const result=createCriticalCase({advisory:{cve:'CVE-2026-BOTH-OWNERS',component:'OpenSSL',cvss:1.2},db,crypto});
+ const saas=result.item.deploymentTracks.find(track=>track.deployment==='SaaS');
+ const onPrem=result.item.deploymentTracks.find(track=>track.deployment==='On-premise');
+ assert.equal(saas.teamId,'team-saas');
+ assert.equal(saas.assignedTo,'spoc-saas');
+ assert.equal(onPrem.teamId,'team-onprem');
+ assert.equal(onPrem.assignedTo,'spoc-onprem');
+ assert.deepEqual(result.item.teamIds.sort(),['team-onprem','team-saas']);
+ assert.equal(saas.products[0].inventoryItemId,'inv-both-independent');
+ assert.equal(onPrem.products[0].inventoryItemId,'inv-both-independent');
+});
+
 test('critical case creation is idempotent by CVE when eligible inventory matches',()=>{
  const db={inventory:[{id:'inv-idem',component:'OpenSSL',deployment:'SaaS',teamId:'team-a'}],onPremInventory:[],criticalAdvisories:[]};
  const advisory={cve:'CVE-2026-3',component:'OpenSSL',cvss:9.1};
