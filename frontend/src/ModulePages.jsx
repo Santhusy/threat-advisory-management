@@ -2359,9 +2359,10 @@ function CriticalAdvisoryPage({ user }) {
     </Card>
 
     {['admin','superadmin'].includes(String(user?.role||'').toLowerCase())&&<Card title="Public advisory ID sequence" description="Before first use, enter the last ID number already used on the existing public advisory page. Threavise will allocate the next number and prevent duplicates within this workspace.">
+      {!advisorySettings.sequenceConfirmed&&<p className="critical-public-warning">Sequence not confirmed. Check the last existing public advisory and enter its final number. Enter 0 only if no advisory has been issued for this year.</p>}
       <form className="module-form" onSubmit={saveAdvisorySequence}>
         <Field label={'Last issued number for '+advisorySettings.year}><input type="number" min="0" max="9999" step="1" value={advisorySettings.lastIssuedNumber??0} onChange={e=>setAdvisorySettings({...advisorySettings,lastIssuedNumber:e.target.value})}/></Field>
-        <Field label="Next ID after save"><input value={'42G-'+advisorySettings.year+'-'+String(Number(advisorySettings.lastIssuedNumber||0)+1).padStart(3,'0')} readOnly/></Field>
+        <Field label="Next ID after save"><input value={advisorySettings.sequenceConfirmed?'42G-'+advisorySettings.year+'-'+String(Number(advisorySettings.lastIssuedNumber||0)+1).padStart(3,'0'):'Confirm sequence first'} readOnly/></Field>
         <div className="field-wide module-form-actions"><button type="submit" className="primary-button" disabled={busy}>Save advisory sequence</button></div>
       </form>
     </Card>}
