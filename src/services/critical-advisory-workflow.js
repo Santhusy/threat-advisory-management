@@ -252,6 +252,7 @@ function updateManualCommunicationStep(track, payload, actor, now) {
   const step = playbook.steps.find(row => row.id === stepId);
   if (!step) throw new Error('Select a valid customer communication step.');
   if (!step.draft) throw new Error('Generate and review the email draft before recording it as sent.');
+  if (step.status === 'Completed') throw new Error('This communication step is already completed. Its send record is retained in the case history.');
   const prerequisite = communicationStepPrerequisite(stepId, track);
   if (!prerequisite.ready) throw new Error(prerequisite.reason);
   if (payload?.manualSendConfirmed !== true) throw new Error('Confirm that the email was manually sent through the approved external channel.');
