@@ -2312,9 +2312,10 @@ function CriticalAdvisoryPage({ user }) {
   const saasTracks=allTracks.filter(track=>track.deployment==='SaaS');
   const pendingCommunicationCount=onPremTracks.reduce((count,track)=>{const steps=track.communicationPlaybook?.steps||[];return count+(steps.length?steps.filter(step=>step.status!=='Completed').length:(track.communicationStatus==='Completed'?0:1));},0);
   const currentTeamIds=(user?.teamIds||[]).map(String);
-  const myTracks=allTracks.filter(track=>String(track.assignedTo||'')===String(user?.id||'')||currentTeamIds.includes(String(track.teamId||'')));
+  // The API already scopes Team users to their entitled teams; use those returned tracks as the authoritative work queue.
+  const myTracks=isAdmin?allTracks:allTracks.filter(track=>!track.teamId||!currentTeamIds.length||currentTeamIds.includes(String(track.teamId))||String(track.assignedTo||'')===String(user?.id||''));
   const myCases=new Set(myTracks.map(track=>track.caseId));
-  const myOverdueMilestones=items.reduce((count,item)=>count+(item.milestones||[]).filter(step=>step.status==='Pending'&&step.dueAt&&Date.parse(step.dueAt)<Date.now()&&(!step.teamId||currentTeamIds.includes(String(step.teamId)))).length,0);
+  const myOverdueMilestones=items.reduce((count,item)=>count+(item.milestones||[]).filter(step=>step.status==='Pending'&&step.dueAt&&Date.parse(step.dueAt)<Date.now()&&(!step.teamId||!currentTeamIds.length||currentTeamIds.includes(String(step.teamId)))).length,0);
   const actionRows=[
     ...items.flatMap(item=>(item.milestones||[]).filter(step=>step.status==='Pending'&&step.dueAt&&Date.parse(step.dueAt)<Date.now()).map(step=>({id:item.id+'-'+step.id,cve:item.cve,action:step.label,owner:step.owner||'Unassigned',status:'Overdue'}))),
     ...allTracks.filter(track=>!track.assignedTo).map(track=>({id:track.caseId+'-'+track.id,cve:track.cve,action:track.deployment+' track needs an SPOC',owner:teamName(track.teamId),status:'Unassigned'})),
@@ -2467,7 +2468,7 @@ function CriticalAdvisoryPage({ user }) {
         {isSuperAdmin||isAdmin?<Card title="Deployment and risk snapshot" description="Deployment track counts and risk indicators for this Critical Advisory workspace.">
           <div className="critical-dashboard-snapshot"><div><span>SaaS affected / active</span><strong>{saasTracks.filter(track=>!['Resolved','Resolved (Cloud)','Resolved (SaaS)','Not Affected'].includes(track.status)).length}</strong></div><div><span>On-premises affected / active</span><strong>{onPremTracks.filter(track=>!['Resolved','Resolved (Cloud)','Resolved (SaaS)','Not Affected'].includes(track.status)).length}</strong></div><div><span>Highly exploited components</span><strong>{highlyExploited}</strong></div><div><span>High CVSS components (≥ 9.0)</span><strong>{highCvss}</strong></div></div>
         </Card>:<Card title="My assigned cases" description="Cases visible to your assigned team.">
-          <DataTable empty="No cases are currently assigned to your team." columns={[{key:'cve',label:'Advisory'},{key:'component',label:'Component'},{key:'status',label:'Case status',render:row=><StatusTag value={row.status}/>}]} rows={items.filter(item=>(item.deploymentTracks||[]).some(track=>currentTeamIds.includes(String(track.teamId||''))||String(track.assignedTo||'')===String(user?.id||''))).slice(0,8)}/>
+          <DataTable empty="No cases are currently assigned to your team." columns={[{key:'cve',label:'Advisory'},{key:'component',label:'Component'},{key:'status',label:'Case status',render:row=><StatusTag value={row.status}/>}]} rows={items.filter(item=>myCases.has(item.id)).slice(0,8)}/>
         </Card>}
       </div>
     </section>
