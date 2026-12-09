@@ -2277,7 +2277,7 @@ function CriticalAdvisoryPage({ user }) {
     if(!window.confirm('Confirm that the approved customer email has already been sent to the on-premise customer contacts?'))return;
     await caseAction('onprem-email/mark-sent',{confirmSent:true});
   }
-  const reviewerLabels={productOwner:'Product Owner',marketing:'Marketing',engineeringSPOCHead:'Engineering SPOC head',productHead:'Product head',legal:'Legal'};
+  const reviewerLabels={productOwner:'Product Owner',marketing:'Marketing',engineeringSPOCHead:'Engineering SPOC head',productHead:'Product head',legal:'Legal',onPremSender:'On-prem team / Tech Support sender'};
   const assignedReviewer=role=>users.find(person=>person.id===(selected?.approvalAssignments||{})[role]);
   const canSendCustomerEmail=user?.role==='admin'||user?.role==='superadmin'||selected?.approvalAssignments?.onPremSender===user?.id;
   const onPremApprovalIds=['engineeringSPOCHead','productHead','marketing','legal'].map(role=>selected?.approvalAssignments?.[role]).filter(Boolean);
