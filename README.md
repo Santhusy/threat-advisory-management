@@ -25,7 +25,7 @@ The root `server.js` is the stable process entry point. The frontend source is b
 
 ## Build and test locally
 
-Requirements: Node.js 18 or later, npm and Bash.
+Requirements: Node.js 20.19.0 or later, npm and Bash.
 
 ```bash
 bash -n build.sh
