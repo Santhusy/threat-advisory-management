@@ -372,7 +372,9 @@ function createRelationalWorkspaceStore() {
     const page = Math.max(1, Number(options.page) || 1);
     const pageSize = Math.min(200, Math.max(1, Number(options.pageSize) || 50));
     const offset = (page - 1) * pageSize;
-    const sort = ['epss','cvss','updated_at','status'].includes(String(options.sort || '')) ? String(options.sort) : 'updated_at';
+    const sort = ['epss','cvss','updated_at','status','published_date'].includes(String(options.sort || '')) ? String(options.sort) : 'updated_at';
+    const dateFrom = String(options.dateFrom || '');
+    const dateTo = String(options.dateTo || '');
     const direction = String(options.direction || '').toLowerCase() === 'asc' ? 'asc' : 'desc';
     const countRows = await executor`
       SELECT COUNT(*)::integer AS total
@@ -382,6 +384,8 @@ function createRelationalWorkspaceStore() {
         AND (${verdict} = '' OR verdict = ${verdict})
         AND (${status} = '' OR COALESCE(status, 'Open') = ${status})
         AND (${search} = '' OR LOWER(cve) LIKE '%' || ${search} || '%' OR LOWER(component) LIKE '%' || ${search} || '%' OR LOWER(product) LIKE '%' || ${search} || '%' OR LOWER(matched) LIKE '%' || ${search} || '%')
+        AND (${dateFrom} = '' OR LEFT(COALESCE(NULLIF(payload->>'publishedDate',''), NULLIF(payload->>'reportedDate','')),10) >= ${dateFrom})
+        AND (${dateTo} = '' OR LEFT(COALESCE(NULLIF(payload->>'publishedDate',''), NULLIF(payload->>'reportedDate','')),10) <= ${dateTo})
     `;
     const rows = await executor`
       SELECT payload
@@ -391,6 +395,8 @@ function createRelationalWorkspaceStore() {
         AND (${verdict} = '' OR verdict = ${verdict})
         AND (${status} = '' OR COALESCE(status, 'Open') = ${status})
         AND (${search} = '' OR LOWER(cve) LIKE '%' || ${search} || '%' OR LOWER(component) LIKE '%' || ${search} || '%' OR LOWER(product) LIKE '%' || ${search} || '%' OR LOWER(matched) LIKE '%' || ${search} || '%')
+        AND (${dateFrom} = '' OR LEFT(COALESCE(NULLIF(payload->>'publishedDate',''), NULLIF(payload->>'reportedDate','')),10) >= ${dateFrom})
+        AND (${dateTo} = '' OR LEFT(COALESCE(NULLIF(payload->>'publishedDate',''), NULLIF(payload->>'reportedDate','')),10) <= ${dateTo})
       ORDER BY
         CASE WHEN ${sort} = 'epss' AND ${direction} = 'asc' THEN epss END ASC NULLS LAST,
         CASE WHEN ${sort} = 'epss' AND ${direction} = 'desc' THEN epss END DESC NULLS LAST,
@@ -400,6 +406,8 @@ function createRelationalWorkspaceStore() {
         CASE WHEN ${sort} = 'updated_at' AND ${direction} = 'desc' THEN updated_at END DESC,
         CASE WHEN ${sort} = 'status' AND ${direction} = 'asc' THEN LOWER(CASE WHEN status IN ('Patched','Validation Pending') THEN 'Patch Applied' ELSE COALESCE(status,'Open') END) END ASC,
         CASE WHEN ${sort} = 'status' AND ${direction} = 'desc' THEN LOWER(CASE WHEN status IN ('Patched','Validation Pending') THEN 'Patch Applied' ELSE COALESCE(status,'Open') END) END DESC,
+        CASE WHEN ${sort} = 'published_date' AND ${direction} = 'asc' THEN LEFT(COALESCE(NULLIF(payload->>'publishedDate',''), NULLIF(payload->>'reportedDate','')),10) END ASC NULLS LAST,
+        CASE WHEN ${sort} = 'published_date' AND ${direction} = 'desc' THEN LEFT(COALESCE(NULLIF(payload->>'publishedDate',''), NULLIF(payload->>'reportedDate','')),10) END DESC NULLS LAST,
         sort_order DESC, id
       LIMIT ${pageSize} OFFSET ${offset}
     `;

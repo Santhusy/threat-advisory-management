@@ -573,7 +573,9 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
     page:Number(u.searchParams.get('page')||1),
     pageSize:Number(u.searchParams.get('pageSize')||50),
     sort:String(u.searchParams.get('sort')||'updated_at'),
-    direction:String(u.searchParams.get('direction')||'desc')
+    direction:String(u.searchParams.get('direction')||'desc'),
+    dateFrom:String(u.searchParams.get('dateFrom')||''),
+    dateTo:String(u.searchParams.get('dateTo')||'')
    };
    if(postgresStateStore.enabled){
     const result=await postgresStateStore.listImpactResults(queryOptions);
@@ -583,10 +585,16 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
     (!requestedTeam||String(row.teamId||'')===requestedTeam)&&
     (!queryOptions.verdict||row.verdict===queryOptions.verdict)&&
     (!queryOptions.status||String(row.status||'Open')===queryOptions.status)&&
-    (!queryOptions.search||[row.cve,row.component,row.product,row.matched].join(' ').toLowerCase().includes(queryOptions.search.toLowerCase()))
+    (!queryOptions.search||[row.cve,row.component,row.product,row.matched].join(' ').toLowerCase().includes(queryOptions.search.toLowerCase()))&&
+    (!queryOptions.dateFrom||String(row.publishedDate||row.reportedDate||'').slice(0,10)>=queryOptions.dateFrom)&&
+    (!queryOptions.dateTo||String(row.publishedDate||row.reportedDate||'').slice(0,10)<=queryOptions.dateTo)
    );
    const page=Math.max(1,queryOptions.page),pageSize=Math.min(200,Math.max(1,queryOptions.pageSize));
-   const sorted=queryOptions.sort==='status'?[...filtered].sort((left,right)=>{
+   const sorted=['status','published_date'].includes(queryOptions.sort)?[...filtered].sort((left,right)=>{
+    if(queryOptions.sort==='published_date'){
+     const comparison=String(left.publishedDate||left.reportedDate||'').slice(0,10).localeCompare(String(right.publishedDate||right.reportedDate||'').slice(0,10));
+     return queryOptions.direction==='asc'?comparison:-comparison;
+    }
     const normalizeStatus=value=>['Patched','Validation Pending'].includes(String(value||''))?'Patch Applied':String(value||'Open');
     const comparison=normalizeStatus(left.status).localeCompare(normalizeStatus(right.status),undefined,{sensitivity:'base'});
     return queryOptions.direction==='asc'?comparison:-comparison;
@@ -788,7 +796,7 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
      component:row.component||'',product:row.product||'—',cvss:row.cvss??null,
      epss:row.epss??null,epssPercentile:row.epssPercentile??null,kev:row.kev||false,
      verdict:row.verdict||'Not assessed',status:row.status||'Open',priority:row.priority,
-     source:row.source||''
+     source:row.source||'',publishedDate:row.publishedDate||row.reportedDate||''
     })),
     watchlistTotal:highRisk.length,
     watchlistCounts,
