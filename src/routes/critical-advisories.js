@@ -360,7 +360,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
     return send(res,200,{ok:true,items:db.criticalAdvisorySubscriptions});
   }
   if (u.pathname === '/api/critical-advisories' && req.method === 'GET') {
-    const items = (db.criticalAdvisories || []).filter(item => visibleToUser(item,a.user,isCrossTeamUser,userTeamSet));
+    const items = (db.criticalAdvisories || []).filter(item => visibleToUser(item,a.user,isCrossTeamUser,userTeamSet)).map(item=>({...item,assignedToName:users.find(person=>person.id===item.assignedTo)?.displayName||users.find(person=>person.id===item.assignedTo)?.username||''}));
     return send(res,200,{items,criticalThreshold:CRITICAL_CVSS});
   }
 
