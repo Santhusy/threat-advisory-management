@@ -228,15 +228,18 @@ function refreshCriticalCase(existing,advisory,{db,crypto,timeZone='Asia/Kolkata
   if(existing.highExploitability!==nowHigh){existing.highExploitability=nowHigh;changed=true;}
   existing.exploitabilityReason=[existing.kev?'CISA KEV':null,existing.epss!==null&&existing.epss>=0.1?'EPSS ≥ 10%':null,existing.vendorExploited?'Vendor-confirmed exploitation':null,existing.publicExploit?'Public exploit available':null].filter(Boolean);
   const previousDeployment=existing.deployment||'Unknown';
-  const matches=inventoryMatches(db,advisory),known=new Set((existing.products||[]).map(item=>String(item.inventoryItemId||'')));
+  const matches=inventoryMatches(db,advisory),known=new Set((existing.products||[]).map(row=>String(row.inventoryItemId||'')+':'+(row.deployment==='Cloud'?'SaaS':row.deployment||'SaaS')));
   for(const match of matches){
-    const id=String(match.id||'');
-    if(known.has(id))continue;
-    existing.products=existing.products||[];
-    existing.products.push({inventoryItemId:id,product:match.product||'',component:match.component||advisory.component||'',version:match.version||'',deployment:match.scope==='onprem'||/on.?prem/i.test(match.environment||'')?'On-premise':'Cloud',teamId:match.teamId||'',spocId:match.spocId||'',impactStatus:'Suspected'});
-    if(match.teamId){existing.teamIds=[...new Set([...(existing.teamIds||[]),String(match.teamId)])];if(!existing.teamId)existing.teamId=String(match.teamId);}
-    if(match.spocId&&!existing.assignedTo)existing.assignedTo=match.spocId;
-    known.add(id);changed=true;
+    const id=String(match.id||''),declared=text(match.deployment||(match.scope==='onprem'||/on.?prem/i.test(match.environment||'')?'On-premise':'SaaS'));
+    const scopes=declared==='Both'?['SaaS','On-premise']:[declared==='On-premise'?'On-premise':'SaaS'];
+    for(const scope of scopes){
+      const key=id+':'+scope;if(known.has(key))continue;
+      existing.products=existing.products||[];
+      existing.products.push({inventoryItemId:id,product:match.product||'',component:match.component||advisory.component||'',version:match.version||'',deployment:scope,teamId:match.teamId||'',spocId:match.spocId||'',impactStatus:'Suspected',source:'inventory'});
+      if(match.teamId){existing.teamIds=[...new Set([...(existing.teamIds||[]),String(match.teamId)])];if(!existing.teamId)existing.teamId=String(match.teamId);}
+      if(match.spocId&&!existing.assignedTo)existing.assignedTo=match.spocId;
+      known.add(key);changed=true;
+    }
   }
   const deploymentSet=new Set((existing.products||[]).map(product=>product.deployment).filter(value=>value==='Cloud'||value==='SaaS'||value==='On-premise'));
   const inferredDeployment=deploymentSet.size===2?'Both':deploymentSet.size===1?[...deploymentSet][0]:'Unknown';
