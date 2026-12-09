@@ -2,7 +2,7 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const crypto=require('node:crypto');
-const {createCriticalCase,discoverCriticalCases,normalizeClockStart,resolveT0,normalizeEpss,exploitabilitySignals,buildMilestones,nextMondayAtNine,nextPublicAdvisoryId,makeAdvisoryDraft,allApprovalsApproved,priorApprovalsComplete,distinctEmailApprovers,onPremEmailReadyToSend,cloudFixMilestoneComplete,inventoryMatches}=require('../src/routes/critical-advisories');
+const {createCriticalCase,discoverCriticalCases,normalizeClockStart,resolveT0,normalizeEpss,exploitabilitySignals,buildMilestones,nextMondayAtNine,nextPublicAdvisoryId,makeAdvisoryDraft,allApprovalsApproved,priorApprovalsComplete,distinctEmailApprovers,onPremEmailReadyToSend,cloudFixMilestoneComplete,inventoryMatches,handleCriticalAdvisoryRoutes}=require('../src/routes/critical-advisories');
 
 test('critical case creation is inventory-driven regardless of CVSS score',()=>{
  const db={inventory:[{id:'inv-1',product:'Console',component:'Node.js',version:'20.1',deployment:'SaaS',teamId:'team-a',spocId:'user-a'}],onPremInventory:[],criticalAdvisories:[]};
@@ -350,4 +350,19 @@ test('inventory refresh synchronizes a changed SPOC within the same owning team'
  const db={inventory:[{id:'inv-spoc-sync',component:'OpenSSL',deployment:'SaaS',teamId:'team-a',spocId:'spoc-old'}],onPremInventory:[],criticalAdvisories:[],advisories:[]};const advisory={cve:'CVE-2026-SPOC-SYNC',component:'OpenSSL'};
  const created=createCriticalCase({advisory,db,crypto});db.inventory[0].spocId='spoc-new';db.advisories=[advisory];const refreshed=discoverCriticalCases({db,crypto});
  assert.equal(refreshed.updated,1);assert.equal(created.item.deploymentTracks[0].assignedTo,'spoc-new');assert.equal(created.item.deploymentTracks[0].products[0].spocId,'spoc-new');
+});
+
+
+test('critical advisory collection API accepts the canonical path and a trailing slash',async()=>{
+ const db={criticalAdvisories:[],inventory:[],onPremInventory:[]};
+ let response;
+ const handled=await handleCriticalAdvisoryRoutes({
+  req:{method:'GET'},res:{},u:{pathname:'/api/critical-advisories/'},a:{user:{id:'admin',role:'admin'}},
+  send:(_res,status,payload)=>{response={status,payload};return true;},
+  requireRole:()=>true,db,teams:[],users:[],crypto,
+  saveDb:()=>{},isCrossTeamUser:()=>true,userTeamSet:()=>new Set()
+ });
+ assert.equal(handled,true);
+ assert.equal(response.status,200);
+ assert.deepEqual(response.payload.items,[]);
 });
