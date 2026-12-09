@@ -2185,12 +2185,9 @@ function CriticalAdvisoryPage({ user }) {
   const [reportedTo,setReportedTo]=useState('');
   const [reportedSort,setReportedSort]=useState('reported-desc');
   const [loading,setLoading]=useState(true);
-  const [busy,setBusy]=useState(false);
   const [discovering,setDiscovering]=useState(false);
-  const [showForm,setShowForm]=useState(false);
   const [error,setError]=useState('');
   const [notice,setNotice]=useState('');
-  const [form,setForm]=useState({cve:'',component:'',cvss:'',epss:'',kev:false,vendorExploited:false,publicExploit:false,deployment:'Unknown',onPremComponentType:'unknown',teamId:'',assignedTo:''});
 
   const load=useCallback(async()=>{
     setLoading(true);setError('');
@@ -2221,7 +2218,7 @@ function CriticalAdvisoryPage({ user }) {
     const failed=supporting.filter(result=>result.status==='rejected');
     if(failed.length)setError('Critical cases loaded, but some supporting details could not be refreshed. Use Retry to reload them.');
     setLoading(false);
-  },[user?.role]);
+  },[]);
 
   useEffect(()=>{void load();},[load]);
 
@@ -2266,18 +2263,6 @@ function CriticalAdvisoryPage({ user }) {
     finally { setDiscovering(false); }
   }
 
-  async function createCase(event) {
-    event.preventDefault();setBusy(true);setError('');setNotice('');
-    try {
-      const payload={...form,cvss:Number(form.cvss),epss:form.epss===''?null:Number(form.epss)};
-      const result=await api('/api/critical-advisories',{method:'POST',body:payload});
-      setShowForm(false);
-      setNotice('Critical advisory case created.');
-      setForm({cve:'',component:'',cvss:'',epss:'',kev:false,vendorExploited:false,publicExploit:false,deployment:'Unknown',onPremComponentType:'unknown',teamId:'',assignedTo:''});
-      await load();
-    } catch(requestError) { setError(shortError(requestError)); }
-    finally { setBusy(false); }
-  }
 
   const teamName=id=>teams.find(team=>String(team.id)===String(id))?.name||'Unassigned';
 
