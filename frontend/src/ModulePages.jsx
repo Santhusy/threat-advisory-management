@@ -2293,6 +2293,12 @@ function CriticalAdvisoryPage({ user }) {
     if(type==='onprem-email'&&!doc?.artCheckedAt)return <span className="critical-approval-pending">Waiting for ART check</span>;
     if(approval?.decision==='Approved')return <StatusTag value="Approved"/>;
     if(approval?.decision==='Rejected')return <StatusTag value="Rejected"/>;
+    if(type==='onprem-email'){
+      const ordered=['engineeringSPOCHead','productHead','marketing','legal'];
+      const previous=ordered.slice(0,ordered.indexOf(role));
+      const pending=previous.find(previousRole=>doc?.approvals?.[previousRole]?.decision!=='Approved');
+      if(pending)return <span className="critical-approval-pending">Waiting for {reviewerLabels[pending]}</span>;
+    }
     if(assigned!==user?.id)return <span className="critical-approval-pending">Awaiting {assignedReviewer(role)?.displayName||'assigned reviewer'}</span>;
     return <span className="critical-approval-actions"><button type="button" className="secondary-button" disabled={busy} onClick={()=>approveDocument(type,role,'Approved')}>Approve</button><button type="button" className="secondary-button" disabled={busy} onClick={()=>approveDocument(type,role,'Rejected')}>Reject</button></span>;
   };
