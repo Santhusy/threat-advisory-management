@@ -174,8 +174,19 @@ export default function App() {
       throw new Error("The server did not return a valid session and user profile.");
     }
     saveToken(result.token);
+    let signedInUser = result.user;
+    try {
+      // The login response contains the base user profile. /api/me enriches it
+      // with current team entitlements used to decide which modules are visible.
+      const identity = await api("/api/me");
+      if (!identity?.user?.id) throw new Error("The server did not return a valid user profile.");
+      signedInUser = identity.user;
+    } catch (error) {
+      clearToken();
+      throw error;
+    }
     window.localStorage.setItem(LAST_ACTIVITY_KEY, String(Date.now()));
-    setUser(result.user);
+    setUser(signedInUser);
     setBootError("");
   }, [setupRequired]);
 
