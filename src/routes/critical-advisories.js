@@ -515,7 +515,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
     return send(res,200,{ok:true,item});
   }
 
-  const workflowAction=pathname.match(/^\/api\/critical-advisories\/([^/]+)\/workflow\/(stage|email-draft|communication)$/);
+  const workflowAction=pathname.match(/^\/api\/critical-advisories\/([^/]+)\/workflow\/(stage|email-draft|communication|public-draft)$/);
   if(workflowAction){
     const item=(db.criticalAdvisories||[]).find(row=>String(row.id)===decodeURIComponent(workflowAction[1]));
     if(!item)return send(res,404,{error:'Critical advisory case not found.'});
@@ -523,6 +523,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
     if(!requireRole(a,res,['admin','analyst']))return true;
     if(workflowAction[2]==='stage'&&req.method!=='POST')return send(res,405,{error:'Method not allowed.'});
     if(workflowAction[2]==='communication'&&req.method!=='POST')return send(res,405,{error:'Method not allowed.'});
+    if(workflowAction[2]==='public-draft'&&req.method!=='PUT')return send(res,405,{error:'Method not allowed.'});
     if(workflowAction[2]==='email-draft'&&!['POST','PUT'].includes(req.method))return send(res,405,{error:'Method not allowed.'});
     const payload=await body(req),actor=a.user.displayName||a.user.username||a.user.id,now=new Date().toISOString();
     const scope=String(payload.deployment||'');
@@ -531,7 +532,13 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
     if(!track)return send(res,404,{error:'The requested deployment track was not found.'});
     if(!isCrossTeamUser(a.user)&&!userTeamSet(a.user).has(String(track.teamId||'')))return send(res,403,{error:'You can only update deployment tracks assigned to your team.'});
     try{
-      if(workflowAction[2]==='stage'){
+      if(workflowAction[2]==='public-draft'){
+        if(!item.playbookAdvisoryDraft)return send(res,409,{error:'Generate an advisory stage draft before editing it.'});
+        const fields={shortenedDescription:250,explanation:5000,affectedProductsVersions:1500,fixedVersion:500,customerAction:1500,workaround:1500,reference:1000,issueDate:40,updatedOn:40};
+        for(const [key,max] of Object.entries(fields))if(payload[key]!==undefined)item.playbookAdvisoryDraft[key]=String(payload[key]).trim().slice(0,max);
+        item.playbookAdvisoryDraft.updatedAt=now;item.playbookAdvisoryDraft.updatedBy=actor;
+        item.events.unshift({id:crypto.randomUUID(),type:'Public advisory draft edited',message:'Public advisory draft content edited and saved.',teamId:track.teamId,createdAt:now,actor});
+      }else if(workflowAction[2]==='stage'){
         const stage=String(payload.status||'');
         const allowed=['Under Investigation','Affected','Not Affected','Resolved (Cloud)','Fix Available (On-premise)'];
         if(!allowed.includes(stage))return send(res,400,{error:'Select a valid advisory lifecycle stage.'});
