@@ -219,6 +219,7 @@ function createCriticalCase({ advisory={}, db={}, user={}, crypto, timeZone='Asi
     updatedAt:now,
     createdBy:user.id || ''
   };
+  syncParentStatus(item);
   db.criticalAdvisories = Array.isArray(db.criticalAdvisories) ? db.criticalAdvisories : [];
   db.criticalAdvisories.unshift(item);
   return { item, created:true };
