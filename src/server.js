@@ -1,7 +1,7 @@
 const http=require('node:http'),fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
 const { send: sendHttp, body, download } = require('./http/http-utils');
 const { hash, setPassword, verify, safeSecretEqual } = require('./auth/passwords');
-const { cleanUser } = require('./auth/user-serializer');
+const { cleanUser, cleanAuthenticatedUser } = require('./auth/user-serializer');
 const { readCookie } = require('./auth/cookies');
 const { norm, verCmp, assess } = require('./domain/versioning');
 const { csvEscape, csvBuffer, parseCsv } = require('./http/csv');
@@ -428,7 +428,7 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
    if(await handleFeedRoutes({req,res,u,a,requireRole,body,send,settings,db,saveSettings,saveDb,flushPersistence:()=>postgresStateStore.flush(),feedIngestion,feedRefreshScheduler,feedRefreshState,impactScanScheduler,crypto,feedItems,priorityFor,exploitationSignal}))return;
    if(await handleRemediationNotificationRoutes({req,res,u,a,send,requireRole,body,assignedNotifications,getImpactNotificationSettings,smtpIsConfigured:()=>smtpIsConfigured(),getDb:()=>db,getUsers:()=>users,getTeams:()=>teams,saveDb,processImpactEmailOutbox,queueImpactEmailForUser,crypto}))return;
   if(req.method==='POST'&&u.pathname==='/api/logout'){await revokeSession(a.sessionKey);return send(res,200,{ok:true})}
-  if(req.method==='GET'&&u.pathname==='/api/me'){const memberTeams=isCrossTeamUser(a.user)?teams:teams.filter(t=>userTeamSet(a.user).has(String(t.id||'')));const userView=cleanUser(a.user);userView.criticalAdvisoryTeamAccess=isCrossTeamUser(a.user)||[...userTeamSet(a.user)].some(teamId=>teams.some(team=>String(team.id||'')===String(teamId)&&team.criticalAdvisoryAccess===true));return send(res,200,{user:userView,teams:memberTeams});}
+  if(req.method==='GET'&&u.pathname==='/api/me'){const memberTeams=isCrossTeamUser(a.user)?teams:teams.filter(t=>userTeamSet(a.user).has(String(t.id||'')));return send(res,200,{user:cleanAuthenticatedUser(a.user,teams),teams:memberTeams});}
   if(req.method==='GET'&&u.pathname==='/api/admin/auth-config'){if(a.user.role!=='superadmin')return send(res,403,{error:'Only a Super Admin can view authentication settings.'});return send(res,200,{googleSsoEnabled:googleSsoIsConfigured(),allowedGoogleDomains:allowedGoogleDomains(),googleRedirectUri:googleRedirectUri(),googleClientId:authSetting('GOOGLE_CLIENT_ID')||'',googleClientSecretSet:authSettingSaved('GOOGLE_CLIENT_SECRET'),smtpConfigured:smtpIsConfigured(),smtpHost:authSetting('SMTP_HOST')||'',smtpPort:Number(authSetting('SMTP_PORT'))||587,smtpSecure:String(authSetting('SMTP_SECURE')||'').toLowerCase()==='true',smtpUser:authSetting('SMTP_USER')||'',smtpPasswordSet:authSettingSaved('SMTP_PASS'),smtpFrom:authSetting('SMTP_FROM')||'',sessionTtlDays:Math.round(SESSION_TTL_MS/86400000)})}
   if(req.method==='POST'&&u.pathname==='/api/admin/email-test'){if(a.user.role!=='superadmin')return send(res,403,{error:'Only a Super Admin can send authentication test emails.'});const b=await body(req);if(!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(String(b.to||'')))return send(res,400,{error:'Enter a valid test recipient email.'});try{await sendApplicationEmail(String(b.to).trim(),'Threavise email test','The configured application email service is working.');return send(res,200,{ok:true,message:'Test email sent.'})}catch(error){return send(res,502,{error:'Email delivery failed: '+error.message})}}
   if(req.method==='POST'&&u.pathname==='/api/admin/auth-config'){
