@@ -2144,6 +2144,7 @@ function CriticalAdvisoryPage({ user }) {
   const [filterTeamId,setFilterTeamId]=useState('');
   const [filterStatus,setFilterStatus]=useState('All');
   const [loading,setLoading]=useState(true);
+  const [clockNow,setClockNow]=useState(Date.now());
   const [busy,setBusy]=useState(false);
   const [discovering,setDiscovering]=useState(false);
   const [showForm,setShowForm]=useState(false);
@@ -2168,6 +2169,7 @@ function CriticalAdvisoryPage({ user }) {
   },[]);
 
   useEffect(()=>{void load();},[load]);
+  useEffect(()=>{const timer=window.setInterval(()=>setClockNow(Date.now()),60000);return()=>window.clearInterval(timer);},[]);
 
   const selected=items.find(item=>item.id===selectedId)||null;
   const visibleItems=items.filter(item=>{const q=searchTerm.trim().toLowerCase();const matchesSearch=!q||[item.cve,item.component,item.title,...(item.products||[]).map(product=>product.product)].some(value=>String(value||'').toLowerCase().includes(q));const matchesTeam=!filterTeamId||(item.teamIds||[]).includes(filterTeamId)||String(item.teamId||'')===filterTeamId;const matchesStatus=filterStatus==='All'||item.status===filterStatus;return matchesSearch&&matchesTeam&&matchesStatus;});
@@ -2177,7 +2179,7 @@ function CriticalAdvisoryPage({ user }) {
     setPublicationDraft({deploymentScope:selected.publication?.deploymentScope||((selected.deployment==='Both'||selected.deployment==='Cloud')?'Cloud':selected.deployment),shortenedDescription:selected.publication?.shortenedDescription||'',explanation:selected.publication?.explanation||'',affectedProductsVersions:selected.publication?.affectedProductsVersions||selected.affectedVersions||'',fixedVersion:selected.publication?.fixedVersion||'',customerAction:selected.publication?.customerAction||'',workaround:selected.publication?.workaround||selected.workaround||'',impactSummary:''});
     setEmailDraft({affectedVersions:selected.onPremEmail?.affectedVersions||selected.affectedVersions||'',fixedVersion:selected.fixedVersionOnPrem||'',impactSummary:selected.onPremEmail?.impactSummary||'',upgradeSteps:selected.onPremEmail?.upgradeSteps||'',downloadLink:selected.onPremEmail?.downloadLink||'',restartVerification:'',workaround:selected.onPremEmail?.workaround||selected.workaround||'',advisoryUrl:selected.publication?.advisoryId||'',bccRecipients:''});
   },[selectedId]);
-  const overdue=items.reduce((total,item)=>total+(item.milestones||[]).filter(step=>!['Completed','Not applicable'].includes(step.status)&&new Date(step.dueAt).getTime()<Date.now()).length,0);
+  const overdue=items.reduce((total,item)=>total+(item.milestones||[]).filter(step=>!['Completed','Not applicable'].includes(step.status)&&new Date(step.dueAt).getTime()<clockNow).length,0);
   const awaiting=items.filter(item=>['Impact assessment required','Under Investigation'].includes(item.status)).length;
   const resolved=items.filter(item=>item.status==='Closed'||item.status==='Not Applicable'||(item.deployment==='Cloud'&&item.cloudStatus==='Resolved (Cloud)')).length;
 
@@ -2287,7 +2289,7 @@ function CriticalAdvisoryPage({ user }) {
   const nextMilestone=item=>(item.milestones||[]).filter(step=>!['Completed','Not applicable'].includes(step.status)).sort((a,b)=>new Date(a.dueAt)-new Date(b.dueAt))[0];
   const teamName=id=>teams.find(team=>String(team.id)===String(id))?.name||'Unassigned';
   const formatDuration=due=>{
-    const ms=new Date(due).getTime()-Date.now();
+    const ms=new Date(due).getTime()-clockNow;
     if(!Number.isFinite(ms))return '—';
     if(ms<0)return Math.floor(Math.abs(ms)/3600000)+'h overdue';
     if(ms<3600000)return Math.max(1,Math.ceil(ms/60000))+'m left';
