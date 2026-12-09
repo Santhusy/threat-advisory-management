@@ -2247,7 +2247,7 @@ function CriticalAdvisoryPage({ user }) {
   },[selectedId]);
   // Dashboard KPIs count distinct components, not CVE records. Keep individual CVE rows below for case-level work.
   const componentGroups=[...items.reduce((groups,item)=>{
-    const component=String(item.component||'').trim().toLowerCase().replace(/\\s+/g,' ');
+    const component=String(item.component||'').trim().toLowerCase().replace(/\s+/g,' ');
     const key=component||String(item.cve||item.id||'').trim().toLowerCase();
     if(!groups.has(key))groups.set(key,[]);
     groups.get(key).push(item);
