@@ -36,12 +36,15 @@ test('Cloud no-action statement is included only after Cloud is confirmed safe',
 
 test('manual communication completion records actor, time and evidence without sending mail',()=>{
  const track={deployment:'On-premise',communicationDraft:{status:'Draft Prepared'}};
- updateManualCommunication(track,{status:'Completed',evidence:'Ticket 123',comments:'Sent externally'},'Analyst','2026-12-09T01:00:00Z');
+ updateManualCommunication(track,{status:'Completed',manualSendConfirmed:true,evidence:'Ticket 123',comments:'Sent externally'},'Analyst','2026-12-09T01:00:00Z');
  assert.equal(track.communicationDraft.sentBy,'Analyst');
  assert.equal(track.communicationDraft.sentAt,'2026-12-09T01:00:00Z');
  assert.equal(track.communicationDraft.evidence,'Ticket 123');
  assert.equal(track.communicationStatus,'Completed');
- assert.throws(()=>updateManualCommunication({deployment:'SaaS',communicationDraft:{}},{status:'Completed'},'Admin','now'),/only for On-premise/);
+ assert.deepEqual(track.communicationDraft.playbookSteps.map(step=>step.status),['Completed','Completed','Completed']);
+ assert.throws(()=>updateManualCommunication({deployment:'SaaS',communicationDraft:{}},{status:'Completed',manualSendConfirmed:true,evidence:'x'},'Admin','now'),/only for On-premise/);
+ assert.throws(()=>updateManualCommunication({deployment:'On-premise',communicationDraft:{status:'Draft Prepared'}},{status:'Completed',evidence:'Ticket'},'Admin','now'),/Confirm that the email was manually sent/);
+ assert.throws(()=>updateManualCommunication({deployment:'On-premise',communicationDraft:{status:'Draft Prepared'}},{status:'Completed',manualSendConfirmed:true},'Admin','now'),/evidence is required/);
 });
 
 test('parent advisory remains open until both deployment tracks are resolved or not affected',()=>{
