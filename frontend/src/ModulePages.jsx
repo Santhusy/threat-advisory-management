@@ -2152,7 +2152,7 @@ function CriticalAdvisoryPage({ user }) {
   const [error,setError]=useState('');
   const [notice,setNotice]=useState('');
   const [details,setDetails]=useState({});
-  const [form,setForm]=useState({cve:'',component:'',cvss:'9.0',epss:'',kev:false,vendorExploited:false,publicExploit:false,deployment:'Unknown',onPremComponentType:'unknown',teamId:''});
+  const [form,setForm]=useState({cve:'',component:'',cvss:'9.0',epss:'',kev:false,vendorExploited:false,publicExploit:false,deployment:'Unknown',onPremComponentType:'unknown',teamId:'',assignedTo:''});
   const [publicationStatus,setPublicationStatus]=useState('Under Investigation');
   const [publicationDraft,setPublicationDraft]=useState({deploymentScope:'Cloud',shortenedDescription:'',explanation:'',affectedProductsVersions:'',fixedVersion:'',customerAction:'',workaround:'',impactSummary:''});
   const [emailDraft,setEmailDraft]=useState({affectedVersions:'',fixedVersion:'',impactSummary:'',upgradeSteps:'',downloadLink:'',restartVerification:'',workaround:'',advisoryUrl:'',bccRecipients:''});
@@ -2326,6 +2326,7 @@ function CriticalAdvisoryPage({ user }) {
         <Field label="Deployment"><select value={form.deployment} onChange={e=>setForm({...form,deployment:e.target.value})}><option>Unknown</option><option>Cloud</option><option>On-premise</option><option>Both</option></select></Field>
         <Field label="On-premise component type"><select value={form.onPremComponentType} onChange={e=>setForm({...form,onPremComponentType:e.target.value})}><option value="unknown">Not determined</option><option value="bundled">Bundled with installer</option><option value="customer-managed">Customer-managed</option></select></Field>
         <Field label="Team"><select value={form.teamId} onChange={e=>setForm({...form,teamId:e.target.value})}><option value="">Unassigned</option>{teams.map(team=><option key={team.id} value={team.id}>{team.name}</option>)}</select></Field>
+        {users.length>0&&<Field label="Assigned SPOC"><select value={form.assignedTo} onChange={e=>setForm({...form,assignedTo:e.target.value})}><option value="">Auto-assign from inventory</option>{users.map(person=><option key={person.id} value={person.id}>{person.displayName||person.username}</option>)}</select></Field>}
         <div className="field-wide critical-signal-options">
           <label className="inline-check"><input type="checkbox" checked={form.kev} onChange={e=>setForm({...form,kev:e.target.checked})}/> Listed in CISA KEV</label>
           <label className="inline-check"><input type="checkbox" checked={form.vendorExploited} onChange={e=>setForm({...form,vendorExploited:e.target.checked})}/> Vendor confirms exploitation</label>
@@ -2388,6 +2389,7 @@ function CriticalAdvisoryPage({ user }) {
       </div>
       <div className="module-form critical-edit-form">
         <Field label="Case status"><select value={selected.status} disabled={!canEdit(user)||busy} onChange={e=>updateCase({status:e.target.value})}>{['Open','Impact assessment required','Under Investigation','Affected','Not Affected','Resolved (Cloud)','Fix Available (On-premise)','Customer action required (On-premise)','Not Applicable','Closed'].map(status=><option key={status}>{status}</option>)}</select></Field>
+        {users.length>0&&<Field label="Assigned SPOC"><select value={selected.assignedTo||''} disabled={!canEdit(user)||busy} onChange={e=>updateCase({assignedTo:e.target.value})}><option value="">Unassigned</option>{users.map(person=><option key={person.id} value={person.id}>{person.displayName||person.username}</option>)}</select></Field>}
         <Field label="Impact status"><select value={selected.impactStatus||'Unknown'} disabled={!canEdit(user)||busy} onChange={e=>updateCase({impactStatus:e.target.value})}>{['Unknown','Suspected','Confirmed used','Not used','Affected','Not Affected','More time required'].map(status=><option key={status}>{status}</option>)}</select></Field>
         <Field label="Internal war room"><select value={selected.warRoomStatus||'Not required'} disabled={!canEdit(user)||busy} onChange={e=>updateCase({warRoomStatus:e.target.value})}><option>Not required</option><option>Pending impact assessment</option><option>Required</option><option>Started</option><option>Closed</option></select></Field>
         <Field label="On-premise component type"><select value={selected.onPremComponentType||'unknown'} disabled={!canEdit(user)||busy} onChange={e=>updateCase({onPremComponentType:e.target.value})}><option value="bundled">Bundled with installer</option><option value="customer-managed">Customer-managed</option></select></Field>
