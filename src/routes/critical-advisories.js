@@ -303,6 +303,7 @@ function makeAdvisoryDraft(item,status,payload,now){
  const scope=['Cloud','On-premise','Both'].includes(payload.deploymentScope)?payload.deploymentScope:item.deployment;
  const scopedVersions=[...new Set((item.products||[]).filter(p=>scope==='Both'||!scope||p.deployment===scope).map(p=>text(p.version)).filter(Boolean))].join(', ');
  const product=publicProductLine(item,scope)||'Product under investigation',versions=text(payload.affectedProductsVersions||scopedVersions||item.affectedVersions)||'Under investigation';
+ const fixedVersion=text(payload.fixedVersion||(status==='Resolved (Cloud)'?item.fixedVersionCloud:item.fixedVersionOnPrem));
  const explanations={
  'Under Investigation':'A vulnerability has been reported in '+(item.component||'a component')+'. 42Gears is investigating whether '+product+' is affected. We will update this page once the impact is confirmed.',
  'Affected':(item.component||'The component')+' version '+versions+' used in '+product+' is affected. '+text(payload.impactSummary||'The impact is being assessed by the product and engineering teams.'),
@@ -311,10 +312,12 @@ function makeAdvisoryDraft(item,status,payload,now){
  'Fix Available (On-premise)':(item.component||'The affected component')+' in '+product+' versions '+versions+' is affected. A fixed version is available. Customers have been sent upgrade instructions by email.',
  'Customer action required (On-premise)':'The customer-managed component requires customer action. Please follow the upgrade instructions sent to on-premise customers.'
  };
- return {advisoryId:item.publicAdvisoryId,cve:item.cve,deploymentScope:scope,shortenedDescription:text(payload.shortenedDescription)||((item.component||'Component')+': '+text(payload.flawType||'security vulnerability')),status,severity:String(item.cvss)+' - Critical',products:text(payload.products)||product,issueDate:item.publication?.issueDate||playbookDate(item.t0At||item.createdAt||now,item.clockTimeZone),updatedOn:playbookDate(now,item.clockTimeZone),explanation:text(payload.explanation)||explanations[status],affectedProductsVersions:versions,fixedVersion:text(payload.fixedVersion||(status==='Resolved (Cloud)'?item.fixedVersionCloud:item.fixedVersionOnPrem)),customerAction:text(payload.customerAction)||(status==='Resolved (Cloud)'?'None. No customer action required.':status==='Under Investigation'?'None at this time':status==='Not Affected'?'None.':status==='Affected'?'No customer action required at this time.':status==='Fix Available (On-premise)'?'Upgrade to '+fixedVersion+' as per the customer email sent.':'Upgrade the customer-managed component to '+fixedVersion+' as per the customer email sent.'),workaround:text(payload.workaround??item.workaround)||'None',reference:text(payload.reference)||'https://www.cve.org/CVERecord?id='+encodeURIComponent(item.cve)+' ; https://nvd.nist.gov/vuln/detail/'+encodeURIComponent(item.cve),contact:'security-advisories@42gears.com',draftedAt:now,draftedBy:''};
+ return {advisoryId:item.publicAdvisoryId,cve:item.cve,deploymentScope:scope,shortenedDescription:text(payload.shortenedDescription)||((item.component||'Component')+': '+text(payload.flawType||'security vulnerability')),status,severity:String(item.cvss)+' - Critical',products:text(payload.products)||product,issueDate:item.publication?.issueDate||playbookDate(item.t0At||item.createdAt||now,item.clockTimeZone),updatedOn:playbookDate(now,item.clockTimeZone),explanation:text(payload.explanation)||explanations[status],affectedProductsVersions:versions,fixedVersion,customerAction:text(payload.customerAction)||(status==='Resolved (Cloud)'?'None. No customer action required.':status==='Under Investigation'?'None at this time':status==='Not Affected'?'None.':status==='Affected'?'No customer action required at this time.':status==='Fix Available (On-premise)'?'Upgrade to '+fixedVersion+' as per the customer email sent.':'Upgrade the customer-managed component to '+fixedVersion+' as per the customer email sent.'),workaround:text(payload.workaround??item.workaround)||'None',reference:text(payload.reference)||'https://www.cve.org/CVERecord?id='+encodeURIComponent(item.cve)+' ; https://nvd.nist.gov/vuln/detail/'+encodeURIComponent(item.cve),contact:'security-advisories@42gears.com',draftedAt:now,draftedBy:''};
 }
 function approvalIsApproved(item,type,role){const a=type==='advisory'?item.publication?.approvals:item.onPremEmail?.approvals;return a?.[role]?.decision==='Approved'}
 function allApprovalsApproved(item,type){const roles=type==='advisory'?ADVISORY_REVIEWERS:EMAIL_REVIEWERS;return roles.every(role=>approvalIsApproved(item,type,role))}
+function distinctEmailApprovers(assignments={}){const ids=EMAIL_REVIEWERS.map(role=>text(assignments[role])).filter(Boolean);return new Set(ids).size===ids.length}
+function onPremEmailReadyToSend(item){return Boolean(item.onPremEmail?.artCheckedAt)&&distinctEmailApprovers(item.approvalAssignments)&&allApprovalsApproved(item,'onprem-email')}
 
 async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,db,teams,crypto,saveDb,isCrossTeamUser,userTeamSet, users=[],sendApplicationEmail,smtpIsConfigured }) {
   if(u.pathname==='/api/critical-advisory-settings'&&req.method==='GET'){
@@ -410,6 +413,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
     const payload=await body(req),assignments=payload.assignments||{},roles=[...ADVISORY_REVIEWERS,...EMAIL_REVIEWERS,...CASE_OPERATORS];
     for(const role of roles){const id=text(assignments[role]);if(id&&!users.some(user=>user.id===id&&user.active!==false))return send(res,400,{error:'An assigned reviewer is not an active user.'})}
     const nextAssignments=Object.fromEntries(roles.filter(role=>text(assignments[role])).map(role=>[role,text(assignments[role])]));
+    if(!distinctEmailApprovers(nextAssignments))return send(res,400,{error:'The four On-premise approval roles must be assigned to four different active users.'});
     for(const role of roles)if((item.approvalAssignments||{})[role]!==nextAssignments[role]){if(item.publication?.approvals)delete item.publication.approvals[role];if(item.onPremEmail?.approvals)delete item.onPremEmail.approvals[role];}
     item.approvalAssignments=nextAssignments;
     item.updatedAt=new Date().toISOString();item.events.unshift({id:crypto.randomUUID(),type:'Approver assignments updated',message:'Approval owners were assigned.',createdAt:item.updatedAt,actor:a.user.displayName||a.user.username||'Admin'});saveDb();return send(res,200,{ok:true,item});
@@ -453,7 +457,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
     if(!['Approved','Rejected'].includes(decision))return send(res,400,{error:'Decision must be Approved or Rejected.'});
     const doc=type==='advisory'?item.publication:item.onPremEmail;if(!doc)return send(res,409,{error:'Create the document draft first.'});
     const assigned=item.approvalAssignments?.[role];if(!assigned)return send(res,409,{error:'An Admin must assign this reviewer before approval can be recorded.'});
-    if(String(assigned)!==String(a.user.id)&&a.user.role!=='superadmin')return send(res,403,{error:'Only the assigned reviewer can record this approval.'});
+    if(String(assigned)!==String(a.user.id))return send(res,403,{error:'Only the assigned reviewer can record this approval.'});
     if(type==='advisory'&&role==='marketing'&&decision==='Approved'&&!approvalIsApproved(item,'advisory','productOwner'))return send(res,409,{error:'Product Owner must approve the advisory facts before Marketing approval.'});
     doc.approvals=doc.approvals||{};doc.approvals[role]={decision,comments:text(payload.comments).slice(0,2000),reviewedAt:new Date().toISOString(),reviewedBy:a.user.displayName||a.user.username||a.user.id,userId:a.user.id};item.updatedAt=doc.approvals[role].reviewedAt;item.events.unshift({id:crypto.randomUUID(),type:'Approval '+decision,message:type+' · '+role+' · '+decision,createdAt:item.updatedAt,actor:doc.approvals[role].reviewedBy});saveDb();return send(res,200,{ok:true,item});
    }
@@ -474,7 +478,8 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
    if(req.method==='POST'&&action==='onprem-email/send'){
     if(!['admin','superadmin'].includes(a.user.role)&&item.approvalAssignments?.onPremSender!==a.user.id)return send(res,403,{error:'Only the assigned On-prem team / Tech Support sender, Admin or Super Admin can send this email.'});
     if(!item.onPremEmail)return send(res,409,{error:'Create the customer email draft first.'});
-    if(!allApprovalsApproved(item,'onprem-email'))return send(res,409,{error:'Engineering SPOC head, Product head, Marketing and Legal approvals are required.'});
+    if(!item.onPremEmail.artCheckedAt)return send(res,409,{error:'ART must complete the customer email review before sending.'});
+    if(!distinctEmailApprovers(item.approvalAssignments)||!allApprovalsApproved(item,'onprem-email'))return send(res,409,{error:'Four distinct assigned reviewers (Engineering SPOC head, Product head, Marketing and Legal) must approve the customer email.'});
     if(item.onPremEmail.sentAt)return send(res,409,{error:'This customer email has already been sent.'});
     if(typeof smtpIsConfigured!=='function'||!smtpIsConfigured())return send(res,503,{error:'SMTP is not configured. You can copy the approved draft and record manual sending instead.'});
     const payload=await body(req),bcc=[...new Set((Array.isArray(payload.bccRecipients)?payload.bccRecipients:String(payload.bccRecipients||'').split(/[;,\\n]+/)).map(value=>text(value).toLowerCase()).filter(Boolean))];
@@ -582,5 +587,5 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
 
 module.exports = {
   CRITICAL_CVSS, MILESTONES, DEFAULT_SUBSCRIPTIONS, normalizeClockStart, resolveT0, buildMilestones, nextMondayAtNine, nextPublicAdvisoryId,
-  normalizeEpss, exploitabilitySignals, inventoryMatches, createCriticalCase, discoverCriticalCases, refreshCriticalCase, makeAdvisoryDraft, approvalIsApproved, allApprovalsApproved, handleCriticalAdvisoryRoutes
+  normalizeEpss, exploitabilitySignals, inventoryMatches, createCriticalCase, discoverCriticalCases, refreshCriticalCase, makeAdvisoryDraft, approvalIsApproved, allApprovalsApproved, distinctEmailApprovers, onPremEmailReadyToSend, handleCriticalAdvisoryRoutes
 };
