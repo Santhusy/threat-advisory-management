@@ -4,15 +4,14 @@ const assert=require('node:assert/strict');
 const crypto=require('node:crypto');
 const {createCriticalCase,discoverCriticalCases,normalizeClockStart,resolveT0,normalizeEpss,exploitabilitySignals,buildMilestones,nextMondayAtNine,nextPublicAdvisoryId,makeAdvisoryDraft,allApprovalsApproved,priorApprovalsComplete,distinctEmailApprovers,onPremEmailReadyToSend,cloudFixMilestoneComplete,inventoryMatches}=require('../src/routes/critical-advisories');
 
-test('critical case creation enforces CVSS 9.0 threshold and matches inventory',()=>{
- const db={inventory:[{id:'inv-1',product:'Console',component:'Node.js',version:'20.1',teamId:'team-a',spocId:'user-a'}],onPremInventory:[],criticalAdvisories:[]};
- assert.throws(()=>createCriticalCase({advisory:{cve:'CVE-2026-1',cvss:8.9},db,crypto}),/CVSS 9.0 or higher/);
- const result=createCriticalCase({advisory:{cve:'CVE-2026-2',component:'Node.js',cvss:9.8,epss:0.45,kev:true},db,user:{id:'admin'},crypto});
+test('critical case creation is inventory-driven regardless of CVSS score',()=>{
+ const db={inventory:[{id:'inv-1',product:'Console',component:'Node.js',version:'20.1',deployment:'SaaS',teamId:'team-a',spocId:'user-a'}],onPremInventory:[],criticalAdvisories:[]};
+ const result=createCriticalCase({advisory:{cve:'CVE-2026-1',component:'Node.js',cvss:4.2,epss:0.01,kev:false},db,user:{id:'admin'},crypto});
  assert.equal(result.created,true);
  assert.equal(result.item.products.length,1);
  assert.equal(result.item.teamId,'team-a');
  assert.equal(result.item.assignedTo,'user-a');
- assert.equal(result.item.highExploitability,true);
+ assert.equal(result.item.highExploitability,false);
  assert.equal(result.item.deploymentTracks.length,1);
  assert.equal(result.item.deploymentTracks[0].deployment,'SaaS');
  assert.equal(result.item.deploymentTracks[0].assignedTo,'user-a');
@@ -29,12 +28,88 @@ test('inventory components marked Both create independent SaaS and On-premise tr
  assert.equal(result.item.products.length,2);
 });
 
-test('critical case creation is idempotent by CVE',()=>{
- const db={inventory:[],onPremInventory:[],criticalAdvisories:[]};
+test('Both inventory supports independent SaaS and On-premise teams and SPOCs',()=>{
+ const db={inventory:[{
+  id:'inv-both-independent',product:'Gateway',component:'OpenSSL',version:'3.2',deployment:'Both',
+  teamId:'legacy-team',spocId:'legacy-spoc',
+  saasTeamId:'team-saas',saasSpocId:'spoc-saas',
+  onPremTeamId:'team-onprem',onPremSpocId:'spoc-onprem'
+ }],onPremInventory:[],criticalAdvisories:[]};
+ const result=createCriticalCase({advisory:{cve:'CVE-2026-BOTH-OWNERS',component:'OpenSSL',cvss:1.2},db,crypto});
+ const saas=result.item.deploymentTracks.find(track=>track.deployment==='SaaS');
+ const onPrem=result.item.deploymentTracks.find(track=>track.deployment==='On-premise');
+ assert.equal(saas.teamId,'team-saas');
+ assert.equal(saas.assignedTo,'spoc-saas');
+ assert.equal(onPrem.teamId,'team-onprem');
+ assert.equal(onPrem.assignedTo,'spoc-onprem');
+ assert.deepEqual(result.item.teamIds.sort(),['team-onprem','team-saas']);
+ assert.equal(saas.products[0].inventoryItemId,'inv-both-independent');
+ assert.equal(onPrem.products[0].inventoryItemId,'inv-both-independent');
+});
+
+test('critical case creation is idempotent by CVE when eligible inventory matches',()=>{
+ const db={inventory:[{id:'inv-idem',component:'OpenSSL',deployment:'SaaS',teamId:'team-a'}],onPremInventory:[],criticalAdvisories:[]};
  const advisory={cve:'CVE-2026-3',component:'OpenSSL',cvss:9.1};
  assert.equal(createCriticalCase({advisory,db,crypto}).created,true);
  assert.equal(createCriticalCase({advisory,db,crypto}).created,false);
  assert.equal(db.criticalAdvisories.length,1);
+});
+
+
+test('components without SaaS or On-premise inventory scope are excluded',()=>{
+ const db={inventory:[
+  {id:'missing-scope',component:'Exchange Server',teamId:'team-a'},
+  {id:'unknown-scope',component:'Exchange Server',deployment:'Unknown',teamId:'team-b'},
+  {id:'other-scope',component:'Exchange Server',deployment:'Lab',teamId:'team-c'}
+ ],onPremInventory:[],criticalAdvisories:[]};
+ assert.deepEqual(inventoryMatches(db,{component:'Exchange Server'}),[]);
+ const result=discoverCriticalCases({db:{...db,advisories:[{cve:'CVE-2026-EX',component:'Exchange Server',cvss:10}]},crypto});
+ assert.equal(result.created,0);
+ assert.equal(result.unmatched,1);
+});
+
+test('same CVE creates independent ownership tracks for multiple teams in one deployment',()=>{
+ const db={inventory:[
+  {id:'exchange-saas-it',component:'Exchange Server',deployment:'SaaS',teamId:'it',spocId:'it-spoc'},
+  {id:'exchange-saas-app',component:'Exchange Server',deployment:'SaaS',teamId:'app',spocId:'app-spoc'},
+  {id:'exchange-onprem-prod',component:'Exchange Server',deployment:'On-premise',teamId:'xyz',spocId:'xyz-spoc'}
+ ],onPremInventory:[],criticalAdvisories:[]};
+ const result=createCriticalCase({advisory:{cve:'CVE-2026-EXCHANGE',component:'Exchange Server',cvss:2.1},db,crypto});
+ assert.equal(result.item.products.length,3);
+ assert.deepEqual(result.item.deploymentTracks.map(track=>track.id).sort(),['On-premise::xyz','SaaS::app','SaaS::it']);
+ assert.equal(result.item.deploymentTracks.find(track=>track.id==='SaaS::it').products[0].inventoryItemId,'exchange-saas-it');
+ assert.equal(result.item.deploymentTracks.find(track=>track.id==='SaaS::app').products[0].inventoryItemId,'exchange-saas-app');
+});
+
+
+
+test('a case loses its inventory ownership tracks when its component is changed to an ineligible scope',()=>{
+ const db={inventory:[{id:'inv-scope-change',component:'Exchange Server',deployment:'SaaS',teamId:'team-a',spocId:'spoc-a'}],onPremInventory:[],criticalAdvisories:[],advisories:[]};
+ const advisory={cve:'CVE-2026-SCOPE',component:'Exchange Server',cvss:9.9};
+ const created=createCriticalCase({advisory,db,crypto});
+ db.inventory[0].deployment='Unknown';
+ db.advisories=[advisory];
+ const result=discoverCriticalCases({db,crypto});
+ assert.equal(result.updated,1);
+ assert.equal(created.item.products.length,0);
+ assert.equal(created.item.deploymentTracks.length,0);
+ assert.deepEqual(created.item.teamIds,[]);
+});
+
+test('inventory ownership changes synchronize the existing CVE track to the new team and SPOC',()=>{
+ const db={inventory:[{id:'inv-owner-change',component:'Exchange Server',deployment:'SaaS',teamId:'team-old',spocId:'spoc-old'}],onPremInventory:[],criticalAdvisories:[],advisories:[]};
+ const advisory={cve:'CVE-2026-OWNER',component:'Exchange Server',cvss:5.4};
+ const created=createCriticalCase({advisory,db,crypto});
+ assert.equal(created.item.deploymentTracks[0].teamId,'team-old');
+ db.inventory[0].teamId='team-new';
+ db.inventory[0].spocId='spoc-new';
+ db.advisories=[advisory];
+ const refreshed=discoverCriticalCases({db,crypto});
+ assert.equal(refreshed.updated,1);
+ assert.deepEqual(created.item.teamIds,['team-new']);
+ assert.equal(created.item.deploymentTracks.length,1);
+ assert.equal(created.item.deploymentTracks[0].teamId,'team-new');
+ assert.equal(created.item.deploymentTracks[0].assignedTo,'spoc-new');
 });
 
 test('high exploitability is true when any playbook signal is present',()=>{
@@ -59,23 +134,24 @@ test('critical clock milestones are calculated from normalized T0',()=>{
  assert.equal(milestones[7].dueAt,'2026-12-12T08:00:00.000Z');
 });
 
-test('automatic discovery creates only inventory-matched CVSS 9.0+ cases and remains idempotent',()=>{
+test('automatic discovery creates inventory-matched cases regardless of CVSS and remains idempotent',()=>{
  const db={advisories:[
   {id:'adv-1',cve:'CVE-2026-10',component:'OpenSSL',cvss:9.2,epss:0.2},
   {id:'adv-2',cve:'CVE-2026-11',component:'NGINX',cvss:9.4,epss:0.9},
   {id:'adv-3',cve:'CVE-2026-12',component:'Node.js',cvss:8.9,epss:0.9}
- ],inventory:[{id:'inv-1',product:'Console',component:'OpenSSL',version:'3.0',teamId:'team-a',spocId:'user-a'}],onPremInventory:[],criticalAdvisories:[]};
+ ],inventory:[{id:'inv-1',product:'Console',component:'OpenSSL',version:'3.0',deployment:'SaaS',teamId:'team-a',spocId:'user-a'}],onPremInventory:[],criticalAdvisories:[]};
+ db.inventory[0].deployment='SaaS';
  const first=discoverCriticalCases({db,crypto});
- assert.equal(first.scanned,2);
+ assert.equal(first.scanned,3);
  assert.equal(first.created,1);
- assert.equal(first.unmatched,1);
+ assert.equal(first.unmatched,2);
  assert.equal(db.criticalAdvisories.length,1);
  assert.equal(db.criticalAdvisories[0].teamId,'team-a');
  assert.equal(db.criticalAdvisories[0].assignedTo,'user-a');
  const second=discoverCriticalCases({db,crypto});
  assert.equal(second.created,0);
  assert.equal(second.existing,1);
- assert.equal(second.unmatched,1);
+ assert.equal(second.unmatched,2);
  assert.equal(db.criticalAdvisories.length,1);
 });
 
@@ -83,7 +159,7 @@ test('unmatched advisory is automatically converted to a case when inventory is 
  const db={advisories:[{id:'adv-4',cve:'CVE-2026-13',component:'NGINX',cvss:9.7}],inventory:[],onPremInventory:[],criticalAdvisories:[]};
  assert.equal(discoverCriticalCases({db,crypto}).unmatched,1);
  assert.equal(db.criticalAdvisories.length,0);
- db.inventory.push({id:'inv-2',product:'Gateway',component:'NGINX',teamId:'team-b',spocId:'user-b'});
+ db.inventory.push({id:'inv-2',product:'Gateway',component:'NGINX',deployment:'On-premise',teamId:'team-b',spocId:'user-b'});
  const result=discoverCriticalCases({db,crypto});
  assert.equal(result.created,1);
  assert.equal(db.criticalAdvisories[0].teamId,'team-b');
@@ -169,7 +245,7 @@ test('on-premise email approval requires all four reviewers',()=>{
 });
 
 test('automatic discovery refreshes existing EPSS and KEV data and upgrades the response path',()=>{
- const db={inventory:[{id:'inv-cloud',product:'SureMDM',component:'Node.js',version:'20.1',teamId:'team-cloud'}],onPremInventory:[],criticalAdvisories:[],advisories:[]};
+ const db={inventory:[{id:'inv-cloud',product:'SureMDM',component:'Node.js',version:'20.1',deployment:'SaaS',teamId:'team-cloud'}],onPremInventory:[],criticalAdvisories:[],advisories:[]};
  const initial={cve:'CVE-2026-9000',component:'Node.js',cvss:9.8,epss:0.02,kev:false,deployment:'Cloud'};
  const created=createCriticalCase({advisory:initial,db,crypto});
  assert.equal(created.item.highExploitability,false);
@@ -238,7 +314,7 @@ test('SaaS resolution requires a recorded fixed version, not a Critical Clock mi
 
 
 test('critical advisory inventory mapping uses exact component names and exact aliases',()=>{
- const db={inventory:[{id:'exact',component:'Node.js',componentAliases:['Node runtime']},{id:'partial',component:'Node.js runtime'}],onPremInventory:[]};
+ const db={inventory:[{id:'exact',component:'Node.js',deployment:'SaaS',teamId:'team-a',componentAliases:['Node runtime']},{id:'partial',component:'Node.js runtime',deployment:'Unknown',teamId:'team-a'}],onPremInventory:[]};
  assert.deepEqual(inventoryMatches(db,{component:'Node.js'}).map(item=>item.id),['exact']);
  assert.deepEqual(inventoryMatches(db,{component:'Node runtime'}).map(item=>item.id),['exact']);
 });
@@ -254,4 +330,24 @@ test('On-premise approvals are sequential from Engineering SPOC head through Leg
  item.onPremEmail.approvals.productHead={decision:'Approved'};
  assert.equal(priorApprovalsComplete(item,'onprem-email','marketing'),true);
  assert.equal(priorApprovalsComplete(item,'advisory','marketing'),true);
+});
+
+test('Critical Advisory access requires explicit team-level entitlement',()=>{
+ const {criticalAdvisoryTeamEntitled,visibleToUser}=require('../src/routes/critical-advisories');
+ const teams=[{id:'team-enabled',criticalAdvisoryAccess:true},{id:'team-disabled',criticalAdvisoryAccess:false}];
+ assert.equal(criticalAdvisoryTeamEntitled('team-enabled',teams),true);assert.equal(criticalAdvisoryTeamEntitled('team-disabled',teams),false);
+ const db={inventory:[{id:'eligible-item',component:'OpenSSL',deployment:'SaaS',teamId:'team-enabled'}]};const item={products:[{source:'inventory',inventoryItemId:'eligible-item',teamId:'team-enabled'}]};
+ assert.equal(visibleToUser(item,{teamIds:['team-enabled']},()=>false,user=>new Set(user.teamIds),teams,db),true);
+ assert.equal(visibleToUser(item,{teamIds:['team-disabled']},()=>false,user=>new Set(user.teamIds),teams,db),false);
+});
+
+test('inventory-owned track team and SPOC cannot be changed through track updates',()=>{
+ const {trackOwnershipMutation}=require('../src/routes/critical-advisories');const track={teamId:'team-a',assignedTo:'spoc-a'};
+ assert.equal(trackOwnershipMutation({teamId:'team-b'},track),'team');assert.equal(trackOwnershipMutation({assignedTo:'spoc-b'},track),'spoc');assert.equal(trackOwnershipMutation({teamId:'team-a',assignedTo:'spoc-a'},track),'');
+});
+
+test('inventory refresh synchronizes a changed SPOC within the same owning team',()=>{
+ const db={inventory:[{id:'inv-spoc-sync',component:'OpenSSL',deployment:'SaaS',teamId:'team-a',spocId:'spoc-old'}],onPremInventory:[],criticalAdvisories:[],advisories:[]};const advisory={cve:'CVE-2026-SPOC-SYNC',component:'OpenSSL'};
+ const created=createCriticalCase({advisory,db,crypto});db.inventory[0].spocId='spoc-new';db.advisories=[advisory];const refreshed=discoverCriticalCases({db,crypto});
+ assert.equal(refreshed.updated,1);assert.equal(created.item.deploymentTracks[0].assignedTo,'spoc-new');assert.equal(created.item.deploymentTracks[0].products[0].spocId,'spoc-new');
 });
