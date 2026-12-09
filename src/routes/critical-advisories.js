@@ -251,7 +251,7 @@ function allApprovalsApproved(item,type){const roles=type==='advisory'?ADVISORY_
 
 async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,db,teams,crypto,saveDb,isCrossTeamUser,userTeamSet, users=[],sendApplicationEmail,smtpIsConfigured }) {
   if(u.pathname==='/api/critical-advisory-subscriptions'&&req.method==='GET'){
-    if(!Array.isArray(db.criticalAdvisorySubscriptions))db.criticalAdvisorySubscriptions=DEFAULT_SUBSCRIPTIONS.map(item=>({...item}));
+    if(!Array.isArray(db.criticalAdvisorySubscriptions)){db.criticalAdvisorySubscriptions=DEFAULT_SUBSCRIPTIONS.map(item=>({...item}));saveDb();}
     const existing=new Set(db.criticalAdvisorySubscriptions.map(item=>item.id));
     for(const item of DEFAULT_SUBSCRIPTIONS)if(!existing.has(item.id))db.criticalAdvisorySubscriptions.push({...item});
     return send(res,200,{items:db.criticalAdvisorySubscriptions});
@@ -261,7 +261,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
     const payload=await body(req);
     if(!Array.isArray(payload.items)||payload.items.length!==DEFAULT_SUBSCRIPTIONS.length)return send(res,400,{error:'All six playbook source subscriptions must be provided.'});
     const ids=new Set(DEFAULT_SUBSCRIPTIONS.map(item=>item.id));
-    if(payload.items.some(item=>!ids.has(item.id)||typeof item.enabled!=='boolean'))return send(res,400,{error:'Invalid source subscription entry.'});
+    if(new Set(payload.items.map(item=>item.id)).size!==DEFAULT_SUBSCRIPTIONS.length||payload.items.some(item=>!ids.has(item.id)||typeof item.enabled!=='boolean'))return send(res,400,{error:'Invalid source subscription entry.'});
     db.criticalAdvisorySubscriptions=DEFAULT_SUBSCRIPTIONS.map(def=>{
       const item=payload.items.find(value=>value.id===def.id);
       return {...def,owner:text(item.owner).slice(0,200),notes:text(item.notes).slice(0,1000),enabled:item.enabled};
