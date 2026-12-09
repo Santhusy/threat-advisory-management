@@ -153,13 +153,16 @@ function communicationStepPrerequisite(stepId, track) {
   if (stepId === 'initial-notification') return affected
     ? { ready:true, reason:'' }
     : { ready:false, reason:'Confirm that the On-premises deployment is affected before preparing the initial notification.' };
-  if (stepId === 'fix-availability') return affected && clean(track?.fixedVersion)
+  const steps = track?.communicationPlaybook?.steps || [];
+  const initialComplete = steps.find(row => row.id === 'initial-notification')?.status === 'Completed';
+  const fixComplete = steps.find(row => row.id === 'fix-availability')?.status === 'Completed';
+  if (stepId === 'fix-availability') return initialComplete && affected && clean(track?.fixedVersion)
     ? { ready:true, reason:'' }
-    : { ready:false, reason:'A tested On-premises fixed product version is required before preparing the fix-availability notification.' };
-  if (stepId === 'final-resolution') return ['Resolved','Resolved (Cloud)','Resolved (SaaS)'].includes(clean(track?.status)) &&
+    : { ready:false, reason:!initialComplete ? 'Complete the initial customer notification before preparing the fix-availability notification.' : 'A tested On-premises fixed product version is required before preparing the fix-availability notification.' };
+  if (stepId === 'final-resolution') return fixComplete && ['Resolved','Resolved (Cloud)','Resolved (SaaS)'].includes(clean(track?.status)) &&
       clean(track?.fixedVersion) && clean(track?.validationEvidence)
     ? { ready:true, reason:'' }
-    : { ready:false, reason:'Resolve the On-premises track, record the fixed version and add remediation validation evidence before preparing the final notification.' };
+    : { ready:false, reason:!fixComplete ? 'Complete the fix-availability notification before preparing the final resolution notification.' : 'Resolve the On-premises track, record the fixed version and add remediation validation evidence before preparing the final notification.' };
   return { ready:false, reason:'Unknown communication playbook step.' };
 }
 
