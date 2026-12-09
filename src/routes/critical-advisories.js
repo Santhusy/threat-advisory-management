@@ -271,6 +271,7 @@ function refreshCriticalCase(existing,advisory,{db,crypto,timeZone='Asia/Kolkata
     track.affectedVersions=track.affectedVersions||[...new Set(rows.map(row=>text(row.version)).filter(Boolean))].join(', ');
   }
   if((existing.deployment||'Unknown')!==previousDeployment)changed=true;
+  if(!wasHigh&&nowHigh){existing.responsePath=matches.length||existing.products?.length?'Full critical response':'High exploitability - impact unclear';changed=true;}
   if(changed){existing.updatedAt=now;existing.events=existing.events||[];existing.events.unshift({id:crypto.randomUUID(),type:'Feed intelligence refreshed',message:'EPSS, KEV, exploitability or inventory matching was refreshed from threat feed data.',createdAt:now,actor:'System'});}
   return changed;
 }
