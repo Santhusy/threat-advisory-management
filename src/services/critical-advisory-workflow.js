@@ -51,6 +51,11 @@ function buildOnPremEmailDraft({ item, track, payload = {}, now, advisoryContact
   const impactSummary = clean(payload.impactSummary || track.impactSummary || 'The affected component may impact the security of the identified On-premise deployment.');
   const workaround = clean(payload.workaround || track.workaround || 'Restrict access to the affected server to trusted networks until the upgrade is completed.');
   const restart = clean(payload.restartVerification || 'Restart the affected services and verify that the updated version is running.');
+  const upgradeSteps = fixedComponent
+    ? ['1. Upgrade ' + clean(item.component || 'the affected component') + ' to tested version ' + fixedComponent + '.', '2. Upgrade ' + product + ' On-premise to fixed version ' + fixed + (download ? ' available at ' + download : '') + '.', '3. ' + restart]
+    : item.onPremComponentType === 'bundled'
+      ? ['1. Upgrade ' + product + ' On-premise to fixed version ' + fixed + (download ? ' available at ' + download : '') + '.', '2. ' + restart]
+      : ['1. If the component is customer-managed, upgrade it to the compatible fixed component version specified by your support team.', '2. Upgrade ' + product + ' On-premise to fixed version ' + fixed + (download ? ' available at ' + download : '') + '.', '3. ' + restart];
   const cloudConfirmedSafe = ['Resolved','Resolved (Cloud)','Resolved (SaaS)','Not Affected'].includes(String(item.saasStatus || item.cloudStatus || ''));
   const subject = 'Security Advisory ' + clean(item.publicAdvisoryId || item.cve) + ': action required for ' + product + ' On-premise';
   const body = [
@@ -58,9 +63,7 @@ function buildOnPremEmailDraft({ item, track, payload = {}, now, advisoryContact
     'A critical vulnerability, ' + clean(item.cve) + ' (CVSS ' + (item.cvss ?? 'not available') + '), has been reported in ' + clean(item.component || 'a component') + ', which is used by ' + product + ' On-premise versions ' + versions + '.','',
     'What this means for you', impactSummary,'',
     'What you need to do',
-    ...(fixedComponent ? ['1. Upgrade ' + clean(item.component || 'the affected component') + ' to tested version ' + fixedComponent + '.'] : ['1. If the component is customer-managed, upgrade it to the compatible fixed component version specified by your support team.']),
-    '2. Upgrade ' + product + ' On-premise to fixed version ' + fixed + (download ? ' available at ' + download : '') + '.',
-    '3. ' + restart,'',
+    ...upgradeSteps,'',
     'Until you upgrade', workaround,
     ...(cloudConfirmedSafe ? ['', 'Cloud customers do not need to take any action.'] : []),
     '',
