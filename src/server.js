@@ -561,17 +561,17 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
    for(const x of items){
     const component=String(x.component||'').trim(),deployment=String(x.deployment||'');
     if(!component)return send(res,400,{error:'Every component must have a name.'});
-    if(!['SaaS','On-premise','Both'].includes(deployment))return send(res,400,{error:'Select SaaS, On-premise or Both for every component.'});
+    if(!['SaaS','On-premise','Both','None'].includes(deployment))return send(res,400,{error:'Select SaaS, On-premise, Both or None for every component.'});
     const k=norm(component);if(existing.has(k)||batch.has(k))return send(res,409,{error:`Duplicate component "${component}" for ${product.name}.`});batch.add(k);
-    for(const scope of deployment==='Both'?['SaaS','On-premise']:[deployment]){
+    for(const scope of (deployment==='None'?[]:deployment==='Both'?['SaaS','On-premise']:[deployment])){
       const prefix=scope==='SaaS'?'saas':'onPrem',ownerTeamId=String(x[prefix+'TeamId']||team.id),ownerSpocId=String(x[prefix+'SpocId']||spoc.id);
       const ownerTeam=teams.find(row=>String(row.id)===ownerTeamId),ownerSpoc=users.find(row=>String(row.id)===ownerSpocId&&row.active!==false&&(row.teamIds||[]).some(id=>String(id)===ownerTeamId));
       if(!ownerTeam||!ownerSpoc)return send(res,400,{error:scope+' ownership requires a valid team and active SPOC belonging to that team.'});
     }
    }
    const added=items.map(x=>{
-    const deployment=String(x.deployment),saasTeamId=String(x.saasTeamId||team.id),saasSpocId=String(x.saasSpocId||spoc.id),onPremTeamId=String(x.onPremTeamId||team.id),onPremSpocId=String(x.onPremSpocId||spoc.id);
-    return {id:crypto.randomUUID(),productId:product.id,product:product.name,component:String(x.component).trim(),version:String(x.version||'').trim(),usedFor:String(x.usedFor||'').trim(),environment:String(x.environment||'').trim(),deployment,teamId:deployment==='On-premise'?onPremTeamId:saasTeamId,spocId:deployment==='On-premise'?onPremSpocId:saasSpocId,saasTeamId,saasSpocId,onPremTeamId,onPremSpocId};
+    const deployment=String(x.deployment),saasTeamId=deployment==='None'?'':String(x.saasTeamId||team.id),saasSpocId=deployment==='None'?'':String(x.saasSpocId||spoc.id),onPremTeamId=deployment==='None'?'':String(x.onPremTeamId||team.id),onPremSpocId=deployment==='None'?'':String(x.onPremSpocId||spoc.id);
+    return {id:crypto.randomUUID(),productId:product.id,product:product.name,component:String(x.component).trim(),version:String(x.version||'').trim(),usedFor:String(x.usedFor||'').trim(),environment:String(x.environment||'').trim(),deployment,teamId:deployment==='None'?team.id:deployment==='On-premise'?onPremTeamId:saasTeamId,spocId:deployment==='None'?spoc.id:deployment==='On-premise'?onPremSpocId:saasSpocId,saasTeamId,saasSpocId,onPremTeamId,onPremSpocId};
    });
    db.inventory.push(...added);const analysisJobs=await persistInventoryAndQueueImpact(added,'inventory-add');
    const criticalAdvisorySync=discoverCriticalCases({db,crypto,user:{id:'system',displayName:'Inventory synchronization'},timeZone:process.env.CRITICAL_ADVISORY_TIME_ZONE||'Asia/Kolkata'});if(criticalAdvisorySync.created||criticalAdvisorySync.updated)saveDb();
@@ -587,14 +587,14 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
    if(!team||!spoc)return send(res,400,{error:'The product must have a valid owning team and active SPOC.'});
    const component=String(b.component||'').trim();if(!component)return send(res,400,{error:'Component name is required.'});
    if(db.inventory.some(x=>x.id!==id&&norm(x.product)===norm(product.name)&&norm(x.component)===norm(component)))return send(res,409,{error:`Duplicate component "${component}" for ${product.name}.`});
-   const deployment=String(b.deployment||item.deployment||'SaaS');if(!['SaaS','On-premise','Both'].includes(deployment))return send(res,400,{error:'Select SaaS, On-premise or Both for component deployment.'});
-   const saasTeamId=String(b.saasTeamId||team.id),saasSpocId=String(b.saasSpocId||spoc.id),onPremTeamId=String(b.onPremTeamId||team.id),onPremSpocId=String(b.onPremSpocId||spoc.id);
-   for(const scope of deployment==='Both'?['SaaS','On-premise']:[deployment]){
+   const deployment=String(b.deployment||item.deployment||'SaaS');if(!['SaaS','On-premise','Both','None'].includes(deployment))return send(res,400,{error:'Select SaaS, On-premise, Both or None for component deployment.'});
+   const saasTeamId=deployment==='None'?'':String(b.saasTeamId||team.id),saasSpocId=deployment==='None'?'':String(b.saasSpocId||spoc.id),onPremTeamId=deployment==='None'?'':String(b.onPremTeamId||team.id),onPremSpocId=deployment==='None'?'':String(b.onPremSpocId||spoc.id);
+   for(const scope of (deployment==='None'?[]:deployment==='Both'?['SaaS','On-premise']:[deployment])){
     const ownerTeamId=scope==='SaaS'?saasTeamId:onPremTeamId,ownerSpocId=scope==='SaaS'?saasSpocId:onPremSpocId;
     const ownerTeam=teams.find(row=>String(row.id)===ownerTeamId),ownerSpoc=users.find(row=>String(row.id)===ownerSpocId&&row.active!==false&&(row.teamIds||[]).some(id=>String(id)===ownerTeamId));
     if(!ownerTeam||!ownerSpoc)return send(res,400,{error:scope+' ownership requires a valid team and active SPOC belonging to that team.'});
    }
-   Object.assign(item,{productId:product.id,product:product.name,component,version:String(b.version||'').trim(),usedFor:String(b.usedFor||'').trim(),environment:String(b.environment||'').trim(),deployment,teamId:deployment==='On-premise'?onPremTeamId:saasTeamId,spocId:deployment==='On-premise'?onPremSpocId:saasSpocId,saasTeamId,saasSpocId,onPremTeamId,onPremSpocId});
+   Object.assign(item,{productId:product.id,product:product.name,component,version:String(b.version||'').trim(),usedFor:String(b.usedFor||'').trim(),environment:String(b.environment||'').trim(),deployment,teamId:deployment==='None'?team.id:deployment==='On-premise'?onPremTeamId:saasTeamId,spocId:deployment==='None'?spoc.id:deployment==='On-premise'?onPremSpocId:saasSpocId,saasTeamId,saasSpocId,onPremTeamId,onPremSpocId});
    const analysisJobs=await persistInventoryAndQueueImpact([item],'inventory-update');
    const criticalAdvisorySync=discoverCriticalCases({db,crypto,user:{id:'system',displayName:'Inventory synchronization'},timeZone:process.env.CRITICAL_ADVISORY_TIME_ZONE||'Asia/Kolkata'});if(criticalAdvisorySync.created||criticalAdvisorySync.updated)saveDb();
    return send(res,200,{ok:true,item,analysisQueued:true,analysisJobs,criticalAdvisorySync});
@@ -886,7 +886,7 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
    rows.forEach((row,index)=>{const values=new Map(Object.entries(row||{}).map(([key,value])=>[String(key).trim().toLowerCase(),String(value||'').trim()]));const read=(...keys)=>{for(const key of keys){const value=values.get(key.toLowerCase());if(value!==undefined)return value}return ''};const component=read('component','component name');
     if(!component){errors.push({row:index+2,error:'Component is required'});return}
     const key=norm(component);if(existing.has(key)||seen.has(key)){errors.push({row:index+2,error:'Duplicate component for '+productMaster.name+': '+component});return}seen.add(key);
-    const deployment=read('deployment','deployment type');if(!['SaaS','On-premise','Both'].includes(deployment)){errors.push({row:index+2,error:'Deployment is required and must be SaaS, On-premise or Both'});return}
+    const deployment=read('deployment','deployment type');if(!['SaaS','On-premise','Both','None'].includes(deployment)){errors.push({row:index+2,error:'Deployment is required and must be SaaS, On-premise, Both or None'});return}
     added.push({id:crypto.randomUUID(),productId:productMaster.id,product:productMaster.name,component,version:read('version'),usedFor:read('usedfor','used for'),environment:read('environment'),deployment,owner:read('owner'),teamId:team.id,spocId:spoc.id,scope:'product'});
    });
    if(errors.length)return send(res,400,{error:'Inventory file validation failed. Correct the listed rows and upload again.',errors,validRows:added.length});

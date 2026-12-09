@@ -422,7 +422,7 @@ function InventoryPage({ user }) {
         <form className="module-form" onSubmit={uploadCsv}>
           <Field label="Product"><select required value={upload.productId} onChange={e => setUpload({ ...upload, productId: e.target.value })}><option value="">Select product</option>{data.products.filter(item => item.status !== "Inactive").map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field>
           <Field label="CSV file"><input key={uploadKey} type="file" accept=".csv,text/csv" onChange={e => setUpload({ ...upload, file: e.target.files?.[0] || null })} /></Field>
-          <div className="field-wide inline-upload-actions"><span className="table-sub">Expected columns: Component, Version, UsedFor, Environment, Deployment (SaaS / On-premise / Both) · Maximum 10 MB per upload</span><div><button className="secondary-button" type="button" onClick={downloadTemplate}>Download CSV template</button><button className="primary-button" type="submit" disabled={uploadBusy}>{uploadBusy ? "Uploading…" : "Upload and analyze"}</button></div></div>
+          <div className="field-wide inline-upload-actions"><span className="table-sub">Expected columns: Component, Version, UsedFor, Environment, Deployment (SaaS / On-premise / Both / None) · Maximum 10 MB per upload</span><div><button className="secondary-button" type="button" onClick={downloadTemplate}>Download CSV template</button><button className="primary-button" type="submit" disabled={uploadBusy}>{uploadBusy ? "Uploading…" : "Upload and analyze"}</button></div></div>
         </form>
       </Card>}
       <Card title="Inventory records" description={data.total.toLocaleString() + " component(s) · database pagination · 50 per page"}
@@ -446,7 +446,7 @@ function InventoryPage({ user }) {
           <Field label="Version"><input value={form.version} onChange={e => setForm({ ...form, version: e.target.value })} /></Field>
           <Field label="Used for"><input value={form.usedFor} onChange={e => setForm({ ...form, usedFor: e.target.value })} /></Field>
           <Field label="Environment"><input placeholder="Production, UAT, Development…" value={form.environment} onChange={e => setForm({ ...form, environment: e.target.value })} /></Field>
-          <Field label="Deployment type"><select required value={form.deployment} onChange={e => setForm({ ...form, deployment: e.target.value })}><option value="">Select deployment</option><option value="SaaS">SaaS</option><option value="On-premise">On-premise</option><option value="Both">Both</option></select></Field>
+          <Field label="Deployment type"><select required value={form.deployment} onChange={e => setForm({ ...form, deployment: e.target.value })}><option value="">Select deployment</option><option value="SaaS">SaaS</option><option value="On-premise">On-premise</option><option value="Both">Both</option><option value="None">None</option></select></Field>
           {form.deployment === "Both" && <>
             <div className="field-wide"><strong>SaaS ownership</strong><div className="table-sub">Choose the team and SPOC responsible for the SaaS deployment.</div></div>
             <Field label="SaaS team"><select required value={form.saasTeamId} onChange={e => setForm({ ...form, saasTeamId: e.target.value, saasSpocId: "" })}><option value="">Select team</option>{data.teams.map(team => <option key={team.id} value={team.id}>{team.name}</option>)}</select></Field>
@@ -2147,6 +2147,7 @@ function AdministrationPage({ user, initialTab = "users" }) {
 
 function CriticalAdvisoryPage({ user }) {
   const [items,setItems]=useState([]);
+  const [inventoryStatus,setInventoryStatus]=useState(null);
   const [teams,setTeams]=useState([]);
   const [users,setUsers]=useState([]);
   const [advisorySettings,setAdvisorySettings]=useState({year:new Date().getFullYear(),lastIssuedNumber:0,nextAdvisoryId:''});
@@ -2171,13 +2172,24 @@ function CriticalAdvisoryPage({ user }) {
 
   const load=useCallback(async()=>{
     setLoading(true);setError('');
-    // Cases are the primary page data. Load them independently so a failure in
-    // teams, users or sequence settings cannot hide successfully fetched cases.
     try {
+      // Check eligible inventory first; avoid querying case records when none exists.
+      const status=await api('/api/critical-advisories/status');
+      setInventoryStatus(status);
+      if(!status.ready){
+        setItems([]);
+        setTeams([]);
+        setUsers([]);
+        setLoading(false);
+        return;
+      }
       const caseData=await api('/api/critical-advisories');
       setItems(Array.isArray(caseData.items)?caseData.items:[]);
     } catch(requestError) {
-      setError('Unable to load critical advisory cases: '+shortError(requestError));
+      const unavailable=requestError?.status===404||/API route not found/i.test(String(requestError?.message||''));
+      setError(unavailable
+        ?'Critical Advisory API route is unavailable (HTTP 404). This is not an inventory mismatch: the running deployment may not include the latest Critical Advisory routes. Verify the AIC deployment is using the latest main commit, then retry.'
+        :'Unable to load critical advisory data: '+shortError(requestError));
       setLoading(false);
       return;
     }
@@ -2209,6 +2221,7 @@ function CriticalAdvisoryPage({ user }) {
   const resolved=items.filter(item=>['Closed','Not Applicable','Resolved'].includes(item.status)).length;
 
   async function discover() {
+    if(inventoryStatus&&!inventoryStatus.ready){setNotice('No eligible SaaS or On-premise inventory is configured. Add an eligible component before discovery.');return;}
     setDiscovering(true);setError('');setNotice('');
     try {
       const result=await api('/api/critical-advisories/discover',{method:'POST',body:{}});
@@ -2323,7 +2336,7 @@ function CriticalAdvisoryPage({ user }) {
   return <section className="module-page critical-advisory-page">
     <PageHeading eyebrow="SECURITY RESPONSE" title="Critical Advisory Management"
       description="Manage security advisories matched to SaaS and On-premise inventory. CVSS score does not determine inclusion."
-      actions={<button type="button" className="primary-button" onClick={discover} disabled={discovering}>{discovering?'Scanning…':'Discover critical advisories'}</button>} />
+      actions={<button type="button" className="primary-button" onClick={discover} disabled={discovering||Boolean(inventoryStatus&&!inventoryStatus.ready)}>{discovering?'Scanning…':inventoryStatus&&!inventoryStatus.ready?'Awaiting eligible inventory':'Discover critical advisories'}</button>} />
     <ModuleError error={error} retry={load}/>
     {notice&&<div className="success-banner" role="status">{notice}</div>}
     <div className="critical-summary-grid">
@@ -2334,6 +2347,8 @@ function CriticalAdvisoryPage({ user }) {
     </div>
 
     <p className="module-description">Cases are created automatically when a threat-feed advisory matches a component explicitly marked SaaS or On-premise in Product Inventory. CVSS does not control eligibility; team and SPOC ownership comes from inventory.</p>
+    {inventoryStatus&&!inventoryStatus.ready&&<div className="module-empty" role="status">No eligible inventory components found. Add a component with deployment type SaaS, On-premise or Both to enable Critical Advisory Management. Components marked None remain in Product Inventory but are excluded here.</div>}
+    {inventoryStatus&&inventoryStatus.ready&&items.length===0&&<div className="module-empty" role="status">{inventoryStatus.feedAdvisoryCount===0?'Eligible inventory is present, but the normal threat-feed collection currently contains no advisory records. Check the Threat Intelligence feed refresh status.':'Found '+inventoryStatus.eligibleInventoryCount+' eligible inventory component(s) and '+inventoryStatus.feedAdvisoryCount+' feed advisory record(s), but no matching critical cases are available. Check component names / aliases against the normal threat-feed records, then use Discover critical advisories to compare them.'}</div>}
 
     <Card title="Critical cases" description="Cases and deployment assessments are visible according to eligible inventory ownership.">
       <div className="critical-case-filters">
@@ -2345,7 +2360,7 @@ function CriticalAdvisoryPage({ user }) {
         <Field label="Sort by reported date"><select value={reportedSort} onChange={e=>setReportedSort(e.target.value)}><option value="reported-desc">Newest first</option><option value="reported-asc">Oldest first</option></select></Field>
         {(reportedFrom||reportedTo||reportedSort!=='reported-desc')&&<button type="button" className="text-button" onClick={()=>{setReportedFrom('');setReportedTo('');setReportedSort('reported-desc');}}>Clear date filters</button>}
       </div>
-      {loading?<ModuleLoading label="Loading critical advisory cases…"/>:<DataTable empty={items.length?"No critical cases match these filters.":"No critical cases yet. Use Discover critical advisories to scan existing threat-feed records."}
+      {loading?<ModuleLoading label="Loading critical advisory cases…"/>:<DataTable empty={items.length?"No critical cases match these filters.":inventoryStatus&&!inventoryStatus.ready?"No eligible inventory components are configured.":"Eligible inventory exists, but no feed advisory currently matches it."}
         columns={[
           {key:'cve',label:'CVE / Advisory',render:item=><button type="button" className="critical-case-link" onClick={()=>setSelectedId(item.id)}>{item.cve}</button>},
           {key:'component',label:'Component'},

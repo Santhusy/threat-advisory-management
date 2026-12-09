@@ -69,6 +69,24 @@ test('components without SaaS or On-premise inventory scope are excluded',()=>{
  assert.equal(result.unmatched,1);
 });
 
+test('None deployment inventory remains recorded but is excluded from Critical Advisory Management',()=>{
+ const db={inventory:[{id:'inv-none',component:'Exchange Server',deployment:'None',teamId:'team-general'}],onPremInventory:[],criticalAdvisories:[],advisories:[{cve:'CVE-2026-NONE',component:'Exchange Server',cvss:10}]};
+ assert.deepEqual(inventoryMatches(db,{component:'Exchange Server'}),[]);
+ const result=discoverCriticalCases({db,crypto});
+ assert.equal(result.created,0);
+ assert.equal(result.unmatched,1);
+ assert.equal(db.criticalAdvisories.length,0);
+});
+
+test('normal advisory discovery safely handles an empty inventory without creating critical cases',()=>{
+ const db={advisories:[{cve:'CVE-2026-EMPTY',component:'OpenSSL',cvss:10}],inventory:[],onPremInventory:[],criticalAdvisories:[]};
+ const result=discoverCriticalCases({db,crypto});
+ assert.equal(result.scanned,1);
+ assert.equal(result.created,0);
+ assert.equal(result.unmatched,1);
+ assert.equal(db.criticalAdvisories.length,0);
+});
+
 test('same CVE creates independent ownership tracks for multiple teams in one deployment',()=>{
  const db={inventory:[
   {id:'exchange-saas-it',component:'Exchange Server',deployment:'SaaS',teamId:'it',spocId:'it-spoc'},
@@ -381,6 +399,20 @@ test('critical advisory matching reuses normal impact scanner aliases for Both i
  assert.deepEqual(result.item.deploymentTracks.map(track=>track.deployment).sort(),['On-premise','SaaS']);
  assert.equal(result.item.deploymentTracks.find(track=>track.deployment==='SaaS').teamId,'team-saas');
  assert.equal(result.item.deploymentTracks.find(track=>track.deployment==='On-premise').teamId,'team-onprem');
+});
+
+test('critical advisory readiness endpoint reports eligible inventory before case loading',()=>{
+ const route=fs.readFileSync('src/routes/critical-advisories.js','utf8');
+ assert.match(route,/critical-advisories\/status/);
+ assert.match(route,/eligibleInventoryItemIds\(db\)\.size/);
+ assert.match(route,/eligibleCaseCount/);
+ const frontend=fs.readFileSync('frontend/src/ModulePages.jsx','utf8');
+ const start=frontend.indexOf('function CriticalAdvisoryPage');
+ const end=frontend.indexOf('\\nfunction ',start+20);
+ const page=frontend.slice(start,end<0?undefined:end);
+ assert.ok(page.indexOf("api('/api/critical-advisories/status')")<page.indexOf("api('/api/critical-advisories')"));
+ assert.match(page,/if\(!status\.ready\)/);
+ assert.match(page,/Critical Advisory API route is unavailable \(HTTP 404\)/);
 });
 
 test('feed refresh completion triggers discovery against the persisted normal advisory collection',()=>{
