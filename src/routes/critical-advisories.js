@@ -178,8 +178,9 @@ function createCriticalCase({ advisory={}, db={}, user={}, crypto, timeZone='Asi
   });
   const teamIds = [...new Set(matches.map(item => text(item.teamId)).filter(Boolean))];
   const productEntries = matches.flatMap(item => (item.criticalDeploymentScopes||[]).map(deployment=>({inventoryItemId:item.id||'',product:item.product||'',component:item.component||advisory.component||'',version:item.version||'',deployment,teamId:item.teamId||'',spocId:item.spocId||'',impactStatus:'Suspected',assessmentStatus:'Pending',assessmentNotes:'',assessmentEvidence:'',assessedBy:'',assessedAt:'',source:'inventory'})));
-  const sourceDeployment=advisory.deployment==='Cloud'?'SaaS':advisory.deployment;
-  const derivedDeployment=sourceDeployment&&['SaaS','On-premise','Both','Unknown'].includes(sourceDeployment)?sourceDeployment:(productEntries.some(entry=>entry.deployment==='SaaS')&&productEntries.some(entry=>entry.deployment==='On-premise')?'Both':productEntries.some(entry=>entry.deployment==='SaaS')?'SaaS':productEntries.some(entry=>entry.deployment==='On-premise')?'On-premise':'Unknown');
+  const hasSaasInventory=productEntries.some(entry=>entry.deployment==='SaaS');
+  const hasOnPremInventory=productEntries.some(entry=>entry.deployment==='On-premise');
+  const derivedDeployment=hasSaasInventory&&hasOnPremInventory?'Both':hasSaasInventory?'SaaS':hasOnPremInventory?'On-premise':'Unknown';
   const deploymentTracks=[...new Map(productEntries.map(row=>[row.deployment+'::'+row.teamId,{deployment:row.deployment,teamId:row.teamId,assignedTo:row.spocId||'',inventoryItemIds:[],products:[],impactStatus:'Suspected',assessmentStatus:'Pending',status:'Under Investigation',affectedVersions:'',fixedVersion:'',workaround:'',engineeringAssessment:'',updatedAt:now}])).values()].map(track=>{
     const rows=productEntries.filter(row=>row.deployment===track.deployment&&String(row.teamId)===String(track.teamId));
     track.inventoryItemIds=rows.map(row=>row.inventoryItemId).filter(Boolean);
