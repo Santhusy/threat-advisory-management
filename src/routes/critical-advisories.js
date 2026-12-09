@@ -540,6 +540,8 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
         const value=payload[key];
         if (key==='status' && !ALLOWED_STATUSES.includes(String(value))) return send(res,400,{error:'Invalid critical advisory status.'});
         if (key==='status' && value==='Under Investigation' && item.impactStatus!=='Confirmed used') return send(res,409,{error:'Engineering must confirm component usage before the case can move to Under Investigation.'});
+        if (key==='impactStatus' && value==='More time required' && !(payload.engineeringEta||item.engineeringEta)) return send(res,400,{error:'A committed Engineering ETA is required when more time is requested.'});
+        if (key==='impactStatus' && value==='Confirmed used' && !text(payload.engineeringAssessment||item.engineeringAssessment)) return send(res,400,{error:'Record Engineering assessment evidence before confirming component usage.'});
         if (key==='status' && ['Fix Available (On-premise)','Customer action required (On-premise)'].includes(String(value)) && !item.onPremEmail?.sentAt) return send(res,409,{error:'The approved On-premise customer email must be sent before setting the final customer-facing status.'});
         if (key==='cloudStatus' && !['Not in scope','Under Investigation','Affected','Mitigated','Resolved (Cloud)'].includes(String(value))) return send(res,400,{error:'Invalid Cloud status.'});
         if (key==='cloudStatus' && value==='Resolved (Cloud)' && !cloudFixMilestoneComplete(item)) return send(res,409,{error:'Complete the SaaS fix verification milestone before marking Cloud resolved.'});
