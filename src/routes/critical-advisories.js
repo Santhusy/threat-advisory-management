@@ -546,7 +546,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
     }
     if(!track)return send(res,404,{error:'This deployment track does not exist.'});
     if(!isCrossTeamUser(a.user)&&!userTeamSet(a.user).has(String(track.teamId||'')))return send(res,403,{error:'You can only update deployment tracks assigned to your team.'});
-    const allowed=['impactStatus','status','affectedVersions','fixedVersion','workaround','engineeringAssessment'];
+    const allowed=['impactStatus','status','affectedVersions','reachable','patchPath','fixedVersion','workaround','engineeringAssessment'];
     for(const key of allowed)if(payload[key]!==undefined){const value=payload[key];
       if(key==='teamId'&&value&&!teams.some(team=>String(team.id)===String(value)))return send(res,400,{error:'Selected team does not exist.'});
       if(key==='teamId'&&value&&!isCrossTeamUser(a.user)&&!userTeamSet(a.user).has(String(value)))return send(res,403,{error:'You can only assign a deployment to your assigned team.'});
