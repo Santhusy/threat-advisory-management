@@ -2189,7 +2189,7 @@ function CriticalAdvisoryPage({ user }) {
     setDiscovering(true);setError('');setNotice('');
     try {
       const result=await api('/api/critical-advisories/discover',{method:'POST',body:{}});
-      setNotice('Scanned '+result.scanned+' qualifying advisory record(s): '+result.created+' new case(s), '+(result.updated||0)+' refreshed, '+result.existing+' already tracked.');
+      setNotice('Scanned '+result.scanned+' qualifying feed advisory record(s): '+result.created+' new matched case(s), '+(result.updated||0)+' refreshed, '+result.existing+' already tracked, '+(result.unmatched||0)+' without an inventory match.');
       await load();
     } catch(requestError) { setError(shortError(requestError)); }
     finally { setDiscovering(false); }
@@ -2316,7 +2316,7 @@ function CriticalAdvisoryPage({ user }) {
   return <section className="module-page critical-advisory-page">
     <PageHeading eyebrow="SECURITY RESPONSE" title="Critical Advisory Management"
       description="Manage CVSS 9.0+ vulnerabilities from detection through investigation, mitigation and closure."
-      actions={<><button type="button" className="secondary-button" onClick={()=>setShowForm(value=>!value)}>{showForm?'Close form':'Create case'}</button><button type="button" className="primary-button" onClick={discover} disabled={discovering}>{discovering?'Scanning…':'Discover critical advisories'}</button></>} />
+      actions={<button type="button" className="primary-button" onClick={discover} disabled={discovering}>{discovering?'Scanning…':'Discover critical advisories'}</button>} />
     <ModuleError error={error} retry={load}/>
     {notice&&<div className="success-banner" role="status">{notice}</div>}
     <div className="critical-summary-grid">
@@ -2326,25 +2326,7 @@ function CriticalAdvisoryPage({ user }) {
       <div className="critical-summary-card"><span>Resolved / closed</span><strong>{resolved}</strong></div>
     </div>
 
-    {showForm&&<Card title="Create critical advisory case" description="Only CVSS 9.0 or higher is accepted.">
-      <form className="module-form" onSubmit={createCase}>
-        <Field label="CVE / advisory ID"><input required value={form.cve} onChange={e=>setForm({...form,cve:e.target.value})} placeholder="CVE-2026-XXXXX"/></Field>
-        <Field label="Component"><input required value={form.component} onChange={e=>setForm({...form,component:e.target.value})} placeholder="Node.js, OpenSSL…"/></Field>
-        <Field label="CVSS score"><input required type="number" min="9" max="10" step="0.1" value={form.cvss} onChange={e=>setForm({...form,cvss:e.target.value})}/></Field>
-        <Field label="EPSS score (0–1)"><input type="number" min="0" max="1" step="0.001" value={form.epss} onChange={e=>setForm({...form,epss:e.target.value})} placeholder="0.10 = 10%"/></Field>
-        <Field label="Deployment"><select value={form.deployment} onChange={e=>setForm({...form,deployment:e.target.value})}><option>Unknown</option><option>Cloud</option><option>On-premise</option><option>Both</option></select></Field>
-        <Field label="On-premise component type"><select value={form.onPremComponentType} onChange={e=>setForm({...form,onPremComponentType:e.target.value})}><option value="unknown">Not determined</option><option value="bundled">Bundled with installer</option><option value="customer-managed">Customer-managed</option></select></Field>
-        <Field label="Team"><select value={form.teamId} onChange={e=>setForm({...form,teamId:e.target.value})}><option value="">Unassigned</option>{teams.map(team=><option key={team.id} value={team.id}>{team.name}</option>)}</select></Field>
-        {users.length>0&&<Field label="Assigned SPOC"><select value={form.assignedTo} onChange={e=>setForm({...form,assignedTo:e.target.value})}><option value="">Auto-assign from inventory</option>{users.map(person=><option key={person.id} value={person.id}>{person.displayName||person.username}</option>)}</select></Field>}
-        {users.length>0&&<Field label="Assigned SPOC"><select value={form.assignedTo} onChange={e=>setForm({...form,assignedTo:e.target.value})}><option value="">Auto-assign from inventory</option>{users.map(person=><option key={person.id} value={person.id}>{person.displayName||person.username}</option>)}</select></Field>}
-        <div className="field-wide critical-signal-options">
-          <label className="inline-check"><input type="checkbox" checked={form.kev} onChange={e=>setForm({...form,kev:e.target.checked})}/> Listed in CISA KEV</label>
-          <label className="inline-check"><input type="checkbox" checked={form.vendorExploited} onChange={e=>setForm({...form,vendorExploited:e.target.checked})}/> Vendor confirms exploitation</label>
-          <label className="inline-check"><input type="checkbox" checked={form.publicExploit} onChange={e=>setForm({...form,publicExploit:e.target.checked})}/> Public exploit available</label>
-        </div>
-        <div className="field-wide"><FormActions busy={busy} onCancel={()=>setShowForm(false)} saveLabel="Create critical case"/></div>
-      </form>
-    </Card>}
+    <p className="module-description">Cases are created automatically from CVSS 9.0+ feed advisories when a component matches Product Inventory. Team and SPOC assignments are inherited from the matching inventory records.</p>
 
     <Card title="Critical cases" description="Cases are visible according to the user's team access.">
       <div className="critical-case-filters">
