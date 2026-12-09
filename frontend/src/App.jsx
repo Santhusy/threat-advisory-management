@@ -470,6 +470,8 @@ function DashboardPage({ user, onNavigate }) {
   const [latestProductFilter, setLatestProductFilter] = useState("");
   const [latestStatusFilter, setLatestStatusFilter] = useState("");
   const [latestVerdictFilter, setLatestVerdictFilter] = useState("");
+  const [latestDateFrom, setLatestDateFrom] = useState("");
+  const [latestDateTo, setLatestDateTo] = useState("");
   const [latestSort, setLatestSort] = useState("updated-desc");
   const [watchPageSize, setWatchPageSize] = useState(10);
   const [watchPage, setWatchPage] = useState(0);
@@ -598,15 +600,19 @@ function DashboardPage({ user, onNavigate }) {
   const latestProducts = [...new Set(latestFindingBase.map(row => String(row.product || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
   const latestStatuses = [...new Set(latestFindingBase.map(row => String(row.status || "Open").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
   const latestVerdicts = [...new Set(latestFindingBase.map(row => String(row.verdict || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
-  const latestFindings = latestFindingBase.filter(row =>
-    (!latestTeamFilter || String(row.teamId || "") === latestTeamFilter) &&
-    (!latestProductFilter || String(row.product || "") === latestProductFilter) &&
-    (!latestStatusFilter || String(row.status || "Open") === latestStatusFilter) &&
-    (!latestVerdictFilter || String(row.verdict || "") === latestVerdictFilter)
-  ).sort((a, b) => {
+  const latestFindings = latestFindingBase.filter(row => {
+    const reported = String(row.publishedDate || row.reportedDate || "").slice(0, 10);
+    return (!latestTeamFilter || String(row.teamId || "") === latestTeamFilter) &&
+      (!latestProductFilter || String(row.product || "") === latestProductFilter) &&
+      (!latestStatusFilter || String(row.status || "Open") === latestStatusFilter) &&
+      (!latestVerdictFilter || String(row.verdict || "") === latestVerdictFilter) &&
+      (!latestDateFrom || (reported && reported >= latestDateFrom)) &&
+      (!latestDateTo || (reported && reported <= latestDateTo));
+  }).sort((a, b) => {
     const [field, direction] = latestSort.split("-");
     let comparison = 0;
     if (field === "updated") comparison = (Date.parse(a.updatedAt || "") || 0) - (Date.parse(b.updatedAt || "") || 0);
+    else if (field === "reported") comparison = (Date.parse(a.publishedDate || a.reportedDate || "") || 0) - (Date.parse(b.publishedDate || b.reportedDate || "") || 0);
     else if (field === "product") comparison = String(a.product || "").localeCompare(String(b.product || ""));
     else if (field === "team") comparison = String(a.teamName || teamName(a.teamId)).localeCompare(String(b.teamName || teamName(b.teamId)));
     else if (field === "status") comparison = String(a.status || "Open").localeCompare(String(b.status || "Open"));
@@ -715,27 +721,30 @@ function DashboardPage({ user, onNavigate }) {
             <label>Product <select value={latestProductFilter} onChange={event => setLatestProductFilter(event.target.value)}><option value="">All products</option>{latestProducts.map(product => <option key={product} value={product}>{product}</option>)}</select></label>
             <label>Action status <select value={latestStatusFilter} onChange={event => setLatestStatusFilter(event.target.value)}><option value="">All statuses</option>{latestStatuses.map(status => <option key={status} value={status}>{status}</option>)}</select></label>
             <label>Verdict <select value={latestVerdictFilter} onChange={event => setLatestVerdictFilter(event.target.value)}><option value="">All verdicts</option>{latestVerdicts.map(verdict => <option key={verdict} value={verdict}>{verdict}</option>)}</select></label>
+            <label>Reported from <input type="date" value={latestDateFrom} max={latestDateTo || undefined} onChange={event => setLatestDateFrom(event.target.value)} /></label>
+            <label>Reported to <input type="date" value={latestDateTo} min={latestDateFrom || undefined} onChange={event => setLatestDateTo(event.target.value)} /></label>
             <label>Sort by <select value={latestSort} onChange={event => setLatestSort(event.target.value)}>
               <option value="updated-desc">Recently updated</option><option value="updated-asc">Oldest updated</option>
+              <option value="reported-desc">Reported date: Newest first</option><option value="reported-asc">Reported date: Oldest first</option>
               <option value="severity-desc">Severity: High to low</option><option value="severity-asc">Severity: Low to high</option>
               <option value="product-asc">Product: A–Z</option><option value="product-desc">Product: Z–A</option>
               <option value="team-asc">Team: A–Z</option><option value="team-desc">Team: Z–A</option>
               <option value="status-asc">Status: A–Z</option><option value="cve-asc">CVE: A–Z</option>
             </select></label>
-            <button className="legacy-link-button" type="button" onClick={() => { setLatestTeamFilter(""); setLatestProductFilter(""); setLatestStatusFilter(""); setLatestVerdictFilter(""); setLatestSort("updated-desc"); }}>Clear filters</button>
+            <button className="legacy-link-button" type="button" onClick={() => { setLatestTeamFilter(""); setLatestProductFilter(""); setLatestStatusFilter(""); setLatestVerdictFilter(""); setLatestDateFrom(""); setLatestDateTo(""); setLatestSort("updated-desc"); }}>Clear filters</button>
             <span className="legacy-updated-label">{latestFindings.length} finding(s)</span>
           </div>
-          {latestFindings.length ? <div className="table-scroll"><table className="legacy-table"><thead><tr><th>CVE</th><th>Component</th><th>Product</th><th>Verdict</th><th>Team</th><th>Action status</th><th>Latest comment</th><th>Updated</th><th>Audit history</th></tr></thead><tbody>
+          {latestFindings.length ? <div className="table-scroll"><table className="legacy-table"><thead><tr><th>CVE</th><th>Component</th><th>Product</th><th>Reported date</th><th>Severity</th><th>Verdict</th><th>Team</th><th>Action status</th><th>Latest comment</th><th>Updated</th><th>Audit history</th></tr></thead><tbody>
             {latestFindings.map(row => {
               const expanded = expandedFindingId === row.id;
               const history = historyByFinding[row.id] || [];
               return <Fragment key={row.id}>
                 <tr><td><button className="legacy-link-button" type="button" onClick={() => onNavigate("results")}>{row.cve || row.advisoryId || "—"}</button></td>
-                  <td>{row.component || "—"}</td><td>{row.product || "—"}</td><td><StatusPill value={row.verdict} /></td><td>{row.teamName || teamName(row.teamId)}</td>
+                  <td>{row.component || "—"}</td><td>{row.product || "—"}</td><td>{row.publishedDate || row.reportedDate ? formatDate(row.publishedDate || row.reportedDate).split(",")[0] : "—"}</td><td>{row.severity || "—"}</td><td><StatusPill value={row.verdict} /></td><td>{row.teamName || teamName(row.teamId)}</td>
                   <td><StatusPill value={row.status || "Open"} /></td><td>{row.notes || "—"}</td><td>{formatDate(row.updatedAt)}</td>
                   <td><button className="legacy-link-button" type="button" aria-expanded={expanded} onClick={() => toggleFindingHistory(row)}>{expanded ? "Hide history" : "View history"}</button></td>
                 </tr>
-                {expanded && <tr key={row.id + "-audit"} className="legacy-history-row"><td colSpan={9}>
+                {expanded && <tr key={row.id + "-audit"} className="legacy-history-row"><td colSpan={11}>
                   <section className="legacy-history-expanded" aria-label={"Audit history for " + (row.cve || row.advisoryId || row.id)}>
                     <div className="legacy-history-heading"><div><strong>Remediation audit history · {row.cve || row.advisoryId || row.id}</strong><p>Ownership, status, comments and patch changes recorded for this finding.</p></div>
                       <span className="legacy-history-current">Current status <StatusPill value={row.status || "Open"} /></span>
