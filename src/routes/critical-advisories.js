@@ -134,6 +134,7 @@ function createCriticalCase({ advisory={}, db={}, user={}, crypto, timeZone='Asi
     status:matches.length?'Impact assessment required':'Impact assessment required',
     impactStatus:matches.length?'Suspected':'Unknown',
     responsePath:signals.high?'High exploitability':'Critical CVSS / low exploitability',
+    deployment:productEntries.some(entry=>entry.deployment==='Cloud')&&productEntries.some(entry=>entry.deployment==='On-premise')?'Both':productEntries.some(entry=>entry.deployment==='Cloud')?'Cloud':productEntries.some(entry=>entry.deployment==='On-premise')?'On-premise':'Unknown',
     teamIds,
     teamId:teamIds.length===1?teamIds[0]:'',
     assignedTo:matches.find(match=>match.spocId)?.spocId || '',
@@ -159,6 +160,20 @@ function createCriticalCase({ advisory={}, db={}, user={}, crypto, timeZone='Asi
   return { item, created:true };
 }
 
+function discoverCriticalCases({ db, crypto, user={id:'system',displayName:'System'}, timeZone='Asia/Kolkata' }) {
+  const candidates=(db.advisories||[]).filter(row=>{
+    const score=numberOrNull(row.cvss??row.cvssScore??row.baseScore);
+    return score!==null&&score>=CRITICAL_CVSS;
+  });
+  let created=0,existing=0;
+  const ids=[];
+  for(const advisory of candidates){
+    const result=createCriticalCase({advisory,db,user,crypto,timeZone});
+    if(result.created){created++;ids.push(result.item.id);}else existing++;
+  }
+  return {created,existing,scanned:candidates.length,ids};
+}
+
 function visibleToUser(item, user, isCrossTeamUser, userTeamSet) {
   if (isCrossTeamUser(user)) return true;
   const allowed = userTeamSet(user);
@@ -175,23 +190,16 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
   if (u.pathname === '/api/critical-advisories/discover' && req.method === 'POST') {
     if (!requireRole(a,res,['admin','superadmin','analyst'])) return true;
     const timeZone = process.env.CRITICAL_ADVISORY_TIME_ZONE || 'Asia/Kolkata';
-    const candidates = (db.advisories || []).filter(row => {
-      const score = numberOrNull(row.cvss ?? row.cvssScore ?? row.baseScore);
-      return score !== null && score >= CRITICAL_CVSS;
-    });
-    let created=0, existing=0;
-    const discovered=[];
-    for (const advisory of candidates) {
-      const result=createCriticalCase({advisory,db,user:a.user,crypto,timeZone});
-      if (result.created) { created++; discovered.push(result.item.id); } else existing++;
-    }
-    if (created) saveDb();
-    return send(res,200,{ok:true,created,existing,scanned:candidates.length,ids:discovered});
+    const result=discoverCriticalCases({db,crypto,user:a.user,timeZone});
+    if (result.created) saveDb();
+    return send(res,200,{ok:true,...result});
   }
 
   if (u.pathname === '/api/critical-advisories' && req.method === 'POST') {
     if (!requireRole(a,res,['admin','superadmin','analyst'])) return true;
     const payload=await body(req);
+    const teamId=text(payload.teamId);
+    if (teamId && !teams.some(team => String(team.id) === teamId)) return send(res,400,{error:'Selected team does not exist.'});
     const advisory={
       cve:payload.cve,component:payload.component,title:payload.title,cvss:payload.cvss,epss:payload.epss,
       kev:payload.kev===true,vendorExploited:payload.vendorExploited===true,publicExploit:payload.publicExploit===true,
@@ -201,8 +209,6 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
       const result=createCriticalCase({advisory,db,user:a.user,crypto,timeZone:process.env.CRITICAL_ADVISORY_TIME_ZONE||'Asia/Kolkata'});
       if (!result.created) return send(res,409,{error:'A critical advisory case already exists for this CVE.',item:result.item});
       const item=result.item;
-      const teamId=text(payload.teamId);
-      if (teamId && !teams.some(team=>String(team.id)===teamId)) return send(res,400,{error:'Selected team does not exist.'});
       if (teamId) { item.teamId=teamId; item.teamIds=[...new Set([...(item.teamIds||[]),teamId])]; }
       if (payload.assignedTo) item.assignedTo=text(payload.assignedTo);
       if (payload.deployment && ['Cloud','On-premise','Both','Unknown'].includes(payload.deployment)) {
@@ -262,5 +268,5 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
 
 module.exports = {
   CRITICAL_CVSS, MILESTONES, normalizeClockStart, resolveT0, buildMilestones,
-  exploitabilitySignals, inventoryMatches, createCriticalCase, handleCriticalAdvisoryRoutes
+  exploitabilitySignals, inventoryMatches, createCriticalCase, discoverCriticalCases, handleCriticalAdvisoryRoutes
 };
