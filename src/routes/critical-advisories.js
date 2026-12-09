@@ -511,7 +511,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
     }
     if(!track)return send(res,404,{error:'This deployment track does not exist.'});
     if(!isCrossTeamUser(a.user)&&!userTeamSet(a.user).has(String(track.teamId||'')))return send(res,403,{error:'You can only update deployment tracks assigned to your team.'});
-    const allowed=['teamId','assignedTo','impactStatus','status','affectedVersions','fixedVersion','workaround','engineeringAssessment','products','productAssignments'];
+    const allowed=['impactStatus','status','affectedVersions','fixedVersion','workaround','engineeringAssessment'];
     for(const key of allowed)if(payload[key]!==undefined){const value=payload[key];
       if(key==='teamId'&&value&&!teams.some(team=>String(team.id)===String(value)))return send(res,400,{error:'Selected team does not exist.'});
       if(key==='teamId'&&value&&!isCrossTeamUser(a.user)&&!userTeamSet(a.user).has(String(value)))return send(res,403,{error:'You can only assign a deployment to your assigned team.'});
@@ -636,7 +636,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
     if (req.method==='PUT' && !match[2]) {
       if (!requireRole(a,res,['admin','superadmin','analyst'])) return true;
       const payload=await body(req);
-      const allowedFields=['status','impactStatus','teamId','assignedTo','engineeringAssessment','engineeringEta','affectedVersions','reachable','patchPath','workaround','fixedVersionCloud','fixedVersionOnPrem','internalNotes','cloudStatus','onPremStatus','deployment','onPremComponentType','approvalTracking','communicationTracking'];
+      const allowedFields=['status','impactStatus','engineeringAssessment','engineeringEta','affectedVersions','reachable','patchPath','workaround','fixedVersionCloud','fixedVersionOnPrem','internalNotes','cloudStatus','onPremStatus','onPremComponentType','approvalTracking','communicationTracking'];
       const updates={};
       for (const key of allowedFields) if (payload[key]!==undefined) {
         let value=payload[key];
