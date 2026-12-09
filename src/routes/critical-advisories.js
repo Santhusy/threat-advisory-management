@@ -135,6 +135,13 @@ function inventoryMatches(db, advisory) {
   }).map(({item,source})=>({...item,criticalDeploymentScopes:inventoryDeploymentScopes(item,source)}));
 }
 
+function eligibleInventoryTeamIds(db={}) {
+  const ids=new Set();
+  for(const item of db.inventory||[])if(text(item.teamId)&&inventoryDeploymentScopes(item,'inventory').length)ids.add(String(item.teamId));
+  for(const item of db.onPremInventory||[])if(text(item.teamId)&&inventoryDeploymentScopes(item,'onPremInventory').length)ids.add(String(item.teamId));
+  return ids;
+}
+
 function nextPublicAdvisoryId(db,date=new Date(),timeZone='Asia/Kolkata') {
  const year=localParts(date,timeZone).year,prefix=(text(process.env.PUBLIC_ADVISORY_ID_PREFIX)||'42G')+'-'+year+'-';
  db.criticalAdvisorySettings=db.criticalAdvisorySettings||{lastIssuedNumberByYear:{}};
@@ -320,13 +327,13 @@ function discoverCriticalCases({ db, crypto, user={id:'system',displayName:'Syst
   return {created,existing,updated,unmatched,scanned:candidates.length,ids};
 }
 
-function visibleToUser(item, user, isCrossTeamUser, userTeamSet, teams=[]) {
+function visibleToUser(item, user, isCrossTeamUser, userTeamSet, teams=[], db={}) {
   if (isCrossTeamUser(user)) return true;
-  const entitled = new Set((teams||[]).filter(team=>team.criticalAdvisoryAccess===true).map(team=>String(team.id)));
-  const allowed = new Set([...userTeamSet(user)].filter(teamId=>entitled.has(String(teamId))));
+  const eligible=eligibleInventoryTeamIds(db);
+  const allowed=new Set([...userTeamSet(user)].map(String).filter(teamId=>eligible.has(teamId)));
   const tracks=item.deploymentTracks||[];
-  const ownedTeams=[...(item.teamIds||[]),item.teamId,...tracks.map(track=>track.teamId)].filter(Boolean).map(String);
-  return ownedTeams.some(teamId=>allowed.has(teamId)) || tracks.some(track=>allowed.has(String(track.teamId||'')) && String(track.assignedTo||'')===String(user.id));
+  const ownedTeams=[...(item.teamIds||[]),item.teamId,...tracks.map(track=>track.teamId),...(item.products||[]).map(row=>row.teamId)].filter(Boolean).map(String);
+  return ownedTeams.some(teamId=>allowed.has(teamId));
 }
 
 
@@ -370,7 +377,7 @@ function onPremEmailReadyToSend(item){return Boolean(item.onPremEmail?.artChecke
 async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,db,teams,crypto,saveDb,isCrossTeamUser,userTeamSet, users=[],sendApplicationEmail,smtpIsConfigured }) {
   const criticalPath=u.pathname.startsWith('/api/critical-advisories')||u.pathname.startsWith('/api/critical-advisory-settings');
   const adminAccess=isCrossTeamUser(a.user);
-  const entitledTeamIds=new Set((teams||[]).filter(team=>team.criticalAdvisoryAccess===true).map(team=>String(team.id)));
+  const entitledTeamIds=eligibleInventoryTeamIds(db);
   const userHasCriticalAccess=[...userTeamSet(a.user)].some(teamId=>entitledTeamIds.has(String(teamId)));
   if(criticalPath&&!adminAccess&&!userHasCriticalAccess)return send(res,403,{error:'Your team has not been granted Critical Advisory Management access. Contact an administrator.'});
 
@@ -408,10 +415,10 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
       if(item.products)for(const product of item.products)if(product.deployment==='Cloud')product.deployment='SaaS';
     }
     if(migrated)saveDb();
-    const crossTeam=isCrossTeamUser(a.user),entitledTeamIds=new Set((teams||[]).filter(team=>team.criticalAdvisoryAccess===true).map(team=>String(team.id))),allowed=new Set([...userTeamSet(a.user)].filter(teamId=>entitledTeamIds.has(String(teamId))));
-    const items = (db.criticalAdvisories || []).filter(item => visibleToUser(item,a.user,isCrossTeamUser,userTeamSet,teams)).map(item=>{
+    const crossTeam=isCrossTeamUser(a.user),entitledTeamIds=eligibleInventoryTeamIds(db),allowed=new Set([...userTeamSet(a.user)].map(String).filter(teamId=>entitledTeamIds.has(teamId)));
+    const items = (db.criticalAdvisories || []).filter(item => visibleToUser(item,a.user,isCrossTeamUser,userTeamSet,teams,db)).map(item=>{
       if(crossTeam)return {...item,assignedToName:users.find(person=>person.id===item.assignedTo)?.displayName||users.find(person=>person.id===item.assignedTo)?.username||''};
-      const tracks=(item.deploymentTracks||[]).filter(track=>allowed.has(String(track.teamId||''))||String(track.assignedTo||'')===String(a.user.id));
+      const tracks=(item.deploymentTracks||[]).filter(track=>allowed.has(String(track.teamId||'')));
       const inventoryProducts=(item.products||[]).filter(product=>allowed.has(String(product.teamId||'')));
       const teamIds=[...new Set(tracks.map(track=>String(track.teamId||'')).filter(Boolean))];
       return {...item,deploymentTracks:tracks,products:inventoryProducts,teamIds,teamId:teamIds.length===1?teamIds[0]:'',assignedToName:users.find(person=>person.id===item.assignedTo)?.displayName||users.find(person=>person.id===item.assignedTo)?.username||''};
@@ -462,7 +469,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
   if(trackMatch&&(req.method==='POST'||req.method==='PUT')){
     const item=(db.criticalAdvisories||[]).find(row=>String(row.id)===decodeURIComponent(trackMatch[1]));
     if(!item)return send(res,404,{error:'Critical advisory case not found.'});
-    if(!visibleToUser(item,a.user,isCrossTeamUser,userTeamSet,teams))return send(res,403,{error:'You do not have access to this critical advisory case.'});
+    if(!visibleToUser(item,a.user,isCrossTeamUser,userTeamSet,teams,db))return send(res,403,{error:'You do not have access to this critical advisory case.'});
     if(!requireRole(a,res,['admin','superadmin','analyst']))return true;
     const scope=trackMatch[2],payload=await body(req);
     item.deploymentTracks=Array.isArray(item.deploymentTracks)?item.deploymentTracks:[];
@@ -518,7 +525,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
   if(actionMatch){
    const item=(db.criticalAdvisories||[]).find(row=>String(row.id)===decodeURIComponent(actionMatch[1]));
    if(!item)return send(res,404,{error:'Critical advisory case not found.'});
-   if(!visibleToUser(item,a.user,isCrossTeamUser,userTeamSet,teams))return send(res,403,{error:'You do not have access to this critical advisory case.'});
+   if(!visibleToUser(item,a.user,isCrossTeamUser,userTeamSet,teams,db))return send(res,403,{error:'You do not have access to this critical advisory case.'});
    const action=actionMatch[2];
    if(req.method==='PUT'&&action==='approver-assignments'){
     if(!requireRole(a,res,['admin']))return true;
@@ -610,7 +617,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
   if (match) {
     const item=(db.criticalAdvisories||[]).find(row=>String(row.id)===decodeURIComponent(match[1]));
     if (!item) return send(res,404,{error:'Critical advisory case not found.'});
-    if (!visibleToUser(item,a.user,isCrossTeamUser,userTeamSet,teams)) return send(res,403,{error:'You do not have access to this critical advisory case.'});
+    if (!visibleToUser(item,a.user,isCrossTeamUser,userTeamSet,teams,db)) return send(res,403,{error:'You do not have access to this critical advisory case.'});
     if (req.method==='PUT' && !match[2]) {
       if (!requireRole(a,res,['admin','superadmin','analyst'])) return true;
       const payload=await body(req);
