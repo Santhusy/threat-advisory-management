@@ -52,7 +52,11 @@ See [POSTGRESQL_MIGRATION.md](POSTGRESQL_MIGRATION.md) for the migration, verifi
 
 ## Application capabilities
 
-The React application includes the dashboard, Product Management with Product Inventory and bulk CSV import, Threat Intelligence source controls and feed refresh, paginated Impact Results, Remediation audit history and reminders, Reports, and Administration for users, teams and Super Admin configuration. Dashboard refresh uses the bounded `/api/dashboard-summary` endpoint rather than downloading the full workspace on each poll.
+The React application includes the dashboard, Product Management with Product Inventory and bulk CSV import, Threat Intelligence source controls and feed refresh, paginated Impact Results, Critical Advisory Management, Remediation audit history and reminders, Reports, and Administration for users, teams and Super Admin configuration. Dashboard refresh uses the bounded `/api/dashboard-summary` endpoint rather than downloading the full workspace on each poll.
+
+### Critical Advisory Management
+
+Critical Advisory Management automatically creates cases for feed advisories with CVSS 9.0 or higher, matches components against Product Inventory, assigns the matching team/SPOC, evaluates exploitability signals (CISA KEV, EPSS >= 10%, vendor-confirmed exploitation, or public exploit), and tracks the Critical Clock milestones. The overnight 08:00 start uses `CRITICAL_ADVISORY_TIME_ZONE`; the default is `Asia/Kolkata`. Set this environment variable to the organisation's agreed time zone if different. The module stores its cases in the existing workspace state and PostgreSQL persistence. Jira and Google Chat integrations are not included.
 
 ## Change guidelines
 
