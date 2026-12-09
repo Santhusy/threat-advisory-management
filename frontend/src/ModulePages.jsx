@@ -2138,7 +2138,6 @@ function CriticalAdvisoryPage({ user }) {
   const [items,setItems]=useState([]);
   const [teams,setTeams]=useState([]);
   const [users,setUsers]=useState([]);
-  const [subscriptions,setSubscriptions]=useState([]);
   const [advisorySettings,setAdvisorySettings]=useState({year:new Date().getFullYear(),lastIssuedNumber:0,nextAdvisoryId:''});
   const [selectedId,setSelectedId]=useState('');
   const [searchTerm,setSearchTerm]=useState('');
@@ -2160,11 +2159,10 @@ function CriticalAdvisoryPage({ user }) {
   const load=useCallback(async()=>{
     setLoading(true);setError('');
     try {
-      const [caseData,teamData,userData,subscriptionData,settingsData]=await Promise.all([api('/api/critical-advisories'),api('/api/teams'),['admin','superadmin'].includes(String(user?.role||'').toLowerCase())?api('/api/users').catch(()=>({users:[]})):Promise.resolve({users:[]}),api('/api/critical-advisory-subscriptions'),api('/api/critical-advisory-settings')]);
+      const [caseData,teamData,userData,settingsData]=await Promise.all([api('/api/critical-advisories'),api('/api/teams'),['admin','superadmin'].includes(String(user?.role||'').toLowerCase())?api('/api/users').catch(()=>({users:[]})):Promise.resolve({users:[]}),api('/api/critical-advisory-settings')]);
       setItems(Array.isArray(caseData.items)?caseData.items:[]);
       setTeams(Array.isArray(teamData.teams)?teamData.teams:[]);
       setUsers(Array.isArray(userData.users)?userData.users:[]);
-      setSubscriptions(Array.isArray(subscriptionData.items)?subscriptionData.items:[]);
       setAdvisorySettings(settingsData||{year:new Date().getFullYear(),lastIssuedNumber:0,nextAdvisoryId:''});
     } catch(requestError) { setError(shortError(requestError)); }
     finally { setLoading(false); }
@@ -2244,12 +2242,6 @@ function CriticalAdvisoryPage({ user }) {
   async function saveAdvisorySequence(event) {
     event.preventDefault();setBusy(true);setError('');setNotice('');
     try {const result=await api('/api/critical-advisory-settings',{method:'PUT',body:{lastIssuedNumber:Number(advisorySettings.lastIssuedNumber)}});setAdvisorySettings(result);setNotice('Public advisory ID sequence updated. Next ID: '+result.nextAdvisoryId);}
-    catch(requestError){setError(shortError(requestError));}
-    finally{setBusy(false);}
-  }
-  async function saveSubscriptions(event) {
-    event.preventDefault();setBusy(true);setError('');setNotice('');
-    try {const result=await api('/api/critical-advisory-subscriptions',{method:'PUT',body:{items:subscriptions}});setSubscriptions(result.items||[]);setNotice('Source subscription owners and settings saved.');}
     catch(requestError){setError(shortError(requestError));}
     finally{setBusy(false);}
   }
@@ -2360,17 +2352,7 @@ function CriticalAdvisoryPage({ user }) {
         <div className="field-wide module-form-actions"><button type="submit" className="primary-button" disabled={busy}>Save advisory sequence</button></div>
       </form>
     </Card>}
-    {subscriptions.length>0&&<Card title="Required threat source subscriptions" description="Track the subscriptions required by the Critical Advisory Playbook. These entries record ownership; external vendor subscriptions are managed by the named teams.">
-      {['admin','superadmin'].includes(String(user?.role||'').toLowerCase())?<form className="critical-subscription-grid" onSubmit={saveSubscriptions}>
-        {subscriptions.map((item,index)=><div className="critical-subscription-card" key={item.id}>
-          <div className="critical-document-heading"><strong>{item.source}</strong><label className="inline-check"><input type="checkbox" checked={item.enabled} onChange={e=>setSubscriptions(current=>current.map((row,i)=>i===index?{...row,enabled:e.target.checked}:row))}/> Subscribed / active</label></div>
-          <p>{item.subscription}</p>
-          <Field label="Owner"><input value={item.owner||''} onChange={e=>setSubscriptions(current=>current.map((row,i)=>i===index?{...row,owner:e.target.value}:row))}/></Field>
-          <Field label="Notes"><input value={item.notes||''} onChange={e=>setSubscriptions(current=>current.map((row,i)=>i===index?{...row,notes:e.target.value}:row))}/></Field>
-        </div>)}
-        <div className="field-wide module-form-actions"><button type="submit" className="primary-button" disabled={busy}>Save source ownership</button></div>
-      </form>:<div className="critical-subscription-grid">{subscriptions.map(item=><div className="critical-subscription-card" key={item.id}><div className="critical-document-heading"><strong>{item.source}</strong><StatusTag value={item.enabled?'Subscribed':'Not confirmed'}/></div><p>{item.subscription}</p><small>Owner: {item.owner||'Unassigned'}</small></div>)}</div>}
-    </Card>}
+
 
     {selected&&<Card title={selected.cve+' — Case details'} description={selected.component||selected.title}
       actions={<button type="button" className="secondary-button" onClick={()=>setSelectedId('')}>Close details</button>}>
