@@ -2,7 +2,7 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const crypto=require('node:crypto');
-const {createCriticalCase,discoverCriticalCases,normalizeClockStart,resolveT0,normalizeEpss,exploitabilitySignals,buildMilestones,nextMondayAtNine,makeAdvisoryDraft,allApprovalsApproved}=require('../src/routes/critical-advisories');
+const {createCriticalCase,discoverCriticalCases,normalizeClockStart,resolveT0,normalizeEpss,exploitabilitySignals,buildMilestones,nextMondayAtNine,nextPublicAdvisoryId,makeAdvisoryDraft,allApprovalsApproved}=require('../src/routes/critical-advisories');
 
 test('critical case creation enforces CVSS 9.0 threshold and matches inventory',()=>{
  const db={inventory:[{id:'inv-1',product:'Console',component:'Node.js',version:'20.1',teamId:'team-a',spocId:'user-a'}],onPremInventory:[],criticalAdvisories:[]};
@@ -99,4 +99,30 @@ test('public advisory template excludes internal notes and approval requires bot
  assert.equal(allApprovalsApproved(caseItem,'advisory'),true);
  caseItem.publication.approvals.marketing.decision='Rejected';
  assert.equal(allApprovalsApproved(caseItem,'advisory'),false);
+});
+
+test('public advisory IDs increment within the year',()=>{
+ const db={criticalAdvisories:[{publicAdvisoryId:'42G-2026-004'},{publicAdvisoryId:'42G-2025-099'}]};
+ assert.equal(nextPublicAdvisoryId(db,new Date('2026-12-09T00:00:00.000Z')),'42G-2026-005');
+ assert.equal(nextPublicAdvisoryId({criticalAdvisories:[]},new Date('2027-01-01T00:00:00.000Z')),'42G-2027-001');
+});
+
+test('low-exploitability cases defer public page stages while preserving the 14-day fix',()=>{
+ const steps=buildMilestones('2026-12-09T02:30:00.000Z',true,{deployment:'Cloud',highExploitability:false,timeZone:'Asia/Kolkata'});
+ for(const id of ['under-investigation','impact-status','saas-mitigation','saas-fix'])assert.equal(steps.find(step=>step.id===id).status,'Not applicable');
+ assert.equal(steps.find(step=>step.id==='low-exploitability-fix').dueAt,'2026-12-23T02:30:00.000Z');
+});
+
+test('public advisory products are scoped to the deployment being published',()=>{
+ const item={publicAdvisoryId:'42G-2026-001',cve:'CVE-2026-5555',component:'Node.js',cvss:9.8,createdAt:'2026-12-09T00:00:00.000Z',products:[{product:'SureMDM Cloud',version:'1',deployment:'Cloud'},{product:'SureMDM On-premise',version:'2',deployment:'On-premise'}]};
+ const draft=makeAdvisoryDraft(item,'Affected',{deploymentScope:'Cloud'},'2026-12-09T01:00:00.000Z');
+ assert.equal(draft.products,'SureMDM Cloud 1 Cloud');
+ assert.equal(draft.customerAction,'No customer action required at this time.');
+});
+
+test('on-premise email approval requires all four reviewers',()=>{
+ const item={onPremEmail:{approvals:{engineeringSPOCHead:{decision:'Approved'},productHead:{decision:'Approved'},marketing:{decision:'Approved'},legal:{decision:'Rejected'}}}};
+ assert.equal(allApprovalsApproved(item,'onprem-email'),false);
+ item.onPremEmail.approvals.legal.decision='Approved';
+ assert.equal(allApprovalsApproved(item,'onprem-email'),true);
 });
