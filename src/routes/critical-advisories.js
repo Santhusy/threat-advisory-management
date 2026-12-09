@@ -433,6 +433,22 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
     if(!item.publicAdvisoryId){try{item.publicAdvisoryId=nextPublicAdvisoryId(db,new Date(),process.env.CRITICAL_ADVISORY_TIME_ZONE||'Asia/Kolkata');}catch(error){return send(res,409,{error:error.message});}}
     try{item.publication=makeAdvisoryDraft(item,status,payload,new Date().toISOString());item.publication.draftedBy=a.user.displayName||a.user.username||a.user.id;item.publication.approvals={};item.publication.published=false;item.publication.publishedAt=null;item.updatedAt=new Date().toISOString();item.events.unshift({id:crypto.randomUUID(),type:'Advisory draft created',message:'Public advisory draft created: '+status,createdAt:item.updatedAt,actor:item.publication.draftedBy});saveDb();return send(res,200,{ok:true,item})}catch(error){return send(res,400,{error:error.message})}
    }
+   if(req.method==='POST'&&action==='escalate'){
+    if(!requireRole(a,res,['admin','analyst']))return true;
+    const assignedId=item.approvalAssignments?.engineeringSPOCHead;
+    const engineer=users.find(user=>String(user.id)===String(assignedId)&&user.active!==false);
+    if(!engineer||!text(engineer.email))return send(res,409,{error:'Assign an active Engineering SPOC head with a valid email address before escalating.'});
+    if(typeof smtpIsConfigured!=='function'||!smtpIsConfigured())return send(res,503,{error:'SMTP is not configured. Configure application email before sending an Engineering escalation.'});
+    const payload=await body(req),reason=text(payload.reason)||'Engineering impact assessment requires escalation or an updated ETA.';
+    const subject='Critical advisory escalation: '+item.cve+' · '+item.component;
+    const message=['Hello '+(engineer.displayName||engineer.username||'Engineering SPOC head')+',','', 'The following critical advisory requires Engineering attention.','', 'CVE: '+item.cve,'Component: '+(item.component||'Not specified'),'CVSS: '+item.cvss,'Exploitability: '+(item.highExploitability?'High':'Standard'),'T0: '+item.t0At,'Critical Clock start: '+item.clockStartAt,'Engineering ETA: '+(item.engineeringEta||'Not recorded'),'Reason: '+reason,'', 'Please review the impact assessment and update the Engineering ETA and findings in Threavise.'].join('\\n');
+    try{
+      await sendApplicationEmail(engineer.email,subject,message);
+      item.escalationStatus='Escalated';item.escalatedAt=new Date().toISOString();item.escalatedTo=engineer.email;item.escalationReason=reason;
+      item.updatedAt=item.escalatedAt;item.events.unshift({id:crypto.randomUUID(),type:'Engineering escalation sent',message:'Escalation email sent to the assigned Engineering SPOC head.',createdAt:item.updatedAt,actor:a.user.displayName||a.user.username||a.user.id});saveDb();
+      return send(res,200,{ok:true,item});
+    }catch(error){return send(res,502,{error:'Engineering escalation email failed: '+String(error.message||error).slice(0,300)});}
+   }
    if(req.method==='POST'&&action==='onprem-email/draft'){
     if(!['admin','superadmin'].includes(a.user.role)&&item.approvalAssignments?.onPremSender!==a.user.id)return send(res,403,{error:'Only the assigned On-prem team / Tech Support drafter, Admin or Super Admin can create this email.'});
     if(!['On-premise','Both'].includes(item.deployment))return send(res,409,{error:'This case does not include an On-premise deployment.'});
@@ -479,8 +495,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
    if(req.method==='POST'&&action==='onprem-email/send'){
     if(!['admin','superadmin'].includes(a.user.role)&&item.approvalAssignments?.onPremSender!==a.user.id)return send(res,403,{error:'Only the assigned On-prem team / Tech Support sender, Admin or Super Admin can send this email.'});
     if(!item.onPremEmail)return send(res,409,{error:'Create the customer email draft first.'});
-    if(!item.onPremEmail.artCheckedAt)return send(res,409,{error:'ART must complete the customer email review before sending.'});
-    if(!distinctEmailApprovers(item.approvalAssignments)||!allApprovalsApproved(item,'onprem-email'))return send(res,409,{error:'Four distinct assigned reviewers (Engineering SPOC head, Product head, Marketing and Legal) must approve the customer email.'});
+    if(!onPremEmailReadyToSend(item))return send(res,409,{error:'ART must complete the email review and four distinct assigned reviewers (Engineering SPOC head, Product head, Marketing and Legal) must approve the customer email.'});
     if(item.onPremEmail.sentAt)return send(res,409,{error:'This customer email has already been sent.'});
     if(typeof smtpIsConfigured!=='function'||!smtpIsConfigured())return send(res,503,{error:'SMTP is not configured. You can copy the approved draft and record manual sending instead.'});
     const payload=await body(req),bcc=[...new Set((Array.isArray(payload.bccRecipients)?payload.bccRecipients:String(payload.bccRecipients||'').split(/[;,\\n]+/)).map(value=>text(value).toLowerCase()).filter(Boolean))];
@@ -494,7 +509,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
    if(req.method==='POST'&&action==='onprem-email/mark-sent'){
     if(!['admin','superadmin'].includes(a.user.role)&&item.approvalAssignments?.onPremSender!==a.user.id)return send(res,403,{error:'Only the assigned On-prem team / Tech Support sender, Admin or Super Admin can record manual delivery.'});
     if(!item.onPremEmail)return send(res,409,{error:'Create the customer email draft first.'});
-    if(!allApprovalsApproved(item,'onprem-email'))return send(res,409,{error:'Engineering SPOC head, Product head, Marketing and Legal approvals are required.'});
+    if(!onPremEmailReadyToSend(item))return send(res,409,{error:'ART must complete the email review and four distinct assigned reviewers (Engineering SPOC head, Product head, Marketing and Legal) must approve the customer email.'});
     const payload=await body(req);if(payload.confirmSent!==true)return send(res,400,{error:'Confirm that the customer email was sent.'});
     item.onPremEmail.sentAt=new Date().toISOString();item.onPremEmail.sentBy=a.user.displayName||a.user.username||a.user.id;item.onPremStatus=item.onPremComponentType==='customer-managed'?'Customer action required (On-premise)':'Fix Available (On-premise)';item.updatedAt=item.onPremEmail.sentAt;item.events.unshift({id:crypto.randomUUID(),type:'On-premise email sent',message:'Customer communication recorded as sent.',createdAt:item.updatedAt,actor:item.onPremEmail.sentBy});saveDb();return send(res,200,{ok:true,item});
    }
