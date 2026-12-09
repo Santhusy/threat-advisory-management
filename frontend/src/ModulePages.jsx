@@ -2315,7 +2315,7 @@ function CriticalAdvisoryPage({ user }) {
   const onPremApprovalIds=['engineeringSPOCHead','productHead','marketing','legal'].map(role=>selected?.approvalAssignments?.[role]).filter(Boolean);
   const hasFourDistinctOnPremApprovers=onPremApprovalIds.length===4&&new Set(onPremApprovalIds).size===4;
   const onPremEmailApproved=hasFourDistinctOnPremApprovers&&Boolean(selected?.onPremEmail?.artCheckedAt)&&['engineeringSPOCHead','productHead','marketing','legal'].every(role=>selected?.onPremEmail?.approvals?.[role]?.decision==='Approved');
-  const canDraftOnPrem=canSendCustomerEmail;
+  const canDraftOnPrem=canSendCustomerEmail&&(['Fix Available (On-premise)','Customer action required (On-premise)','Fix available'].includes(String(selected?.onPremStatus||''))||['Fix Available (On-premise)','Customer action required (On-premise)'].includes(String(selected?.status||'')));
   const canPublishAdvisory=canEdit(user)||user?.role==='superadmin'||selected?.approvalAssignments?.marketing===user?.id;
   const approvalButton=(type,role)=> {
     const doc=type==='advisory'?selected?.publication:selected?.onPremEmail;
