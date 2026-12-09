@@ -13,6 +13,7 @@ test('critical case creation enforces CVSS 9.0 threshold and matches inventory',
  assert.equal(result.item.teamId,'team-a');
  assert.equal(result.item.assignedTo,'user-a');
  assert.equal(result.item.highExploitability,true);
+ assert.equal(result.item.warRoomStatus,'Required');
  assert.equal(result.item.milestones.length,8);
 });
 
@@ -141,6 +142,7 @@ test('automatic discovery refreshes existing EPSS and KEV data and upgrades the 
  const created=createCriticalCase({advisory:initial,db,crypto});
  assert.equal(created.item.highExploitability,false);
  assert.equal(created.item.responsePath,'Standard response (P2 priority; no war room)');
+ assert.equal(created.item.warRoomStatus,'Not required');
  db.advisories=[{...initial,epss:'45%',kev:true}];
  db.inventory.push({id:'inv-onprem',product:'SureMDM On-premise',component:'Node.js',version:'20.1',scope:'onprem',teamId:'team-onprem'});
  const refreshed=discoverCriticalCases({db,crypto});
@@ -149,6 +151,7 @@ test('automatic discovery refreshes existing EPSS and KEV data and upgrades the 
  assert.equal(created.item.kev,true);
  assert.equal(created.item.highExploitability,true);
  assert.equal(created.item.responsePath,'Full critical response');
+ assert.equal(created.item.warRoomStatus,'Required');
  assert.equal(created.item.deployment,'Both');
  assert.ok(created.item.products.some(product=>product.inventoryItemId==='inv-onprem'));
  assert.equal(created.item.milestones.find(step=>step.id==='low-exploitability-fix').status,'Not applicable');
