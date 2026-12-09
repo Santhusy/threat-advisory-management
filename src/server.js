@@ -23,6 +23,7 @@ const { createFeedRefreshScheduler } = require('./services/feed-refresh-schedule
 const { handleFeedRoutes } = require('./routes/feeds');
 const { handleSbomRoutes } = require('./routes/sbom');
 const { handleCriticalAdvisoryRoutes, discoverCriticalCases } = require('./routes/critical-advisories');
+const { queueCriticalAdvisoryReminders } = require('./services/critical-advisory-reminders');
 const { resolvePublicDirectory } = require('./http/public-directory');
 const { createPostgresStateStore } = require('./storage/postgres-state-store');
 const PORT=Number(process.env.PORT||3000),HOST=process.env.HOST||'0.0.0.0',ROOT=path.resolve(__dirname,'..'),PUBLIC=resolvePublicDirectory(ROOT,__dirname),DATA=process.env.DATA_DIR||path.join(ROOT,'data');
@@ -993,8 +994,11 @@ async function startServer(){
  await initializeStorage();
  getImpactNotificationSettings();
  const criticalAdvisoryDiscovery=()=>{try{const result=discoverCriticalCases({db,crypto,timeZone:process.env.CRITICAL_ADVISORY_TIME_ZONE||'Asia/Kolkata'});if(result.created||result.updated){saveDb();console.log('Critical advisory discovery: '+result.created+' created, '+result.updated+' updated.')}}catch(error){console.error('Automatic critical advisory discovery failed:',error.message||error)}};
+ const criticalAdvisoryReminderSweep=()=>{try{if(!getImpactNotificationSettings().enabled)return;const result=queueCriticalAdvisoryReminders({db,users,queueEmail:queueImpactEmailForUser,now:new Date()});if(result.queued){saveDb();console.log('Critical advisory reminders: '+result.queued+' queued across '+result.cases+' case(s).')}}catch(error){console.error('Critical advisory reminder sweep failed:',error.message||error)}};
  criticalAdvisoryDiscovery();
  setInterval(criticalAdvisoryDiscovery,60000).unref?.();
+ criticalAdvisoryReminderSweep();
+ setInterval(criticalAdvisoryReminderSweep,60000).unref?.();
  setInterval(()=>processImpactEmailOutbox().catch(()=>{}),15000).unref?.();
  if(postgresStateStore.enabled){
   let lastFlushError='';
