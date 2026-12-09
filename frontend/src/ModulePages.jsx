@@ -2147,6 +2147,7 @@ function AdministrationPage({ user, initialTab = "users" }) {
 
 function CriticalAdvisoryPage({ user }) {
   const [items,setItems]=useState([]);
+  const [inventoryStatus,setInventoryStatus]=useState(null);
   const [teams,setTeams]=useState([]);
   const [users,setUsers]=useState([]);
   const [advisorySettings,setAdvisorySettings]=useState({year:new Date().getFullYear(),lastIssuedNumber:0,nextAdvisoryId:''});
@@ -2171,13 +2172,24 @@ function CriticalAdvisoryPage({ user }) {
 
   const load=useCallback(async()=>{
     setLoading(true);setError('');
-    // Cases are the primary page data. Load them independently so a failure in
-    // teams, users or sequence settings cannot hide successfully fetched cases.
     try {
+      // Check eligible inventory first; avoid querying case records when none exists.
+      const status=await api('/api/critical-advisories/status');
+      setInventoryStatus(status);
+      if(!status.ready){
+        setItems([]);
+        setTeams([]);
+        setUsers([]);
+        setLoading(false);
+        return;
+      }
       const caseData=await api('/api/critical-advisories');
       setItems(Array.isArray(caseData.items)?caseData.items:[]);
     } catch(requestError) {
-      setError('Unable to load critical advisory cases: '+shortError(requestError));
+      const unavailable=requestError?.status===404||/API route not found/i.test(String(requestError?.message||''));
+      setError(unavailable
+        ?'Critical Advisory API route is unavailable (HTTP 404). This is not an inventory mismatch: the running deployment may not include the latest Critical Advisory routes. Verify the AIC deployment is using the latest main commit, then retry.'
+        :'Unable to load critical advisory data: '+shortError(requestError));
       setLoading(false);
       return;
     }
@@ -2209,6 +2221,7 @@ function CriticalAdvisoryPage({ user }) {
   const resolved=items.filter(item=>['Closed','Not Applicable','Resolved'].includes(item.status)).length;
 
   async function discover() {
+    if(inventoryStatus&&!inventoryStatus.ready){setNotice('No eligible SaaS or On-premise inventory is configured. Add an eligible component before discovery.');return;}
     setDiscovering(true);setError('');setNotice('');
     try {
       const result=await api('/api/critical-advisories/discover',{method:'POST',body:{}});
@@ -2323,7 +2336,7 @@ function CriticalAdvisoryPage({ user }) {
   return <section className="module-page critical-advisory-page">
     <PageHeading eyebrow="SECURITY RESPONSE" title="Critical Advisory Management"
       description="Manage security advisories matched to SaaS and On-premise inventory. CVSS score does not determine inclusion."
-      actions={<button type="button" className="primary-button" onClick={discover} disabled={discovering}>{discovering?'Scanning…':'Discover critical advisories'}</button>} />
+      actions={<button type="button" className="primary-button" onClick={discover} disabled={discovering||Boolean(inventoryStatus&&!inventoryStatus.ready)}>{discovering?'Scanning…':inventoryStatus&&!inventoryStatus.ready?'Awaiting eligible inventory':'Discover critical advisories'}</button>} />
     <ModuleError error={error} retry={load}/>
     {notice&&<div className="success-banner" role="status">{notice}</div>}
     <div className="critical-summary-grid">
@@ -2334,6 +2347,8 @@ function CriticalAdvisoryPage({ user }) {
     </div>
 
     <p className="module-description">Cases are created automatically when a threat-feed advisory matches a component explicitly marked SaaS or On-premise in Product Inventory. CVSS does not control eligibility; team and SPOC ownership comes from inventory.</p>
+    {inventoryStatus&&!inventoryStatus.ready&&<div className="module-empty" role="status">No eligible inventory components found. Add a component with deployment type SaaS, On-premise or Both to enable Critical Advisory Management. Components marked None remain in Product Inventory but are excluded here.</div>}
+    {inventoryStatus&&inventoryStatus.ready&&items.length===0&&<div className="module-empty" role="status">Found {inventoryStatus.eligibleInventoryCount} eligible inventory component(s) and {inventoryStatus.feedAdvisoryCount} feed advisory record(s), but no matching critical cases are currently available. Check component names / aliases against the normal threat-feed records, then use Discover critical advisories to run a manual comparison.</div>}
 
     <Card title="Critical cases" description="Cases and deployment assessments are visible according to eligible inventory ownership.">
       <div className="critical-case-filters">
@@ -2345,7 +2360,7 @@ function CriticalAdvisoryPage({ user }) {
         <Field label="Sort by reported date"><select value={reportedSort} onChange={e=>setReportedSort(e.target.value)}><option value="reported-desc">Newest first</option><option value="reported-asc">Oldest first</option></select></Field>
         {(reportedFrom||reportedTo||reportedSort!=='reported-desc')&&<button type="button" className="text-button" onClick={()=>{setReportedFrom('');setReportedTo('');setReportedSort('reported-desc');}}>Clear date filters</button>}
       </div>
-      {loading?<ModuleLoading label="Loading critical advisory cases…"/>:<DataTable empty={items.length?"No critical cases match these filters.":"No critical cases yet. Use Discover critical advisories to scan existing threat-feed records."}
+      {loading?<ModuleLoading label="Loading critical advisory cases…"/>:<DataTable empty={items.length?"No critical cases match these filters.":inventoryStatus&&!inventoryStatus.ready?"No eligible inventory components are configured.":"Eligible inventory exists, but no feed advisory currently matches it."}
         columns={[
           {key:'cve',label:'CVE / Advisory',render:item=><button type="button" className="critical-case-link" onClick={()=>setSelectedId(item.id)}>{item.cve}</button>},
           {key:'component',label:'Component'},
