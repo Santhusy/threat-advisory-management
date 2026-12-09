@@ -5,12 +5,12 @@ const PUBLICATION_STATUSES = ['Under Investigation','Affected','Not Affected','R
 const ADVISORY_REVIEWERS = ['productOwner','marketing'];
 const EMAIL_REVIEWERS = ['engineeringSPOCHead','productHead','marketing','legal'];
 const DEFAULT_SUBSCRIPTIONS = [
- {id:'cisa',source:'CISA',subscription:'Cybersecurity advisories and KEV catalog updates (email)',owner:'Advisory mailbox',enabled:true,notes:''},
- {id:'cert-in',source:'CERT-In',subscription:'Vulnerability notes and advisories (email)',owner:'Advisory mailbox',enabled:true,notes:''},
- {id:'component-vendors',source:'Component vendors',subscription:'Security announcements for major components in Product Inventory (e.g. Node.js, MongoDB, NGINX, OpenSSL, Java, PHP)',owner:'Advisory mailbox; component owner per inventory',enabled:true,notes:''},
- {id:'os-vendors',source:'OS vendors',subscription:'Ubuntu / Red Hat / Microsoft security notices for OS versions in use',owner:'Advisory mailbox',enabled:true,notes:''},
- {id:'cloud-providers',source:'Cloud providers',subscription:'AWS and GCP security bulletins',owner:'Cloud team; copy advisory mailbox',enabled:true,notes:''},
- {id:'code-dependencies',source:'Code dependencies',subscription:'GitHub / Dependabot security alerts on product repositories',owner:'Product Security',enabled:true,notes:''}
+ {id:'cisa',source:'CISA',subscription:'Cybersecurity advisories and KEV catalog updates (email)',owner:'Advisory mailbox',enabled:false,notes:''},
+ {id:'cert-in',source:'CERT-In',subscription:'Vulnerability notes and advisories (email)',owner:'Advisory mailbox',enabled:false,notes:''},
+ {id:'component-vendors',source:'Component vendors',subscription:'Security announcements for major components in Product Inventory (e.g. Node.js, MongoDB, NGINX, OpenSSL, Java, PHP)',owner:'Advisory mailbox; component owner per inventory',enabled:false,notes:''},
+ {id:'os-vendors',source:'OS vendors',subscription:'Ubuntu / Red Hat / Microsoft security notices for OS versions in use',owner:'Advisory mailbox',enabled:false,notes:''},
+ {id:'cloud-providers',source:'Cloud providers',subscription:'AWS and GCP security bulletins',owner:'Cloud team; copy advisory mailbox',enabled:false,notes:''},
+ {id:'code-dependencies',source:'Code dependencies',subscription:'GitHub / Dependabot security alerts on product repositories',owner:'Product Security',enabled:false,notes:''}
 ];
 const REVIEWER_LABELS = {productOwner:'Product Owner',marketing:'Marketing',engineeringSPOCHead:'Engineering SPOC head',productHead:'Product head',legal:'Legal'};
 const ALLOWED_STATUSES = [
