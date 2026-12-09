@@ -2157,15 +2157,29 @@ function CriticalAdvisoryPage({ user }) {
 
   const load=useCallback(async()=>{
     setLoading(true);setError('');
+    // Cases are the primary page data. Load them independently so a failure in
+    // teams, users or sequence settings cannot hide successfully fetched cases.
     try {
-      const [caseData,teamData,userData,settingsData]=await Promise.all([api('/api/critical-advisories'),api('/api/teams'),['admin','superadmin'].includes(String(user?.role||'').toLowerCase())?api('/api/users').catch(()=>({users:[]})):Promise.resolve({users:[]}),api('/api/critical-advisory-settings')]);
+      const caseData=await api('/api/critical-advisories');
       setItems(Array.isArray(caseData.items)?caseData.items:[]);
-      setTeams(Array.isArray(teamData.teams)?teamData.teams:[]);
-      setUsers(Array.isArray(userData.users)?userData.users:[]);
-      setAdvisorySettings(settingsData||{year:new Date().getFullYear(),lastIssuedNumber:0,nextAdvisoryId:''});
-    } catch(requestError) { setError(shortError(requestError)); }
-    finally { setLoading(false); }
-  },[]);
+    } catch(requestError) {
+      setError('Unable to load critical advisory cases: '+shortError(requestError));
+      setLoading(false);
+      return;
+    }
+    const isAdmin=['admin','superadmin'].includes(String(user?.role||'').toLowerCase());
+    const supporting=await Promise.allSettled([
+      api('/api/teams'),
+      isAdmin?api('/api/users'):Promise.resolve({users:[]}),
+      isAdmin?api('/api/critical-advisory-settings'):Promise.resolve(null)
+    ]);
+    if(supporting[0].status==='fulfilled')setTeams(Array.isArray(supporting[0].value.teams)?supporting[0].value.teams:[]);
+    if(supporting[1].status==='fulfilled')setUsers(Array.isArray(supporting[1].value.users)?supporting[1].value.users:[]);
+    if(supporting[2].status==='fulfilled'&&supporting[2].value)setAdvisorySettings(supporting[2].value);
+    const failed=supporting.filter(result=>result.status==='rejected');
+    if(failed.length)setError('Critical cases loaded, but some supporting details could not be refreshed. Use Retry to reload them.');
+    setLoading(false);
+  },[user?.role]);
 
   useEffect(()=>{void load();},[load]);
 
