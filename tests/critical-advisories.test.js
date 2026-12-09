@@ -167,3 +167,23 @@ test('public advisory sequence honors the administrator-seeded last issued numbe
 test('public advisory IDs cannot be allocated before Admin confirms the annual sequence',()=>{
  assert.throws(()=>nextPublicAdvisoryId({criticalAdvisories:[]},new Date('2026-12-09T00:00:00.000Z')),/Admin must confirm/);
 });
+
+
+test('four On-premise approval roles require four distinct assigned users',()=>{
+ const {distinctEmailApprovers,onPremEmailReadyToSend}=require('../src/routes/critical-advisories');
+ const assignments={engineeringSPOCHead:'u1',productHead:'u2',marketing:'u3',legal:'u4'};
+ assert.equal(distinctEmailApprovers(assignments),true);
+ assert.equal(distinctEmailApprovers({...assignments,legal:'u3'}),false);
+ assert.equal(distinctEmailApprovers({...assignments,legal:''}),true);
+ const item={approvalAssignments:assignments,onPremEmail:{artCheckedAt:'2026-12-09T10:00:00.000Z',approvals:{engineeringSPOCHead:{decision:'Approved'},productHead:{decision:'Approved'},marketing:{decision:'Approved'},legal:{decision:'Approved'}}}};
+ assert.equal(onPremEmailReadyToSend(item),true);
+ item.onPremEmail.artCheckedAt=null;
+ assert.equal(onPremEmailReadyToSend(item),false);
+});
+
+test('On-premise advisory draft uses the resolved fixed version in customer action text',()=>{
+ const item={publicAdvisoryId:'42G-2026-009',cve:'CVE-2026-9999',component:'OpenSSL',cvss:9.8,createdAt:'2026-12-09T00:00:00.000Z',t0At:'2026-12-09T00:00:00.000Z',products:[{product:'SureMDM On-premise',version:'5.0',deployment:'On-premise'}],fixedVersionOnPrem:'5.0.2'};
+ const draft=makeAdvisoryDraft(item,'Fix Available (On-premise)',{deploymentScope:'On-premise'},'2026-12-09T01:00:00.000Z');
+ assert.equal(draft.fixedVersion,'5.0.2');
+ assert.match(draft.customerAction,/5\\.0\\.2/);
+});
