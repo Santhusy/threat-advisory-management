@@ -365,7 +365,14 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
       if(item.products)for(const product of item.products)if(product.deployment==='Cloud')product.deployment='SaaS';
     }
     if(migrated)saveDb();
-    const items = (db.criticalAdvisories || []).filter(item => visibleToUser(item,a.user,isCrossTeamUser,userTeamSet)).map(item=>({...item,assignedToName:users.find(person=>person.id===item.assignedTo)?.displayName||users.find(person=>person.id===item.assignedTo)?.username||''}));
+    const crossTeam=isCrossTeamUser(a.user),allowed=userTeamSet(a.user);
+    const items = (db.criticalAdvisories || []).filter(item => visibleToUser(item,a.user,isCrossTeamUser,userTeamSet)).map(item=>{
+      if(crossTeam)return {...item,assignedToName:users.find(person=>person.id===item.assignedTo)?.displayName||users.find(person=>person.id===item.assignedTo)?.username||''};
+      const tracks=(item.deploymentTracks||[]).filter(track=>allowed.has(String(track.teamId||''))||String(track.assignedTo||'')===String(a.user.id));
+      const inventoryProducts=(item.products||[]).filter(product=>allowed.has(String(product.teamId||'')));
+      const teamIds=[...new Set(tracks.map(track=>String(track.teamId||'')).filter(Boolean))];
+      return {...item,deploymentTracks:tracks,products:inventoryProducts,teamIds,teamId:teamIds.length===1?teamIds[0]:'',assignedToName:users.find(person=>person.id===item.assignedTo)?.displayName||users.find(person=>person.id===item.assignedTo)?.username||''};
+    });
     return send(res,200,{items,criticalThreshold:CRITICAL_CVSS});
   }
 
@@ -434,6 +441,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
       item.updatedAt=track.updatedAt;saveDb();return send(res,201,{ok:true,item});
     }
     if(!track)return send(res,404,{error:'This deployment track does not exist.'});
+    if(!isCrossTeamUser(a.user)&&!userTeamSet(a.user).has(String(track.teamId||'')))return send(res,403,{error:'You can only update deployment tracks assigned to your team.'});
     const allowed=['teamId','assignedTo','impactStatus','status','affectedVersions','fixedVersion','workaround','engineeringAssessment','products','productAssignments'];
     for(const key of allowed)if(payload[key]!==undefined){const value=payload[key];
       if(key==='teamId'&&value&&!teams.some(team=>String(team.id)===String(value)))return send(res,400,{error:'Selected team does not exist.'});
@@ -446,7 +454,12 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
         const rows=value.map(row=>({product:text(row.product).slice(0,250),component:text(row.component).slice(0,250),version:text(row.version).slice(0,120),deployment:scope,teamId:track.teamId||'',spocId:track.assignedTo||'',impactStatus:'Suspected',source:row.source==='inventory'?'inventory':'manual'})).filter(row=>row.product||row.component);
         track.products=rows;track.productAssignments=rows;
       }else track[key]=typeof value==='string'?value.slice(0,4000):value;
-      if(key==='teamId'&&value)item.teamIds=[...new Set([...(item.teamIds||[]),String(value)])];
+      if(key==='teamId'&&value){
+        item.teamIds=[...new Set([...(item.teamIds||[]),String(value)])];
+        if(track.assignedTo&&!users.some(person=>String(person.id)===String(track.assignedTo)&&person.active!==false&&(person.teamIds||[]).some(id=>String(id)===String(value))))track.assignedTo='';
+        for(const product of track.products||[]){product.teamId=String(value);product.spocId=track.assignedTo||'';}
+      }
+      if(key==='assignedTo'&&value)for(const product of track.products||[]){product.spocId=String(value);product.teamId=track.teamId||'';}
     }
     track.updatedAt=new Date().toISOString();syncParentStatus(item);item.updatedAt=track.updatedAt;item.events.unshift({id:crypto.randomUUID(),type:'Deployment track updated',message:scope+' track updated.',createdAt:item.updatedAt,actor:a.user.displayName||a.user.username||a.user.id});saveDb();return send(res,200,{ok:true,item});
   }
