@@ -894,6 +894,8 @@ function ImpactResultsPage({ user }) {
   const [query, setQuery] = useState("");
   const [verdict, setVerdict] = useState("");
   const [teamId, setTeamId] = useState("");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
   const [sortValue, setSortValue] = useState("updated_at-desc");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(() => {
@@ -938,7 +940,7 @@ function ImpactResultsPage({ user }) {
     const controller = new AbortController();
     const requestId = ++requestSequence.current;
     const parts = sortValue.split("-");
-    const qs = queryString({ q: query, verdict, teamId, page, pageSize, sort: parts[0], direction: parts[1] });
+    const qs = queryString({ q: query, verdict, teamId, dateFrom, dateTo, page, pageSize, sort: parts[0], direction: parts[1] });
     setLoading(true);
     setError("");
 
@@ -970,7 +972,7 @@ function ImpactResultsPage({ user }) {
     }
     load();
     return () => controller.abort();
-  }, [query, verdict, teamId, sortValue, page, pageSize, refreshKey]);
+  }, [query, verdict, teamId, dateFrom, dateTo, sortValue, page, pageSize, refreshKey]);
 
   function updateDraft(row, field, value) {
     setDrafts(current => ({
@@ -1117,9 +1119,11 @@ function ImpactResultsPage({ user }) {
               <option value="">All teams</option>{teams.map(team => <option value={team.id} key={team.id}>{team.name}</option>)}
             </select>
           </label>
+          <label><span>Reported from</span><input type="date" value={dateFrom} max={dateTo || undefined} onChange={event => { setPage(1); setDateFrom(event.target.value); }} /></label>
+          <label><span>Reported to</span><input type="date" value={dateTo} min={dateFrom || undefined} onChange={event => { setPage(1); setDateTo(event.target.value); }} /></label>
           <label><span>Sort by</span>
             <select value={sortValue} onChange={event => { setPage(1); setSortValue(event.target.value); }}>
-              <option value="updated_at-desc">Default / Newest</option>
+              <option value="updated_at-desc">Recently updated</option><option value="published_date-desc">Reported date: Newest first</option><option value="published_date-asc">Reported date: Oldest first</option>
               <option value="status-asc">Action status: A to Z</option><option value="status-desc">Action status: Z to A</option>
               <option value="epss-desc">EPSS: High to low</option><option value="epss-asc">EPSS: Low to high</option>
               <option value="cvss-desc">CVSS: High to low</option><option value="cvss-asc">CVSS: Low to high</option>
@@ -1174,7 +1178,7 @@ function ImpactResultsPage({ user }) {
               })}</tbody>
             </table>
           </div>
-        ) : <EmptyRows>{query || verdict || teamId ? "No impact results match the selected filters." : "No impact results are available yet. Add product components to the inventory and run an impact scan."}</EmptyRows>}
+        ) : <EmptyRows>{query || verdict || teamId || dateFrom || dateTo ? "No impact results match the selected filters." : "No impact results are available yet. Add product components to the inventory and run an impact scan."}</EmptyRows>}
         <div className="pagination-row impact-pagination">
           <span>Showing {from.toLocaleString()}–{to.toLocaleString()} of {total.toLocaleString()} records · {pageSize} per page</span>
           <div><button type="button" className="secondary-button" disabled={page <= 1 || loading} onClick={() => setPage(value => Math.max(1, value - 1))}>Previous</button>
