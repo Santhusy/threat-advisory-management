@@ -490,8 +490,27 @@ async function handleFeedRoutes(context = {}) {
   if (req.method === 'POST' &&
       ['/api/feeds/kev', '/api/feeds/cve-delta', '/api/feeds/epss'].includes(u.pathname)) {
     if (!requireRole(a, res, ['admin', 'analyst'])) return true;
-    const result = await runAllFeeds(true);
-    send(res, 200, result);
+    if (feedRefreshState.isBusy()) {
+      send(res, 409, {error: 'A threat-feed refresh is already running.'});
+      return true;
+    }
+    if (impactScanScheduler.isActive() || impactScanScheduler.status().running) {
+      send(res, 409, {error: 'An impact scan is running. Retry after it completes.'});
+      return true;
+    }
+    feedRefreshState.setBusy(true);
+    feedRefreshState.begin(a.user, 'Legacy feed refresh');
+    let failure = null;
+    try {
+      const result = await runAllFeeds(true);
+      send(res, 200, result);
+    } catch (error) {
+      failure = error;
+      throw error;
+    } finally {
+      feedRefreshState.setBusy(false);
+      feedRefreshState.finish(failure);
+    }
     return true;
   }
 
