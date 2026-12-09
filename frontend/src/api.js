@@ -31,11 +31,18 @@ export async function api(path, options = {}) {
     throw new ApiError("Could not reach the Threavise server. Check your connection and retry.");
   }
 
+  const responseText = await response.text();
   let payload = {};
-  try {
-    payload = await response.json();
-  } catch {
-    if (response.ok) throw new ApiError("The server returned an invalid response.", response.status);
+  if (responseText) {
+    try {
+      payload = JSON.parse(responseText);
+    } catch {
+      const contentType = response.headers.get("content-type") || "not supplied";
+      const preview = responseText.replace(/\\s+/g, " ").slice(0, 180);
+      const detail = "API " + path + " returned a non-JSON response (HTTP " + response.status + ", content-type: " + contentType + ").";
+      if (response.ok) throw new ApiError(detail + (preview ? " Response: " + preview : ""), response.status);
+      throw new ApiError(detail + (preview ? " Response: " + preview : ""), response.status);
+    }
   }
 
   if (!response.ok) {
