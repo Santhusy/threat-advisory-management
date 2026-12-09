@@ -2334,13 +2334,13 @@ function CriticalAdvisoryPage({ user }) {
     {subscriptions.length>0&&<Card title="Required threat source subscriptions" description="Track the subscriptions required by the Critical Advisory Playbook. These entries record ownership; external vendor subscriptions are managed by the named teams.">
       {['admin','superadmin'].includes(String(user?.role||'').toLowerCase())?<form className="critical-subscription-grid" onSubmit={saveSubscriptions}>
         {subscriptions.map((item,index)=><div className="critical-subscription-card" key={item.id}>
-          <div className="critical-document-heading"><strong>{item.source}</strong><label className="inline-check"><input type="checkbox" checked={item.enabled} onChange={e=>setSubscriptions(current=>current.map((row,i)=>i===index?{...row,enabled:e.target.checked}:row))}/> Enabled</label></div>
+          <div className="critical-document-heading"><strong>{item.source}</strong><label className="inline-check"><input type="checkbox" checked={item.enabled} onChange={e=>setSubscriptions(current=>current.map((row,i)=>i===index?{...row,enabled:e.target.checked}:row))}/> Subscribed / active</label></div>
           <p>{item.subscription}</p>
           <Field label="Owner"><input value={item.owner||''} onChange={e=>setSubscriptions(current=>current.map((row,i)=>i===index?{...row,owner:e.target.value}:row))}/></Field>
           <Field label="Notes"><input value={item.notes||''} onChange={e=>setSubscriptions(current=>current.map((row,i)=>i===index?{...row,notes:e.target.value}:row))}/></Field>
         </div>)}
         <div className="field-wide module-form-actions"><button type="submit" className="primary-button" disabled={busy}>Save source ownership</button></div>
-      </form>:<div className="critical-subscription-grid">{subscriptions.map(item=><div className="critical-subscription-card" key={item.id}><div className="critical-document-heading"><strong>{item.source}</strong><StatusTag value={item.enabled?'Enabled':'Disabled'}/></div><p>{item.subscription}</p><small>Owner: {item.owner||'Unassigned'}</small></div>)}</div>}
+      </form>:<div className="critical-subscription-grid">{subscriptions.map(item=><div className="critical-subscription-card" key={item.id}><div className="critical-document-heading"><strong>{item.source}</strong><StatusTag value={item.enabled?'Subscribed':'Not confirmed'}/></div><p>{item.subscription}</p><small>Owner: {item.owner||'Unassigned'}</small></div>)}</div>}
     </Card>}
 
     {selected&&<Card title={selected.cve+' — Case details'} description={selected.component||selected.title}
