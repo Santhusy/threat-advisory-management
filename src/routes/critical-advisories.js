@@ -78,6 +78,7 @@ function buildMilestones(clockStartAt,includeSaas=true,options={}) {
     completedAt:null,completedBy:'',notes:''
   }));
   if(!options.highExploitability){
+    for(const step of base)if(['under-investigation','impact-status','saas-mitigation','saas-fix'].includes(step.id))step.status='Not applicable';
     base.push({id:'low-exploitability-fix',label:'Fix in next hotfix / maintenance release',owner:'Product Engineering',dueAt:new Date(start+14*24*60*60*1000).toISOString(),status:'Pending',completedAt:null,completedBy:'',notes:''});
     base.push({id:'kev-weekly-recheck',label:'Re-check CISA KEV listing (weekly Monday review)',owner:'ART duty officer',dueAt:nextMondayAtNine(clockStartAt,timeZone),status:'Pending',completedAt:null,completedBy:'',notes:''});
   }
@@ -179,6 +180,8 @@ function createCriticalCase({ advisory={}, db={}, user={}, crypto, timeZone='Asi
     onPremStatus:derivedDeployment==='On-premise'||derivedDeployment==='Both'?'Under Investigation':'Not in scope',
     onPremComponentType, approvalAssignments:{}, publication:null, onPremEmail:null,
     engineeringAssessment:'',
+    engineeringEta:'',
+    escalationStatus:'Not escalated',
     affectedVersions:'',
     reachable:'',
     patchPath:'',
@@ -313,6 +316,8 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
     const payload=await body(req),fixed=text(payload.fixedVersion||item.fixedVersionOnPrem),downloadLink=text(payload.downloadLink);
     item.publicAdvisoryId=item.publicAdvisoryId||nextPublicAdvisoryId(db,new Date());
     if(!fixed)return send(res,400,{error:'A tested fixed On-premise version is required.'});
+    const requiredMilestone=item.onPremComponentType==='customer-managed'?'customer-managed-compatibility':'onprem-patch-ready';
+    if(!(item.milestones||[]).some(step=>step.id===requiredMilestone&&step.status==='Completed'))return send(res,409,{error:'Complete the On-premise patch / compatibility milestone before drafting customer communication.'});
     if(!downloadLink)return send(res,400,{error:'The On-premise download link is required.'});
     const upgrade=text(payload.upgradeSteps)||('1. Upgrade '+(item.component||'the affected component')+' to tested version '+fixed+'.\n2. Upgrade SureMDM On-premise to version '+fixed+'.\n3. '+(text(payload.restartVerification)||'Restart services and verify the deployment.'));
     const emailBody=['Dear Customer,','', 'A critical vulnerability, '+item.cve+' (CVSS '+item.cvss+'), has been reported in '+(item.component||'a component')+', which is used by SureMDM On-premise versions '+(text(payload.affectedVersions||item.affectedVersions)||'under investigation')+'.','','What this means for you',text(payload.impactSummary)||'The affected component may impact the security of your SureMDM On-premise deployment.','','What you need to do',upgrade,'','Download: '+downloadLink,'','Until you upgrade',text(payload.workaround||item.workaround)||'Restrict access to the SureMDM server to trusted networks.','','SureMDM Cloud customers do not need to take any action.','Full advisory: '+text(payload.advisoryUrl||item.publicAdvisoryId),'Questions: security-advisories@42gears.com or your 42Gears support contact.','','Regards,','42Gears Security Team'].join('\n');
@@ -373,7 +378,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
     if (req.method==='PUT' && !match[2]) {
       if (!requireRole(a,res,['admin','superadmin','analyst'])) return true;
       const payload=await body(req);
-      const allowedFields=['status','impactStatus','teamId','assignedTo','engineeringAssessment','affectedVersions','reachable','patchPath','workaround','fixedVersionCloud','fixedVersionOnPrem','internalNotes','cloudStatus','onPremStatus','deployment','onPremComponentType'];
+      const allowedFields=['status','impactStatus','teamId','assignedTo','engineeringAssessment','engineeringEta','affectedVersions','reachable','patchPath','workaround','fixedVersionCloud','fixedVersionOnPrem','internalNotes','cloudStatus','onPremStatus','deployment','onPremComponentType'];
       for (const key of allowedFields) if (payload[key]!==undefined) {
         const value=payload[key];
         if (key==='status' && !ALLOWED_STATUSES.includes(String(value))) return send(res,400,{error:'Invalid critical advisory status.'});
@@ -411,6 +416,9 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
       if (milestone.status!=='Completed') {
         if (milestone.id==='under-investigation' && !['Confirmed used','Affected'].includes(item.impactStatus)) return send(res,409,{error:'Engineering must confirm that the component is used before the Under Investigation advisory milestone can be completed.'});
         if (milestone.id==='impact-status' && !(item.milestones||[]).some(step=>step.id==='under-investigation'&&step.status==='Completed')) return send(res,409,{error:'Complete the Under Investigation milestone before updating the impact status.'});
+        if (milestone.id==='low-exploitability-fix' && !text(item.patchPath||item.fixedVersionCloud||item.fixedVersionOnPrem)) return send(res,409,{error:'Record the fix path or fixed version before completing the low-exploitability fix milestone.'});
+        if (milestone.id==='customer-managed-compatibility' && !text(item.fixedVersionOnPrem)) return send(res,409,{error:'Record the supported and tested customer-managed version before completing compatibility validation.'});
+        if (milestone.id==='onprem-patch-ready' && !text(item.fixedVersionOnPrem)) return send(res,409,{error:'Record the patched On-premise build version before completing this milestone.'});
         if (milestone.id==='saas-mitigation' && !['Mitigated','Resolved (Cloud)'].includes(item.cloudStatus)) return send(res,409,{error:'Record a live Cloud mitigation before completing this milestone.'});
         if (milestone.id==='saas-fix' && !(item.milestones||[]).some(step=>step.id==='saas-mitigation'&&step.status==='Completed')) return send(res,409,{error:'Confirm SaaS mitigation before completing the SaaS fix milestone.'});
         if (milestone.id==='saas-fix' && !text(item.fixedVersionCloud)) return send(res,409,{error:'Enter the fixed Cloud version before completing this milestone.'});
