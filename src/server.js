@@ -395,6 +395,23 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
     if(timeoutHandle)clearTimeout(timeoutHandle);
    }
   }
+  if(req.method==='GET'&&u.pathname==='/api/public/critical-advisories'){
+   const items=(db.criticalAdvisories||[]).filter(item=>item.publication?.published).map(item=>({
+    advisoryId:item.publication.advisoryId,cve:item.publication.cve,shortenedDescription:item.publication.shortenedDescription,
+    status:item.publication.status,severity:item.publication.severity,products:item.publication.products,
+    issueDate:item.publication.issueDate,updatedOn:item.publication.updatedOn,explanation:item.publication.explanation,
+    affectedProductsVersions:item.publication.affectedProductsVersions,fixedVersion:item.publication.fixedVersion,
+    customerAction:item.publication.customerAction,workaround:item.publication.workaround,reference:item.publication.reference,contact:item.publication.contact
+   }));
+   return send(res,200,{items});
+  }
+  if(req.method==='GET'&&u.pathname.startsWith('/api/public/critical-advisories/')){
+   const id=decodeURIComponent(u.pathname.split('/').pop());
+   const item=(db.criticalAdvisories||[]).find(row=>row.publication?.published&&row.publication.advisoryId===id);
+   if(!item)return send(res,404,{error:'Published advisory not found.'});
+   const p=item.publication;
+   return send(res,200,{item:{advisoryId:p.advisoryId,cve:p.cve,shortenedDescription:p.shortenedDescription,status:p.status,severity:p.severity,products:p.products,issueDate:p.issueDate,updatedOn:p.updatedOn,explanation:p.explanation,affectedProductsVersions:p.affectedProductsVersions,fixedVersion:p.fixedVersion,customerAction:p.customerAction,workaround:p.workaround,reference:p.reference,contact:p.contact}});
+  }
   const a=await requireAuth(req,res);if(!a)return;
   if(req.method==='POST'&&u.pathname==='/api/session/activity'){const refreshed=await refreshSessionActivity(a.sessionKey,a.user.id);if(!refreshed)return send(res,401,{error:'Please sign in again.'});return send(res,200,{ok:true,idleTimeoutMs:SESSION_IDLE_TIMEOUT_MS})}
   if(await handleCriticalAdvisoryRoutes({req,res,u,a,body,send,requireRole,db,teams,users,crypto,saveDb,isCrossTeamUser,userTeamSet}))return;
