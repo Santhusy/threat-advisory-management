@@ -456,10 +456,10 @@ function syncParentStatus(item){
  const tracks=item.deploymentTracks||[];if(!tracks.length)return;
  const states=tracks.map(track=>track.status||'Under Investigation');
  if(states.every(status=>['Resolved','Resolved (Cloud)','Resolved (SaaS)','Not Affected'].includes(status)))item.status=states.every(status=>status==='Not Affected')?'Not Affected':states.every(status=>['Resolved','Resolved (Cloud)','Resolved (SaaS)'].includes(status))?'Resolved':'Partially Resolved';
- else if(states.some(status=>['Affected','Fix in progress','Mitigation in progress'].includes(status))&&states.some(status=>['Resolved','Not Affected'].includes(status)))item.status='Partially Affected';
- else if(states.some(status=>['Resolved','Not Affected'].includes(status)))item.status='Partially Resolved';
- else if(states.some(status=>['Affected','Fix in progress','Mitigation in progress'].includes(status)))item.status='Affected';else item.status='Under Investigation';
- const aggregateScope=scope=>{const values=tracks.filter(track=>track.deployment===scope).map(track=>track.status||'Under Investigation');if(!values.length)return 'Not in scope';if(values.every(value=>value===values[0]))return values[0];if(values.some(value=>['Affected','Fix in progress','Mitigation in progress'].includes(value)))return 'Affected';if(values.every(value=>['Resolved','Resolved (Cloud)','Resolved (SaaS)','Not Affected'].includes(value)))return values.every(value=>value==='Not Affected')?'Not Affected':'Resolved';return 'Under Investigation';};
+ else if(states.some(status=>['Affected','Fix Available (On-premise)','Fix available','Fix in progress','Mitigation in progress'].includes(status))&&states.some(status=>['Resolved','Resolved (Cloud)','Resolved (SaaS)','Not Affected'].includes(status)))item.status='Partially Affected';
+ else if(states.some(status=>['Resolved','Resolved (Cloud)','Resolved (SaaS)','Not Affected'].includes(status)))item.status='Partially Resolved';
+ else if(states.some(status=>['Affected','Fix Available (On-premise)','Fix available','Fix in progress','Mitigation in progress'].includes(status)))item.status='Affected';else item.status='Under Investigation';
+ const aggregateScope=scope=>{const values=tracks.filter(track=>track.deployment===scope).map(track=>track.status||'Under Investigation');if(!values.length)return 'Not in scope';if(values.every(value=>value===values[0]))return values[0];if(values.some(value=>['Affected','Fix Available (On-premise)','Fix available','Fix in progress','Mitigation in progress'].includes(value)))return 'Affected';if(values.every(value=>['Resolved','Resolved (Cloud)','Resolved (SaaS)','Not Affected'].includes(value)))return values.every(value=>value==='Not Affected')?'Not Affected':'Resolved';return 'Under Investigation';};
  if(tracks.some(track=>track.deployment==='SaaS'))item.saasStatus=aggregateScope('SaaS');
  if(tracks.some(track=>track.deployment==='On-premise'))item.onPremStatus=aggregateScope('On-premise');
 }
