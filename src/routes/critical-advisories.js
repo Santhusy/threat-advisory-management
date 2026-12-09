@@ -190,7 +190,7 @@ function visibleToUser(item, user, isCrossTeamUser, userTeamSet) {
   if (isCrossTeamUser(user)) return true;
   const allowed = userTeamSet(user);
   const teams = [...(item.teamIds || []), item.teamId].filter(Boolean).map(String);
-  return teams.some(teamId => allowed.has(teamId)) || item.assignedTo === user.id;
+  return teams.some(teamId => allowed.has(teamId)) || item.assignedTo === user.id || Object.values(item.approvalAssignments||{}).includes(user.id);
 }
 
 
@@ -286,6 +286,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
     if(!requireRole(a,res,['admin','analyst']))return true;
     if(!['On-premise','Both'].includes(item.deployment))return send(res,409,{error:'This case does not include an On-premise deployment.'});
     const payload=await body(req),fixed=text(payload.fixedVersion||item.fixedVersionOnPrem),downloadLink=text(payload.downloadLink);
+    item.publicAdvisoryId=item.publicAdvisoryId||nextPublicAdvisoryId(db,new Date());
     if(!fixed)return send(res,400,{error:'A tested fixed On-premise version is required.'});
     if(!downloadLink)return send(res,400,{error:'The On-premise download link is required.'});
     const upgrade=text(payload.upgradeSteps)||('1. Upgrade '+(item.component||'the affected component')+' to tested version '+fixed+'.\n2. Upgrade SureMDM On-premise to version '+fixed+'.\n3. '+(text(payload.restartVerification)||'Restart services and verify the deployment.'));
