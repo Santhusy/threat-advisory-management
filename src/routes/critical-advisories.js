@@ -127,9 +127,13 @@ function inventoryMatches(db, advisory) {
 }
 
 function nextPublicAdvisoryId(db,date=new Date(),timeZone='Asia/Kolkata') {
- const prefix='42G-'+localParts(date,timeZone).year+'-';
+ const year=localParts(date,timeZone).year,prefix='42G-'+year+'-';
+ db.criticalAdvisorySettings=db.criticalAdvisorySettings||{lastIssuedNumberByYear:{}};
+ db.criticalAdvisorySettings.lastIssuedNumberByYear=db.criticalAdvisorySettings.lastIssuedNumberByYear||{};
  const used=(db.criticalAdvisories||[]).map(item=>String(item.publicAdvisoryId||'')).filter(id=>id.startsWith(prefix)).map(id=>Number(id.slice(prefix.length))).filter(Number.isFinite);
- return prefix+String(Math.max(0,...used)+1).padStart(3,'0');
+ const last=Math.max(0,Number(db.criticalAdvisorySettings.lastIssuedNumberByYear[year])||0,...used);
+ db.criticalAdvisorySettings.lastIssuedNumberByYear[year]=last+1;
+ return prefix+String(last+1).padStart(3,'0');
 }
 function createCriticalCase({ advisory={}, db={}, user={}, crypto, timeZone='Asia/Kolkata', now=new Date().toISOString() }) {
   const cve = text(advisory.cve || advisory.advisoryId || advisory.id).toUpperCase();
@@ -311,6 +315,25 @@ function approvalIsApproved(item,type,role){const a=type==='advisory'?item.publi
 function allApprovalsApproved(item,type){const roles=type==='advisory'?ADVISORY_REVIEWERS:EMAIL_REVIEWERS;return roles.every(role=>approvalIsApproved(item,type,role))}
 
 async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,db,teams,crypto,saveDb,isCrossTeamUser,userTeamSet, users=[],sendApplicationEmail,smtpIsConfigured }) {
+  if(u.pathname==='/api/critical-advisory-settings'&&req.method==='GET'){
+    const timeZone=process.env.CRITICAL_ADVISORY_TIME_ZONE||'Asia/Kolkata',year=localParts(new Date(),timeZone).year;
+    db.criticalAdvisorySettings=db.criticalAdvisorySettings||{lastIssuedNumberByYear:{}};
+    db.criticalAdvisorySettings.lastIssuedNumberByYear=db.criticalAdvisorySettings.lastIssuedNumberByYear||{};
+    const prefix='42G-'+year+'-',used=(db.criticalAdvisories||[]).map(item=>String(item.publicAdvisoryId||'')).filter(id=>id.startsWith(prefix)).map(id=>Number(id.slice(prefix.length))).filter(Number.isFinite);
+    const lastIssuedNumber=Math.max(0,Number(db.criticalAdvisorySettings.lastIssuedNumberByYear[year])||0,...used);
+    return send(res,200,{year,lastIssuedNumber,nextAdvisoryId:prefix+String(lastIssuedNumber+1).padStart(3,'0')});
+  }
+  if(u.pathname==='/api/critical-advisory-settings'&&req.method==='PUT'){
+    if(!requireRole(a,res,['admin']))return true;
+    const payload=await body(req),timeZone=process.env.CRITICAL_ADVISORY_TIME_ZONE||'Asia/Kolkata',year=localParts(new Date(),timeZone).year,value=Number(payload.lastIssuedNumber);
+    if(!Number.isInteger(value)||value<0||value>9999)return send(res,400,{error:'Last issued advisory number must be an integer between 0 and 9999.'});
+    const prefix='42G-'+year+'-',used=(db.criticalAdvisories||[]).map(item=>String(item.publicAdvisoryId||'')).filter(id=>id.startsWith(prefix)).map(id=>Number(id.slice(prefix.length))).filter(Number.isFinite);
+    if(value<Math.max(0,...used))return send(res,409,{error:'The last issued number cannot be lower than an advisory ID already allocated in Threavise.'});
+    db.criticalAdvisorySettings=db.criticalAdvisorySettings||{lastIssuedNumberByYear:{}};
+    db.criticalAdvisorySettings.lastIssuedNumberByYear=db.criticalAdvisorySettings.lastIssuedNumberByYear||{};
+    db.criticalAdvisorySettings.lastIssuedNumberByYear[year]=value;saveDb();
+    return send(res,200,{ok:true,year,lastIssuedNumber:value,nextAdvisoryId:prefix+String(value+1).padStart(3,'0')});
+  }
   if(u.pathname==='/api/critical-advisory-subscriptions'&&req.method==='GET'){
     if(!Array.isArray(db.criticalAdvisorySubscriptions)){db.criticalAdvisorySubscriptions=DEFAULT_SUBSCRIPTIONS.map(item=>({...item}));saveDb();}
     const existing=new Set(db.criticalAdvisorySubscriptions.map(item=>item.id));
