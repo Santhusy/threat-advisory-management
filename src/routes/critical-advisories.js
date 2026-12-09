@@ -130,6 +130,7 @@ function nextPublicAdvisoryId(db,date=new Date(),timeZone='Asia/Kolkata') {
  const year=localParts(date,timeZone).year,prefix='42G-'+year+'-';
  db.criticalAdvisorySettings=db.criticalAdvisorySettings||{lastIssuedNumberByYear:{}};
  db.criticalAdvisorySettings.lastIssuedNumberByYear=db.criticalAdvisorySettings.lastIssuedNumberByYear||{};
+ if(!Object.prototype.hasOwnProperty.call(db.criticalAdvisorySettings.lastIssuedNumberByYear,year))throw new Error('Admin must confirm the existing public advisory sequence before creating the first public draft. Enter the last used number, or 0 if there are no previous advisories.');
  const used=(db.criticalAdvisories||[]).map(item=>String(item.publicAdvisoryId||'')).filter(id=>id.startsWith(prefix)).map(id=>Number(id.slice(prefix.length))).filter(Number.isFinite);
  const last=Math.max(0,Number(db.criticalAdvisorySettings.lastIssuedNumberByYear[year])||0,...used);
  db.criticalAdvisorySettings.lastIssuedNumberByYear[year]=last+1;
@@ -320,8 +321,9 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
     db.criticalAdvisorySettings=db.criticalAdvisorySettings||{lastIssuedNumberByYear:{}};
     db.criticalAdvisorySettings.lastIssuedNumberByYear=db.criticalAdvisorySettings.lastIssuedNumberByYear||{};
     const prefix='42G-'+year+'-',used=(db.criticalAdvisories||[]).map(item=>String(item.publicAdvisoryId||'')).filter(id=>id.startsWith(prefix)).map(id=>Number(id.slice(prefix.length))).filter(Number.isFinite);
-    const lastIssuedNumber=Math.max(0,Number(db.criticalAdvisorySettings.lastIssuedNumberByYear[year])||0,...used);
-    return send(res,200,{year,lastIssuedNumber,nextAdvisoryId:prefix+String(lastIssuedNumber+1).padStart(3,'0')});
+    const sequenceConfirmed=Object.prototype.hasOwnProperty.call(db.criticalAdvisorySettings.lastIssuedNumberByYear,year);
+    const lastIssuedNumber=sequenceConfirmed?Math.max(0,Number(db.criticalAdvisorySettings.lastIssuedNumberByYear[year])||0,...used):0;
+    return send(res,200,{year,lastIssuedNumber,sequenceConfirmed,nextAdvisoryId:sequenceConfirmed?prefix+String(lastIssuedNumber+1).padStart(3,'0'):''});
   }
   if(u.pathname==='/api/critical-advisory-settings'&&req.method==='PUT'){
     if(!requireRole(a,res,['admin']))return true;
@@ -414,7 +416,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
    if(req.method==='POST'&&action==='advisory-draft'){
     if(!requireRole(a,res,['admin','analyst']))return true;
     const payload=await body(req),status=text(payload.status);
-    item.publicAdvisoryId=item.publicAdvisoryId||nextPublicAdvisoryId(db,new Date(),process.env.CRITICAL_ADVISORY_TIME_ZONE||'Asia/Kolkata');
+    if(!item.publicAdvisoryId){try{item.publicAdvisoryId=nextPublicAdvisoryId(db,new Date(),process.env.CRITICAL_ADVISORY_TIME_ZONE||'Asia/Kolkata');}catch(error){return send(res,409,{error:error.message});}}
     if(status==='Under Investigation'&&!['Confirmed used','Affected'].includes(item.impactStatus))return send(res,409,{error:'Engineering must confirm component usage before drafting an Under Investigation advisory.'});
     if(status==='Affected'&&!['Affected','Confirmed used'].includes(item.impactStatus))return send(res,409,{error:'Confirm affected status with Engineering first.'});
     if(status==='Not Affected'&&!['Not Affected','Not used'].includes(item.impactStatus))return send(res,409,{error:'Record Engineering’s Not Affected / Not used assessment first.'});
