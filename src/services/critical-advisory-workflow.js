@@ -40,7 +40,7 @@ function upsertCriticalProduct(products, payload, { id, now, crypto }) {
 function buildOnPremEmailDraft({ item, track, payload = {}, now, advisoryContact = 'security-advisories@42gears.com' }) {
   if (!track || track.deployment !== 'On-premise') throw new Error('Customer email drafts are available only for an On-premise deployment track.');
   const impact = clean(track.impactStatus);
-  if (!['Affected','Confirmed used'].includes(impact)) throw new Error('Confirm that the On-premise deployment is affected before drafting customer communication.');
+  if (!['Affected','Confirmed used'].includes(impact) || ['Resolved','Resolved (Cloud)','Resolved (SaaS)','Not Affected'].includes(clean(track.status))) throw new Error('Confirm that the On-premise deployment is currently affected before drafting customer communication.');
   const fixed = clean(payload.fixedVersion || track.fixedVersion || item.fixedVersionOnPrem);
   const fixedComponent = clean(payload.fixedComponentVersion || track.fixedComponentVersion);
   if (!fixed) throw new Error('A tested fixed On-premise product version is required before drafting the customer email.');
@@ -102,7 +102,9 @@ function buildPublicAdvisoryStage({ item, tracks = [], productName = '', now, ti
   const onPrem = tracks.find(track => track.deployment === 'On-premise');
   const product = clean(productName || (onPrem?.products || saas?.products || []).map(row => row.product).find(Boolean) || 'the affected product');
   const saasResolved = Boolean(saas && ['Resolved','Resolved (Cloud)','Resolved (SaaS)'].includes(saas.status));
-  const onPremAffected = Boolean(onPrem && (onPrem.impactStatus === 'Affected' || ['Affected','Fix Available (On-premise)','Fix available','Fix in progress','Mitigation in progress'].includes(onPrem.status)));
+  const terminalStatuses = ['Resolved','Resolved (Cloud)','Resolved (SaaS)','Not Affected'];
+  const onPremAffected = Boolean(onPrem && !terminalStatuses.includes(onPrem.status) && (onPrem.impactStatus === 'Affected' || ['Affected','Fix Available (On-premise)','Fix available','Fix in progress','Mitigation in progress'].includes(onPrem.status)));
+  const saasAffected = Boolean(saas && !terminalStatuses.includes(saas.status) && (saas.impactStatus === 'Affected' || ['Affected','Fix in progress','Mitigation in progress'].includes(saas.status)));
   const onPremFix = Boolean(onPrem && ['Fix Available (On-premise)','Fix available'].includes(onPrem.status) && clean(onPrem.fixedVersion));
   let status = 'Under Investigation';
   let explanation = 'A vulnerability has been reported in ' + clean(item.component || 'a component') + '. The security team is investigating whether ' + product + ' is affected. We will update this page when the impact is confirmed.';
@@ -136,7 +138,7 @@ function buildPublicAdvisoryStage({ item, tracks = [], productName = '', now, ti
     affectedProductsVersions = product + ' ' + clean(onPrem.affectedVersions || 'affected versions') + '; SaaS / Cloud resolved; On-premise affected';
     fixedVersion = 'Cloud: fixed on ' + advisoryDate(saas.updatedAt || now, timeZone);
     customerAction = 'Cloud: none. On-premise customers should follow the upgrade instructions when the fix is available.';
-  } else if (onPremAffected || (saas && ['Affected','Confirmed used'].includes(saas.impactStatus))) {
+  } else if (onPremAffected || saasAffected) {
     status = 'Affected';
     const track = onPremAffected ? onPrem : saas;
     explanation = clean(item.component || 'The component') + ' version ' + clean(track.affectedVersions || 'under investigation') + ' used in ' + product + ' is affected. The product team is assessing remediation.';
