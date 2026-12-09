@@ -181,6 +181,7 @@ function createCriticalCase({ advisory={}, db={}, user={}, crypto, timeZone='Asi
     status:matches.length?'Impact assessment required':'Impact assessment required',
     impactStatus:matches.length?'Suspected':'Unknown',
     responsePath:signals.high?(matches.length?'Full critical response':'High exploitability - impact unclear'):'Standard response (P2 priority; no war room)',
+    warRoomStatus:signals.high?(matches.length?'Required':'Pending impact assessment'):'Not required',
     deployment:derivedDeployment,
     teamIds,
     teamId:teamIds.length===1?teamIds[0]:'',
@@ -254,6 +255,7 @@ function refreshCriticalCase(existing,advisory,{db,crypto,timeZone='Asia/Kolkata
     existing.milestones=generated.map(step=>prior.has(step.id)?{...step,...prior.get(step.id)}:step).concat((existing.milestones||[]).filter(step=>!activeIds.has(step.id)).map(step=>({...step,status:'Not applicable'})));
     if(!wasHigh&&nowHigh){
       existing.responsePath=matches.length||existing.products?.length?'Full critical response':'High exploitability - impact unclear';
+      existing.warRoomStatus=matches.length||existing.products?.length?'Required':'Pending impact assessment';
       existing.events=existing.events||[];
       existing.events.unshift({id:crypto.randomUUID(),type:'Exploitability escalated',message:'Exploitability became high based on updated KEV / EPSS / exploit intelligence. Full critical response path activated.',createdAt:now,actor:'System'});
     }
@@ -472,7 +474,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
     if (req.method==='PUT' && !match[2]) {
       if (!requireRole(a,res,['admin','superadmin','analyst'])) return true;
       const payload=await body(req);
-      const allowedFields=['status','impactStatus','teamId','assignedTo','engineeringAssessment','engineeringEta','affectedVersions','reachable','patchPath','workaround','fixedVersionCloud','fixedVersionOnPrem','internalNotes','cloudStatus','onPremStatus','deployment','onPremComponentType'];
+      const allowedFields=['status','impactStatus','teamId','assignedTo','engineeringAssessment','engineeringEta','affectedVersions','reachable','patchPath','workaround','fixedVersionCloud','fixedVersionOnPrem','internalNotes','cloudStatus','onPremStatus','deployment','onPremComponentType','warRoomStatus'];
       const updates={};
       for (const key of allowedFields) if (payload[key]!==undefined) {
         const value=payload[key];
@@ -485,6 +487,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
         if (key==='teamId' && value && !teams.some(team=>String(team.id)===String(value))) return send(res,400,{error:'Selected team does not exist.'});
         if (key==='deployment' && !['Cloud','On-premise','Both','Unknown'].includes(String(value))) return send(res,400,{error:'Invalid deployment scope.'});
         if (key==='onPremComponentType' && !['bundled','customer-managed','unknown'].includes(String(value))) return send(res,400,{error:'On-premise component type must be bundled, customer-managed or not determined.'});
+        if (key==='warRoomStatus' && !['Not required','Pending impact assessment','Required','Started','Closed'].includes(String(value))) return send(res,400,{error:'Invalid internal war room status.'});
         updates[key]=typeof value==='string'?value.slice(0,key==='internalNotes'?10000:4000):value;
       }
       const nextItem={...item,...updates};
@@ -498,7 +501,9 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
       if (nextItem.status==='Not Affected' && !['Not Affected','Not used'].includes(nextItem.impactStatus)) return send(res,409,{error:'Record Engineering’s Not Affected / Not used assessment before updating this status.'});
       if (nextItem.status==='Resolved (Cloud)' && !(nextItem.milestones||[]).some(step=>step.id==='saas-fix'&&step.status==='Completed')) return send(res,409,{error:'Complete the SaaS fix verification milestone before marking Cloud resolved.'});
       if (nextItem.status==='Not Applicable' && nextItem.impactStatus!=='Not used') return send(res,409,{error:'Mark the component as Not used before closing the case as Not Applicable.'});
+      if (nextItem.impactStatus==='Not used') nextItem.warRoomStatus='Not required';
       if (nextItem.status==='Closed') {
+        if (!['Not required','Closed'].includes(nextItem.warRoomStatus||'Not required')) return send(res,409,{error:'Close the internal war room before closing the critical advisory case.'});
         const cloudDone=['Not in scope','Resolved (Cloud)'].includes(nextItem.cloudStatus);
         const onPremDone=['Not in scope','Fix Available (On-premise)','Customer action required (On-premise)'].includes(nextItem.onPremStatus);
         const cloudMilestonesDone=(nextItem.milestones||[]).filter(step=>step.deployment==='Cloud').every(step=>step.status==='Completed'||step.status==='Not applicable');
