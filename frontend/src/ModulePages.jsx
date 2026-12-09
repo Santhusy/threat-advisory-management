@@ -2012,11 +2012,11 @@ function AdministrationPage({ user, initialTab = "users" }) {
     try { await api("/api/users/" + item.id, { method: "DELETE" }); setNotice("User removed."); await load(); }
     catch (requestError) { setError(shortError(requestError)); }
   }
-  function editTeam(item = null) { setTeamForm(item ? { ...item } : { name: "", description: "" }); }
+  function editTeam(item = null) { setTeamForm(item ? { ...item, criticalAdvisoryAccess: item.criticalAdvisoryAccess === true } : { name: "", description: "", criticalAdvisoryAccess: false }); }
   async function saveTeam(event) {
     event.preventDefault(); setBusy(true); setError("");
     try {
-      await api(teamForm.id ? "/api/teams/" + teamForm.id : "/api/teams", { method: teamForm.id ? "PUT" : "POST", body: { name: teamForm.name, description: teamForm.description } });
+      await api(teamForm.id ? "/api/teams/" + teamForm.id : "/api/teams", { method: teamForm.id ? "PUT" : "POST", body: { name: teamForm.name, description: teamForm.description, criticalAdvisoryAccess: teamForm.criticalAdvisoryAccess === true } });
       setTeamForm(null); setNotice("Team saved."); await load();
     } catch (requestError) { setError(shortError(requestError)); }
     finally { setBusy(false); }
@@ -2137,6 +2137,8 @@ function AdministrationPage({ user, initialTab = "users" }) {
         <form className="module-form" onSubmit={saveTeam}>
           <Field label="Team name"><input required value={teamForm.name} onChange={e => setTeamForm({ ...teamForm, name: e.target.value })} /></Field>
           <Field label="Description"><input value={teamForm.description || ""} onChange={e => setTeamForm({ ...teamForm, description: e.target.value })} /></Field>
+          <label className="inline-check"><input type="checkbox" checked={teamForm.criticalAdvisoryAccess === true} onChange={e => setTeamForm({ ...teamForm, criticalAdvisoryAccess: e.target.checked })} /> Enable Critical Advisory Management for this team</label>
+          <small className="field-hint">When enabled, active members of this team can access Critical Advisory Management and view cases assigned to their team.</small>
           <div className="field-wide"><FormActions busy={busy} onCancel={() => setTeamForm(null)} /></div>
         </form>
       </Card>}
