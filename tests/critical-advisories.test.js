@@ -423,3 +423,15 @@ test('feed refresh completion triggers discovery against the persisted normal ad
  assert.match(source.slice(finishStart,finishEnd),/synchronizeCriticalAdvisoriesFromFeed/);
  assert.match(source,/function synchronizeCriticalAdvisoriesFromFeed/);
 });
+
+
+test('Team Management exposes and persists the Critical Advisory team entitlement',()=>{
+ const frontend=fs.readFileSync('frontend/src/ModulePages.jsx','utf8');
+ const editStart=frontend.indexOf('function editTeam(item');
+ const editEnd=frontend.indexOf('async function removeTeam',editStart);
+ const handler=frontend.slice(editStart,editEnd);
+ assert.match(handler,/criticalAdvisoryAccess: teamForm\.criticalAdvisoryAccess === true/);
+ assert.match(frontend,/Enable Critical Advisory Management for this team/);
+ assert.match(frontend,/checked=\{teamForm\.criticalAdvisoryAccess === true\}/);
+ assert.match(frontend,/criticalAdvisoryAccess: item\.criticalAdvisoryAccess === true/);
+});
