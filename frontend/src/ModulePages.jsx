@@ -356,7 +356,8 @@ function InventoryPage({ user }) {
   function startEdit(item = null) {
     setEditing(item?.id || "new");
     const product = item?.productId || data.products.find(p => p.name === item?.product)?.id || "";
-    setForm({ productId: product, component: item?.component || "", version: item?.version || "", usedFor: item?.usedFor || "", environment: item?.environment || "", deployment: item?.deployment || "SaaS" });
+    const deployment = item?.deployment || (item?.scope === "onprem" || /on.?prem/i.test(item?.environment || "") ? "On-premise" : "SaaS");
+    setForm({ productId: product, component: item?.component || "", version: item?.version || "", usedFor: item?.usedFor || "", environment: item?.environment || "", deployment });
     setError(""); setNotice("");
   }
   async function save(event) {
@@ -2399,7 +2400,7 @@ function CriticalAdvisoryPage({ user }) {
         <Field label="Fixed SaaS version"><input value={details[selected.id+'-cloudfix']??selected.fixedVersionCloud??''} disabled={!canEdit(user)||busy} onChange={e=>setDetails(current=>({...current,[selected.id+'-cloudfix']:e.target.value}))} onBlur={e=>updateCase({fixedVersionCloud:e.target.value})}/></Field>
         <Field label="Fixed On-premise version"><input value={details[selected.id+'-onpremfix']??selected.fixedVersionOnPrem??''} disabled={!canEdit(user)||busy} onChange={e=>setDetails(current=>({...current,[selected.id+'-onpremfix']:e.target.value}))} onBlur={e=>updateCase({fixedVersionOnPrem:e.target.value})}/></Field>
       </div>
-      <div className="critical-product-list"><strong>Matched inventory</strong>{(selected.products||[]).length?(selected.products||[]).map((product,index)=><div key={product.inventoryItemId||index}>{product.product} · {product.component} {product.version} · {product.deployment} · {teamName(product.teamId)}</div>):<p>No inventory match found. Engineering / ART must confirm whether the component is used.</p>}</div>
+      <div className="critical-product-list"><strong>Matched inventory</strong>{(selected.products||[]).filter(product=>product.source!=='manual'&&!product.inventoryItemId===false).length?(selected.products||[]).filter(product=>product.source!=='manual'&&product.inventoryItemId).map((product,index)=><div key={product.inventoryItemId+'-'+product.deployment+'-'+index}>{product.product} · {product.component} {product.version} · {product.deployment} · {teamName(product.teamId)}</div>):<p>No inventory match found. Engineering / ART must confirm whether the component is used.</p>}</div>
       <div className="critical-product-list"><strong>Deployment ownership and progress</strong>
         {['SaaS','On-premise'].filter(scope=>!(selected.deploymentTracks||[]).some(track=>track.deployment===scope)).map(scope=><div className="critical-deployment-track" key={'new-'+scope}>
           <h3>Add {scope} deployment track</h3>
