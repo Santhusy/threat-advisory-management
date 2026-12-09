@@ -9,7 +9,7 @@ const CASE_OPERATORS = ['onPremSender'];
 const REVIEWER_LABELS = {productOwner:'Product Owner',marketing:'Marketing',engineeringSPOCHead:'Engineering SPOC head',productHead:'Product head',legal:'Legal',onPremSender:'On-prem team / Tech Support'};
 const ALLOWED_STATUSES = [
   'Open', 'Impact assessment required', 'Under Investigation', 'Affected',
-  'Not Affected', 'Resolved', 'Resolved (SaaS)', 'Resolved (Cloud)', 'Partially Resolved', 'Fix Available (On-premise)',
+  'Not Affected', 'Resolved', 'Resolved (SaaS)', 'Resolved (Cloud)', 'Partially Affected', 'Partially Resolved', 'Fix Available (On-premise)',
   'Customer action required (On-premise)', 'Not Applicable', 'Closed'
 ];
 const MILESTONES = [
@@ -405,9 +405,10 @@ function cloudFixMilestoneComplete(item){return Boolean(text(item.fixedVersionCl
 function syncParentStatus(item){
  const tracks=item.deploymentTracks||[];if(!tracks.length)return;
  const states=tracks.map(track=>track.status||'Under Investigation');
- if(states.every(status=>['Resolved','Not Affected'].includes(status)))item.status=states.every(status=>status==='Not Affected')?'Not Affected':'Resolved';
+ if(states.every(status=>['Resolved','Not Affected'].includes(status)))item.status=states.every(status=>status==='Not Affected')?'Not Affected':states.every(status=>status==='Resolved')?'Resolved':'Partially Resolved';
+ else if(states.some(status=>['Affected','Fix in progress','Mitigation in progress'].includes(status))&&states.some(status=>['Resolved','Not Affected'].includes(status)))item.status='Partially Affected';
  else if(states.some(status=>['Resolved','Not Affected'].includes(status)))item.status='Partially Resolved';
- else if(states.some(status=>status==='Affected'))item.status='Affected';else item.status='Under Investigation';
+ else if(states.some(status=>['Affected','Fix in progress','Mitigation in progress'].includes(status)))item.status='Affected';else item.status='Under Investigation';
  const aggregateScope=scope=>{const values=tracks.filter(track=>track.deployment===scope).map(track=>track.status||'Under Investigation');if(!values.length)return 'Not in scope';if(values.every(value=>value===values[0]))return values[0];if(values.some(value=>['Affected','Fix in progress','Mitigation in progress'].includes(value)))return 'Affected';if(values.every(value=>['Resolved','Not Affected'].includes(value)))return values.every(value=>value==='Not Affected')?'Not Affected':'Resolved';return 'Under Investigation';};
  if(tracks.some(track=>track.deployment==='SaaS'))item.saasStatus=aggregateScope('SaaS');
  if(tracks.some(track=>track.deployment==='On-premise'))item.onPremStatus=aggregateScope('On-premise');
