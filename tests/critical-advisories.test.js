@@ -3,8 +3,16 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const crypto=require('node:crypto');
 const fs=require('node:fs');
-const {createCriticalCase,discoverCriticalCases,normalizeClockStart,resolveT0,normalizeEpss,exploitabilitySignals,buildMilestones,nextMondayAtNine,nextPublicAdvisoryId,makeAdvisoryDraft,allApprovalsApproved,priorApprovalsComplete,distinctEmailApprovers,onPremEmailReadyToSend,cloudFixMilestoneComplete,inventoryMatches,isCriticalRiskEligible,handleCriticalAdvisoryRoutes}=require('../src/routes/critical-advisories');
+const {createCriticalCase,discoverCriticalCases,criticalAdvisorySourceUrl,normalizeClockStart,resolveT0,normalizeEpss,exploitabilitySignals,buildMilestones,nextMondayAtNine,nextPublicAdvisoryId,makeAdvisoryDraft,allApprovalsApproved,priorApprovalsComplete,distinctEmailApprovers,onPremEmailReadyToSend,cloudFixMilestoneComplete,inventoryMatches,isCriticalRiskEligible,handleCriticalAdvisoryRoutes}=require('../src/routes/critical-advisories');
 
+
+test('critical advisory source URL resolves the original feed reference and rejects unsafe schemes',()=>{
+ const advisories=[{cve:'CVE-2026-SOURCE',url:'javascript:alert(1)',references:[{url:'https://vendor.example/security/CVE-2026-SOURCE'}]}];
+ assert.equal(criticalAdvisorySourceUrl({cve:'CVE-2026-SOURCE'},advisories),'https://vendor.example/security/CVE-2026-SOURCE');
+ assert.equal(criticalAdvisorySourceUrl({cve:'CVE-2026-MISSING'},advisories),'');
+ assert.equal(criticalAdvisorySourceUrl({cve:'CVE-2026-80325'},[]),'https://www.cve.org/CVERecord?id=CVE-2026-80325');
+ assert.equal(criticalAdvisorySourceUrl({cve:'CVE-2026-SOURCE',sourceUrl:'https://nvd.nist.gov/vuln/detail/CVE-2026-SOURCE'},advisories),'https://nvd.nist.gov/vuln/detail/CVE-2026-SOURCE');
+});
 
 test('Critical Advisory Management requires reported Critical severity and CVSS at or above its configured threshold',()=>{
  const settings={cvssThreshold:9,severity:'Critical'};
