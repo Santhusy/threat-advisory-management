@@ -84,7 +84,7 @@ test('low-exploitability and on-premise scenarios receive their own milestones',
 test('weekly KEV review is scheduled for the next Monday at 09:00 local time',()=>{
  const due=nextMondayAtNine('2026-12-09T02:30:00.000Z','Asia/Kolkata');
  const parts=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',weekday:'long',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(due));
- assert.equal(parts,'Monday, 09:00');
+ assert.equal(parts,'Monday 09:00');
 });
 
 test('public advisory template excludes internal notes and approval requires both reviewers',()=>{
