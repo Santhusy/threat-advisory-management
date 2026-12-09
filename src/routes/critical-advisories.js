@@ -481,6 +481,12 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
     db.criticalAdvisorySettings.lastIssuedNumberByYear[year]=value;saveDb();
     return send(res,200,{ok:true,year,lastIssuedNumber:value,nextAdvisoryId:prefix+String(value+1).padStart(3,'0')});
   }
+  if (pathname === '/api/critical-advisories/status' && req.method === 'GET') {
+    const eligibleInventoryCount=eligibleInventoryItemIds(db).size;
+    const eligibleCaseCount=(db.criticalAdvisories||[]).filter(item=>isEligibleCriticalCase(item,db)).length;
+    return send(res,200,{ready:eligibleInventoryCount>0||eligibleCaseCount>0,eligibleInventoryCount,eligibleCaseCount,feedAdvisoryCount:(db.advisories||[]).length,message:eligibleInventoryCount>0?'Eligible SaaS / On-premise inventory is available for advisory matching.':'No eligible SaaS / On-premise inventory components are configured.'});
+  }
+
   if (pathname === '/api/critical-advisories' && req.method === 'GET') {
     let migrated=false;
     for(const item of db.criticalAdvisories||[]){
