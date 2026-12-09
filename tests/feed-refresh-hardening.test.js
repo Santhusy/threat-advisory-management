@@ -28,7 +28,7 @@ test('FIRST EPSS lookups use smaller batches, a longer timeout and transient ret
   assert.match(feedIngestion, /AbortSignal\.timeout\(60000\)/);
   assert.match(feedIngestion, /offset\+=25/);
   assert.match(feedIngestion, /i\+=25/);
-  assert.match(feedIngestion, /error\?\.name==='TimeoutError'/);
+  assert.ok(feedIngestion.includes("error?.name==='TimeoutError'"), 'EPSS retries must recognize AbortSignal timeout errors');
   assert.match(feedIngestion, /FIRST EPSS lookup failed after 4 attempts/);
   assert.match(feedIngestion, /EPSS LOOKUP ERROR for batch/);
 });
@@ -83,3 +83,15 @@ test('daily EPSS synchronization waits while an impact scan is queued or running
   assert.ok(scheduler.includes('impactStatus.running || impactStatus.queued'));
   assert.ok(scheduler.includes('impact?.isActive?.()'));
 });
+
+test('NVD timeout and transient network failures are retried without aborting the feed cycle', () => {
+  const feedIngestion = readServiceSource('feed-ingestion.js');
+  assert.match(feedIngestion, /async function fetchJsonWithHeaders\(url,headers=\{\}\)/);
+  assert.match(feedIngestion, /AbortSignal\.timeout\(60000\)/);
+  assert.match(feedIngestion, /error\?\.name==='TimeoutError'/);
+  assert.match(feedIngestion, /request failed after 4 attempts/);
+  assert.match(feedIngestion, /NIST NVD did not complete; other feeds and cached advisory data were processed/);
+  assert.match(feedIngestion, /const requiredCoreSources=enabledCoreSources\.filter\(id=>id!=='nvd'\)/);
+  assert.match(feedIngestion, /partial:optionalSourceFailures\.length>0/);
+});
+
