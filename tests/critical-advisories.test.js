@@ -90,6 +90,14 @@ test('unmatched advisory is automatically converted to a case when inventory is 
  assert.equal(db.criticalAdvisories[0].assignedTo,'user-b');
 });
 
+test('adding inventory later synchronizes an existing manually created critical advisory',()=>{
+ const db={advisories:[],inventory:[{id:'inv-new',product:'Gateway',component:'OpenSSL',version:'3.2',deployment:'Both',teamId:'team-a',spocId:'user-a'}],onPremInventory:[],criticalAdvisories:[{id:'case-manual',cve:'CVE-2026-MANUAL',component:'OpenSSL',cvss:9.8,epss:null,kev:false,vendorExploited:false,publicExploit:false,highExploitability:false,deployment:'Unknown',teamIds:[],teamId:'',assignedTo:'',products:[],deploymentTracks:[],events:[],updatedAt:'2026-12-09T00:00:00.000Z'}]};
+ const result=discoverCriticalCases({db,crypto});
+ assert.equal(result.updated,1);
+ assert.deepEqual(db.criticalAdvisories[0].deploymentTracks.map(track=>track.deployment).sort(),['On-premise','SaaS']);
+ assert.equal(db.criticalAdvisories[0].products.length,2);
+});
+
 test('EPSS accepts decimal and percentage formats',()=>{
  assert.equal(normalizeEpss(0.45),0.45);
  assert.equal(normalizeEpss('45%'),0.45);
