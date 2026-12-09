@@ -397,7 +397,7 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
   }
   const a=await requireAuth(req,res);if(!a)return;
   if(req.method==='POST'&&u.pathname==='/api/session/activity'){const refreshed=await refreshSessionActivity(a.sessionKey,a.user.id);if(!refreshed)return send(res,401,{error:'Please sign in again.'});return send(res,200,{ok:true,idleTimeoutMs:SESSION_IDLE_TIMEOUT_MS})}
-  if(await handleCriticalAdvisoryRoutes({req,res,u,a,body,send,requireRole,db,teams,crypto,saveDb,isCrossTeamUser,userTeamSet}))return;
+  if(await handleCriticalAdvisoryRoutes({req,res,u,a,body,send,requireRole,db,teams,users,crypto,saveDb,isCrossTeamUser,userTeamSet}))return;
   if(await handleReportsRoute({req,res,u,a,requireRole,recordReportSnapshot,db,send}))return;
   if(handleAdvisoryRoute({req,res,u,db,settings,send}))return;
   if(handleInventoryTemplateRoute({req,res,u,download,csvBuffer}))return;
