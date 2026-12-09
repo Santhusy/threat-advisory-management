@@ -267,6 +267,18 @@ function refreshCriticalCase(existing,advisory,{db,crypto,timeZone='Asia/Kolkata
   for(const match of matches){
     for(const scope of match.criticalDeploymentScopes||[]){
       const id=String(match.id||''),key=id+':'+scope;
+      const current=existing.products.find(row=>String(row.inventoryItemId||'')===id&&(row.deployment==='Cloud'?'SaaS':row.deployment)===scope);
+      if(current){
+        const nextTeam=String(match.teamId||''),nextSpoc=String(match.spocId||'');
+        if(String(current.teamId||'')!==nextTeam||String(current.spocId||'')!==nextSpoc){
+          current.teamId=nextTeam;current.spocId=nextSpoc;changed=true;
+        }
+        current.product=match.product||current.product||'';
+        current.component=match.component||current.component||advisory.component||'';
+        current.version=match.version||current.version||'';
+        known.add(key);
+        continue;
+      }
       if(known.has(key))continue;
       const product={inventoryItemId:id,product:match.product||'',component:match.component||advisory.component||'',version:match.version||'',deployment:scope,teamId:String(match.teamId||''),spocId:match.spocId||'',impactStatus:'Suspected',assessmentStatus:'Pending',assessmentNotes:'',assessmentEvidence:'',assessedBy:'',assessedAt:'',source:'inventory'};
       existing.products.push(product);
@@ -295,6 +307,9 @@ function refreshCriticalCase(existing,advisory,{db,crypto,timeZone='Asia/Kolkata
     if(!ownershipGroups.has(key))ownershipGroups.set(key,{scope,teamId:String(row.teamId),rows:[]});
     ownershipGroups.get(key).rows.push(row);
   }
+  // Drop obsolete inventory-owned tracks when a component's team or SPOC changes.
+  // Each current team/deployment ownership group gets its own assessment record.
+  existing.deploymentTracks=existing.deploymentTracks.filter(row=>!row.teamId||ownershipGroups.has((row.deployment==='Cloud'?'SaaS':row.deployment)+'::'+String(row.teamId))||(row.products||[]).some(product=>product.source==='manual'));
   for(const [key,group] of ownershipGroups){
     let track=existing.deploymentTracks.find(row=>(row.id===key)||(row.deployment===group.scope&&String(row.teamId||'')===group.teamId));
     if(!track){
