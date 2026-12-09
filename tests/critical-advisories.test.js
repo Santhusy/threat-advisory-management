@@ -401,6 +401,20 @@ test('critical advisory matching reuses normal impact scanner aliases for Both i
  assert.equal(result.item.deploymentTracks.find(track=>track.deployment==='On-premise').teamId,'team-onprem');
 });
 
+test('critical advisory readiness endpoint reports eligible inventory before case loading',()=>{
+ const route=fs.readFileSync('src/routes/critical-advisories.js','utf8');
+ assert.match(route,/critical-advisories\/status/);
+ assert.match(route,/eligibleInventoryItemIds\(db\)\.size/);
+ assert.match(route,/eligibleCaseCount/);
+ const frontend=fs.readFileSync('frontend/src/ModulePages.jsx','utf8');
+ const start=frontend.indexOf('function CriticalAdvisoryPage');
+ const end=frontend.indexOf('\\nfunction ',start+20);
+ const page=frontend.slice(start,end<0?undefined:end);
+ assert.ok(page.indexOf("api('/api/critical-advisories/status')")<page.indexOf("api('/api/critical-advisories')"));
+ assert.match(page,/if\(!status\.ready\)/);
+ assert.match(page,/Critical Advisory API route is unavailable \(HTTP 404\)/);
+});
+
 test('feed refresh completion triggers discovery against the persisted normal advisory collection',()=>{
  const source=fs.readFileSync('src/server.js','utf8');
  const finishStart=source.indexOf('function finishFeedRefreshStatus');
