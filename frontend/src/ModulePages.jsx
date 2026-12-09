@@ -2152,7 +2152,7 @@ function CriticalAdvisoryPage({ user }) {
   const [error,setError]=useState('');
   const [notice,setNotice]=useState('');
   const [details,setDetails]=useState({});
-  const [form,setForm]=useState({cve:'',component:'',cvss:'9.0',epss:'',kev:false,vendorExploited:false,publicExploit:false,deployment:'Unknown',onPremComponentType:'unknown',teamId:'',assignedTo:'',assignedTo:''});
+  const [form,setForm]=useState({cve:'',component:'',cvss:'9.0',epss:'',kev:false,vendorExploited:false,publicExploit:false,deployment:'Unknown',onPremComponentType:'unknown',teamId:'',assignedTo:''});
   const [publicationStatus,setPublicationStatus]=useState('Under Investigation');
   const [publicationDraft,setPublicationDraft]=useState({deploymentScope:'Cloud',shortenedDescription:'',explanation:'',affectedProductsVersions:'',fixedVersion:'',customerAction:'',workaround:'',impactSummary:''});
   const [emailDraft,setEmailDraft]=useState({affectedVersions:'',fixedVersion:'',impactSummary:'',upgradeSteps:'',downloadLink:'',restartVerification:'',workaround:'',advisoryUrl:'',bccRecipients:''});
@@ -2202,7 +2202,7 @@ function CriticalAdvisoryPage({ user }) {
       const result=await api('/api/critical-advisories',{method:'POST',body:payload});
       setShowForm(false);setSelectedId(result.item.id);
       setNotice('Critical advisory case created.');
-      setForm({cve:'',component:'',cvss:'9.0',epss:'',kev:false,vendorExploited:false,publicExploit:false,deployment:'Unknown',onPremComponentType:'bundled',teamId:''});
+      setForm({cve:'',component:'',cvss:'9.0',epss:'',kev:false,vendorExploited:false,publicExploit:false,deployment:'Unknown',onPremComponentType:'unknown',teamId:'',assignedTo:''});
       await load();
     } catch(requestError) { setError(shortError(requestError)); }
     finally { setBusy(false); }
