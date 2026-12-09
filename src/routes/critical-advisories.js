@@ -382,7 +382,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
       if(item.products)for(const product of item.products)if(product.deployment==='Cloud')product.deployment='SaaS';
     }
     if(migrated)saveDb();
-    const crossTeam=isCrossTeamUser(a.user),allowed=userTeamSet(a.user);
+    const crossTeam=isCrossTeamUser(a.user),entitledTeamIds=new Set((teams||[]).filter(team=>team.criticalAdvisoryAccess===true).map(team=>String(team.id))),allowed=new Set([...userTeamSet(a.user)].filter(teamId=>entitledTeamIds.has(String(teamId))));
     const items = (db.criticalAdvisories || []).filter(item => visibleToUser(item,a.user,isCrossTeamUser,userTeamSet,teams)).map(item=>{
       if(crossTeam)return {...item,assignedToName:users.find(person=>person.id===item.assignedTo)?.displayName||users.find(person=>person.id===item.assignedTo)?.username||''};
       const tracks=(item.deploymentTracks||[]).filter(track=>allowed.has(String(track.teamId||''))||String(track.assignedTo||'')===String(a.user.id));
