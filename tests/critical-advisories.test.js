@@ -10,6 +10,7 @@ test('critical advisory source URL resolves the original feed reference and reje
  const advisories=[{cve:'CVE-2026-SOURCE',url:'javascript:alert(1)',references:[{url:'https://vendor.example/security/CVE-2026-SOURCE'}]}];
  assert.equal(criticalAdvisorySourceUrl({cve:'CVE-2026-SOURCE'},advisories),'https://vendor.example/security/CVE-2026-SOURCE');
  assert.equal(criticalAdvisorySourceUrl({cve:'CVE-2026-MISSING'},advisories),'');
+ assert.equal(criticalAdvisorySourceUrl({cve:'CVE-2026-80325'},[]),'https://www.cve.org/CVERecord?id=CVE-2026-80325');
  assert.equal(criticalAdvisorySourceUrl({cve:'CVE-2026-SOURCE',sourceUrl:'https://nvd.nist.gov/vuln/detail/CVE-2026-SOURCE'},advisories),'https://nvd.nist.gov/vuln/detail/CVE-2026-SOURCE');
 });
 
