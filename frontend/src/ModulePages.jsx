@@ -2144,7 +2144,6 @@ function CriticalAdvisoryPage({ user }) {
   const [filterTeamId,setFilterTeamId]=useState('');
   const [filterStatus,setFilterStatus]=useState('All');
   const [loading,setLoading]=useState(true);
-  const [clockNow,setClockNow]=useState(Date.now());
   const [busy,setBusy]=useState(false);
   const [discovering,setDiscovering]=useState(false);
   const [showForm,setShowForm]=useState(false);
@@ -2153,7 +2152,7 @@ function CriticalAdvisoryPage({ user }) {
   const [details,setDetails]=useState({});
   const [form,setForm]=useState({cve:'',component:'',cvss:'9.0',epss:'',kev:false,vendorExploited:false,publicExploit:false,deployment:'Unknown',onPremComponentType:'unknown',teamId:'',assignedTo:''});
   const [publicationStatus,setPublicationStatus]=useState('Under Investigation');
-  const [publicationDraft,setPublicationDraft]=useState({deploymentScope:'Cloud',shortenedDescription:'',explanation:'',affectedProductsVersions:'',fixedVersion:'',customerAction:'',workaround:'',impactSummary:''});
+  const [publicationDraft,setPublicationDraft]=useState({deploymentScope:'Both',shortenedDescription:'',explanation:'',affectedProductsVersions:'',fixedVersion:'',customerAction:'',workaround:'',impactSummary:''});
   const [emailDraft,setEmailDraft]=useState({affectedVersions:'',fixedVersion:'',impactSummary:'',upgradeSteps:'',downloadLink:'',restartVerification:'',workaround:'',advisoryUrl:'',bccRecipients:''});
 
   const load=useCallback(async()=>{
@@ -2169,19 +2168,17 @@ function CriticalAdvisoryPage({ user }) {
   },[]);
 
   useEffect(()=>{void load();},[load]);
-  useEffect(()=>{const timer=window.setInterval(()=>setClockNow(Date.now()),60000);return()=>window.clearInterval(timer);},[]);
 
   const selected=items.find(item=>item.id===selectedId)||null;
   const visibleItems=items.filter(item=>{const q=searchTerm.trim().toLowerCase();const matchesSearch=!q||[item.cve,item.component,item.title,...(item.products||[]).map(product=>product.product)].some(value=>String(value||'').toLowerCase().includes(q));const matchesTeam=!filterTeamId||(item.teamIds||[]).includes(filterTeamId)||String(item.teamId||'')===filterTeamId;const matchesStatus=filterStatus==='All'||item.status===filterStatus;return matchesSearch&&matchesTeam&&matchesStatus;});
   useEffect(()=>{
     if(!selected)return;
     setPublicationStatus(selected.publication?.status||'Under Investigation');
-    setPublicationDraft({deploymentScope:selected.publication?.deploymentScope||((selected.deployment==='Both'||selected.deployment==='Cloud')?'Cloud':selected.deployment),shortenedDescription:selected.publication?.shortenedDescription||'',explanation:selected.publication?.explanation||'',affectedProductsVersions:selected.publication?.affectedProductsVersions||selected.affectedVersions||'',fixedVersion:selected.publication?.fixedVersion||'',customerAction:selected.publication?.customerAction||'',workaround:selected.publication?.workaround||selected.workaround||'',impactSummary:''});
+    setPublicationDraft({deploymentScope:selected.publication?.deploymentScope||((selected.deployment==='Both'||selected.deployment==='Cloud'||selected.deployment==='SaaS')?'Both':selected.deployment),shortenedDescription:selected.publication?.shortenedDescription||'',explanation:selected.publication?.explanation||'',affectedProductsVersions:selected.publication?.affectedProductsVersions||selected.affectedVersions||'',fixedVersion:selected.publication?.fixedVersion||'',customerAction:selected.publication?.customerAction||'',workaround:selected.publication?.workaround||selected.workaround||'',impactSummary:''});
     setEmailDraft({affectedVersions:selected.onPremEmail?.affectedVersions||selected.affectedVersions||'',fixedVersion:selected.fixedVersionOnPrem||'',impactSummary:selected.onPremEmail?.impactSummary||'',upgradeSteps:selected.onPremEmail?.upgradeSteps||'',downloadLink:selected.onPremEmail?.downloadLink||'',restartVerification:'',workaround:selected.onPremEmail?.workaround||selected.workaround||'',advisoryUrl:'',bccRecipients:''});
   },[selectedId]);
-  const overdue=items.reduce((total,item)=>total+(item.milestones||[]).filter(step=>!['Completed','Not applicable'].includes(step.status)&&new Date(step.dueAt).getTime()<clockNow).length,0);
   const awaiting=items.filter(item=>['Impact assessment required','Under Investigation'].includes(item.status)).length;
-  const resolved=items.filter(item=>item.status==='Closed'||item.status==='Not Applicable'||(item.deployment==='Cloud'&&item.cloudStatus==='Resolved (Cloud)')).length;
+  const resolved=items.filter(item=>item.status==='Closed'||item.status==='Not Applicable'||((item.deployment==='Cloud'||item.deployment==='SaaS')&&item.cloudStatus==='Resolved (SaaS)')).length;
 
   async function discover() {
     setDiscovering(true);setError('');setNotice('');
@@ -2217,17 +2214,16 @@ function CriticalAdvisoryPage({ user }) {
     finally { setBusy(false); }
   }
 
-  async function completeMilestone(step) {
+  async function updateDeploymentTrack(deployment,patch) {
     if(!selected)return;
     setBusy(true);setError('');
     try {
-      const result=await api('/api/critical-advisories/'+encodeURIComponent(selected.id)+'/milestones/'+encodeURIComponent(step.id)+'/complete',{method:'POST',body:{notes:''}});
+      const result=await api('/api/critical-advisories/'+encodeURIComponent(selected.id)+'/tracks/'+encodeURIComponent(deployment),{method:'PUT',body:patch});
       setItems(current=>current.map(item=>item.id===result.item.id?result.item:item));
-      setNotice('Milestone marked complete.');
+      setNotice(deployment+' track updated.');
     } catch(requestError) { setError(shortError(requestError)); }
     finally { setBusy(false); }
   }
-
 
   async function caseAction(path,body={},method='POST') {
     if(!selected)return;
@@ -2262,7 +2258,6 @@ function CriticalAdvisoryPage({ user }) {
     await caseAction('approvals',{documentType,reviewerRole,decision,comments:''});
   }
   async function publishAdvisory() { await caseAction('advisory/publish',{}); }
-  async function escalateEngineering() { await caseAction('escalate',{reason:'Engineering impact assessment needs escalation or an updated ETA.'}); }
   async function completeArtEmailCheck() { await caseAction('onprem-email/art-check',{}); }
   async function markEmailSent() {
     if(!window.confirm('Confirm that the approved customer email has already been sent to the on-premise customer contacts?'))return;
@@ -2294,15 +2289,7 @@ function CriticalAdvisoryPage({ user }) {
     return <span className="critical-approval-actions"><button type="button" className="secondary-button" disabled={busy} onClick={()=>approveDocument(type,role,'Approved')}>Approve</button><button type="button" className="secondary-button" disabled={busy} onClick={()=>approveDocument(type,role,'Rejected')}>Reject</button></span>;
   };
 
-  const nextMilestone=item=>(item.milestones||[]).filter(step=>!['Completed','Not applicable'].includes(step.status)).sort((a,b)=>new Date(a.dueAt)-new Date(b.dueAt))[0];
   const teamName=id=>teams.find(team=>String(team.id)===String(id))?.name||'Unassigned';
-  const formatDuration=due=>{
-    const ms=new Date(due).getTime()-clockNow;
-    if(!Number.isFinite(ms))return '—';
-    if(ms<0)return Math.floor(Math.abs(ms)/3600000)+'h overdue';
-    if(ms<3600000)return Math.max(1,Math.ceil(ms/60000))+'m left';
-    return Math.floor(ms/3600000)+'h left';
-  };
 
   return <section className="module-page critical-advisory-page">
     <PageHeading eyebrow="SECURITY RESPONSE" title="Critical Advisory Management"
@@ -2312,7 +2299,7 @@ function CriticalAdvisoryPage({ user }) {
     {notice&&<div className="success-banner" role="status">{notice}</div>}
     <div className="critical-summary-grid">
       <div className="critical-summary-card"><span>Active cases</span><strong>{items.filter(item=>!['Closed','Not Applicable'].includes(item.status)).length}</strong></div>
-      <div className="critical-summary-card"><span>Overdue milestones</span><strong className={overdue?'critical-number':''}>{overdue}</strong></div>
+      
       <div className="critical-summary-card"><span>Under investigation</span><strong>{awaiting}</strong></div>
       <div className="critical-summary-card"><span>Resolved / closed</span><strong>{resolved}</strong></div>
     </div>
@@ -2335,11 +2322,9 @@ function CriticalAdvisoryPage({ user }) {
           {key:'teamId',label:'Team',render:item=>teamName(item.teamId)},
           {key:'assignedTo',label:'Assigned SPOC',render:item=>item.assignedToName||'Unassigned'},
           {key:'deployment',label:'Deployment'},
-          {key:'cloudStatus',label:'Cloud status',render:item=>item.cloudStatus||'Not in scope'},
+          {key:'cloudStatus',label:'SaaS status',render:item=>item.saasStatus||item.cloudStatus||'Not in scope'},
           {key:'onPremStatus',label:'On-premise status',render:item=>item.onPremStatus||'Not in scope'},
           {key:'status',label:'Case status',render:item=><StatusTag value={item.status}/>},
-          {key:'t0At',label:'T0',render:item=>dateLabel(item.t0At)},
-          {key:'next',label:'Next milestone',render:item=>{const step=nextMilestone(item);return step?<span>{step.label}<small className="critical-due-label">{formatDuration(step.dueAt)}</small></span>:'All timed milestones complete';}}
         ]} rows={visibleItems}/>}
     </Card>
 
@@ -2358,39 +2343,42 @@ function CriticalAdvisoryPage({ user }) {
       <div className="critical-detail-grid">
         <div><span>CVSS</span><strong>{Number(selected.cvss).toFixed(1)}</strong></div>
         <div><span>Exploitability</span><strong>{selected.highExploitability?'High':'Low'}</strong></div>
-        <div><span>T0</span><strong>{dateLabel(selected.t0At)}</strong></div>
-        <div><span>Clock started</span><strong>{dateLabel(selected.clockStartAt)}</strong></div>
       </div>
       <div className="module-form critical-edit-form">
         <Field label="Case status"><select value={selected.status} disabled={!canEdit(user)||busy} onChange={e=>updateCase({status:e.target.value})}>{['Open','Impact assessment required','Under Investigation','Affected','Not Affected','Resolved (Cloud)','Fix Available (On-premise)','Customer action required (On-premise)','Not Applicable','Closed'].map(status=><option key={status}>{status}</option>)}</select></Field>
-        {users.length>0&&<Field label="Assigned SPOC"><select value={selected.assignedTo||''} disabled={!canEdit(user)||busy} onChange={e=>updateCase({assignedTo:e.target.value})}><option value="">Unassigned</option>{users.map(person=><option key={person.id} value={person.id}>{person.displayName||person.username}</option>)}</select></Field>}
-        {users.length>0&&<Field label="Assigned SPOC"><select value={selected.assignedTo||''} disabled={!canEdit(user)||busy} onChange={e=>updateCase({assignedTo:e.target.value})}><option value="">Unassigned</option>{users.map(person=><option key={person.id} value={person.id}>{person.displayName||person.username}</option>)}</select></Field>}
         <Field label="Impact status"><select value={selected.impactStatus||'Unknown'} disabled={!canEdit(user)||busy} onChange={e=>updateCase({impactStatus:e.target.value})}>{['Unknown','Suspected','Confirmed used','Not used','Affected','Not Affected','More time required'].map(status=><option key={status}>{status}</option>)}</select></Field>
-        <Field label="Internal war room"><select value={selected.warRoomStatus||'Not required'} disabled={!canEdit(user)||busy} onChange={e=>updateCase({warRoomStatus:e.target.value})}><option>Not required</option><option>Pending impact assessment</option><option>Required</option><option>Started</option><option>Closed</option></select></Field>
         <Field label="On-premise component type"><select value={selected.onPremComponentType||'unknown'} disabled={!canEdit(user)||busy} onChange={e=>updateCase({onPremComponentType:e.target.value})}><option value="bundled">Bundled with installer</option><option value="customer-managed">Customer-managed</option></select></Field>
         <Field label="Engineering ETA"><input type="datetime-local" value={selected.engineeringEta?new Date(selected.engineeringEta).toISOString().slice(0,16):(details[selected.id+'-eta']||'')} disabled={!canEdit(user)||busy} onChange={e=>setDetails(current=>({...current,[selected.id+'-eta']:e.target.value}))} onBlur={e=>{if(e.target.value)updateCase({engineeringEta:new Date(e.target.value).toISOString()});}}/></Field>
         <Field label="Affected versions"><input value={details[selected.id+'-versions']??selected.affectedVersions??''} disabled={!canEdit(user)||busy} onChange={e=>setDetails(current=>({...current,[selected.id+'-versions']:e.target.value}))} onBlur={e=>updateCase({affectedVersions:e.target.value})}/></Field>
         <Field label="Reachable"><select value={selected.reachable||''} disabled={!canEdit(user)||busy} onChange={e=>updateCase({reachable:e.target.value})}><option value="">Not assessed</option><option>Internet reachable</option><option>Internal only</option><option>Not reachable</option><option>Unknown</option></select></Field>
         <Field label="Patch path"><input value={details[selected.id+'-patch']??selected.patchPath??''} disabled={!canEdit(user)||busy} onChange={e=>setDetails(current=>({...current,[selected.id+'-patch']:e.target.value}))} onBlur={e=>updateCase({patchPath:e.target.value})}/></Field>
         <Field label="Workaround"><input value={details[selected.id+'-workaround']??selected.workaround??''} disabled={!canEdit(user)||busy} onChange={e=>setDetails(current=>({...current,[selected.id+'-workaround']:e.target.value}))} onBlur={e=>updateCase({workaround:e.target.value})}/></Field>
-        <Field label="Fixed Cloud version"><input value={details[selected.id+'-cloudfix']??selected.fixedVersionCloud??''} disabled={!canEdit(user)||busy} onChange={e=>setDetails(current=>({...current,[selected.id+'-cloudfix']:e.target.value}))} onBlur={e=>updateCase({fixedVersionCloud:e.target.value})}/></Field>
+        <Field label="Fixed SaaS version"><input value={details[selected.id+'-cloudfix']??selected.fixedVersionCloud??''} disabled={!canEdit(user)||busy} onChange={e=>setDetails(current=>({...current,[selected.id+'-cloudfix']:e.target.value}))} onBlur={e=>updateCase({fixedVersionCloud:e.target.value})}/></Field>
         <Field label="Fixed On-premise version"><input value={details[selected.id+'-onpremfix']??selected.fixedVersionOnPrem??''} disabled={!canEdit(user)||busy} onChange={e=>setDetails(current=>({...current,[selected.id+'-onpremfix']:e.target.value}))} onBlur={e=>updateCase({fixedVersionOnPrem:e.target.value})}/></Field>
-        <Field label="Cloud status"><select value={selected.cloudStatus||'Not in scope'} disabled={!canEdit(user)||busy} onChange={e=>updateCase({cloudStatus:e.target.value})}>{['Not in scope','Under Investigation','Affected','Mitigated','Resolved (Cloud)'].map(status=><option key={status}>{status}</option>)}</select></Field>
+        <Field label="SaaS status"><select value={selected.cloudStatus||'Not in scope'} disabled={!canEdit(user)||busy} onChange={e=>updateCase({cloudStatus:e.target.value})}>{['Not in scope','Under Investigation','Affected','Mitigated','Resolved (Cloud)'].map(status=><option key={status}>{status}</option>)}</select></Field>
         <Field label="On-premise status"><select value={selected.onPremStatus||'Not in scope'} disabled={!canEdit(user)||busy} onChange={e=>updateCase({onPremStatus:e.target.value})}>{['Not in scope','Under Investigation','Affected','Fix Available (On-premise)','Customer action required (On-premise)'].map(status=><option key={status}>{status}</option>)}</select></Field>
       </div>
       <div className="critical-product-list"><strong>Matched inventory</strong>{(selected.products||[]).length?(selected.products||[]).map((product,index)=><div key={product.inventoryItemId||index}>{product.product} · {product.component} {product.version} · {product.deployment} · {teamName(product.teamId)}</div>):<p>No inventory match found. Engineering / ART must confirm whether the component is used.</p>}</div>
-      <Card title="Critical Clock" description={'Deadlines are calculated from T0. Time zone: '+(selected.clockTimeZone||'configured timezone')+'.'}>
-        <div className="critical-milestone-list">{(selected.milestones||[]).map(step=><div className="critical-milestone" key={step.id}>
-          <div className="critical-milestone-main"><strong>{step.label}</strong><span>{dateLabel(step.dueAt)} · {step.owner}</span>{step.completedAt&&<small>Completed {dateLabel(step.completedAt)} by {step.completedBy}</small>}</div>
-          <div className="critical-milestone-action">{['Completed','Not applicable'].includes(step.status)?<StatusTag value={step.status}/>:<><span className={new Date(step.dueAt)<new Date()?'critical-overdue':''}>{formatDuration(step.dueAt)}</span><button type="button" className="secondary-button" disabled={busy||!canEdit(user)} onClick={()=>completeMilestone(step)}>Mark complete</button></>}</div>
-        </div>)}</div>
-      </Card>
-
+      <div className="critical-product-list"><strong>Deployment ownership and progress</strong>
+        {(selected.deploymentTracks||[]).map(track=><div className="critical-deployment-track" key={track.deployment}>
+          <h3>{track.deployment}</h3>
+          <p>{(track.products||[]).map(product=>product.product+' · '+product.component+' '+product.version).join('; ')}</p>
+          <div className="module-form critical-edit-form">
+            <Field label="Owning team"><select value={track.teamId||''} disabled={!canEdit(user)||busy} onChange={e=>updateDeploymentTrack(track.deployment,{teamId:e.target.value})}><option value="">Select team</option>{teams.map(team=><option key={team.id} value={team.id}>{team.name}</option>)}</select></Field>
+            <Field label="Assigned SPOC"><select value={track.assignedTo||''} disabled={!canEdit(user)||busy} onChange={e=>updateDeploymentTrack(track.deployment,{assignedTo:e.target.value})}><option value="">Unassigned</option>{users.map(person=><option key={person.id} value={person.id}>{person.displayName||person.username}</option>)}</select></Field>
+            <Field label="Impact assessment"><select value={track.impactStatus||'Suspected'} disabled={!canEdit(user)||busy} onChange={e=>updateDeploymentTrack(track.deployment,{impactStatus:e.target.value})}>{['Unknown','Suspected','Confirmed used','Not used','Affected','Not Affected','More time required'].map(value=><option key={value}>{value}</option>)}</select></Field>
+            <Field label="Track status"><select value={track.status||'Under Investigation'} disabled={!canEdit(user)||busy} onChange={e=>updateDeploymentTrack(track.deployment,{status:e.target.value})}>{['Under Investigation','Affected','Not Affected','Mitigation in progress','Mitigated','Fix in progress','Fix available','Resolved','Customer action required'].map(value=><option key={value}>{value}</option>)}</select></Field>
+            <Field label="Affected versions"><input defaultValue={track.affectedVersions||''} disabled={!canEdit(user)||busy} onBlur={e=>updateDeploymentTrack(track.deployment,{affectedVersions:e.target.value})}/></Field>
+            <Field label="Fixed version"><input defaultValue={track.fixedVersion||''} disabled={!canEdit(user)||busy} onBlur={e=>updateDeploymentTrack(track.deployment,{fixedVersion:e.target.value})}/></Field>
+            <Field label="Engineering assessment" wide><textarea rows="2" defaultValue={track.engineeringAssessment||''} disabled={!canEdit(user)||busy} onBlur={e=>updateDeploymentTrack(track.deployment,{engineeringAssessment:e.target.value})}/></Field>
+          </div>
+        </div>)}
+      </div>
       <Card title="Public advisory page" description="Draft the customer-facing advisory using the playbook template. Internal engineering notes are never copied into this draft.">
         <div className="critical-detail-grid"><div><span>Advisory ID</span><strong>{selected.publicAdvisoryId||'—'}</strong></div><div><span>Publication status</span><strong>{selected.publication?.published?'Published':'Draft / not published'}</strong></div><div><span>Issue date</span><strong>{dateLabel(selected.publication?.issueDate||selected.createdAt)}</strong></div><div><span>Updated on</span><strong>{dateLabel(selected.publication?.updatedOn||selected.updatedAt)}</strong></div></div>
         <form className="module-form" onSubmit={createPublicationDraft}>
           <Field label="Advisory status"><select value={publicationStatus} onChange={e=>setPublicationStatus(e.target.value)}>{['Under Investigation','Affected','Not Affected','Resolved (Cloud)','Fix Available (On-premise)','Customer action required (On-premise)'].map(status=><option key={status}>{status}</option>)}</select></Field>
-          <Field label="Deployment covered by this update"><select value={publicationDraft.deploymentScope||'Cloud'} onChange={e=>setPublicationDraft({...publicationDraft,deploymentScope:e.target.value})}><option>Cloud</option><option>On-premise</option><option>Both</option></select></Field>
+          <Field label="Deployment covered by this update"><select value={publicationDraft.deploymentScope||'Both'} onChange={e=>setPublicationDraft({...publicationDraft,deploymentScope:e.target.value})}><option>SaaS</option><option>On-premise</option><option>Both</option></select></Field>
           <Field label="Affected products and versions"><input value={publicationDraft.affectedProductsVersions||selected.affectedVersions||''} onChange={e=>setPublicationDraft({...publicationDraft,affectedProductsVersions:e.target.value})} /></Field>
           <Field label="Shortened description"><input value={publicationDraft.shortenedDescription} onChange={e=>setPublicationDraft({...publicationDraft,shortenedDescription:e.target.value})} placeholder="Component: type of flaw"/></Field>
           <Field label="Fixed version"><input value={publicationDraft.fixedVersion} onChange={e=>setPublicationDraft({...publicationDraft,fixedVersion:e.target.value})}/></Field>
