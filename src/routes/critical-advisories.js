@@ -243,38 +243,52 @@ function refreshCriticalCase(existing,advisory,{db,crypto,timeZone='Asia/Kolkata
   if(existing.highExploitability!==nowHigh){existing.highExploitability=nowHigh;changed=true;}
   existing.exploitabilityReason=[existing.kev?'CISA KEV':null,existing.epss!==null&&existing.epss>=0.1?'EPSS ≥ 10%':null,existing.vendorExploited?'Vendor-confirmed exploitation':null,existing.publicExploit?'Public exploit available':null].filter(Boolean);
   const previousDeployment=existing.deployment||'Unknown';
-  const matches=inventoryMatches(db,advisory),known=new Set((existing.products||[]).map(row=>String(row.inventoryItemId||'')+':'+(row.deployment==='Cloud'?'SaaS':row.deployment||'SaaS')));
+  const matches=inventoryMatches(db,advisory);
+  existing.products=Array.isArray(existing.products)?existing.products:[];
+  const known=new Set(existing.products.map(row=>String(row.inventoryItemId||'')+':'+(row.deployment==='Cloud'?'SaaS':row.deployment||'')));
   for(const match of matches){
-    const id=String(match.id||''),declared=text(match.deployment||(match.scope==='onprem'||/on.?prem/i.test(match.environment||'')?'On-premise':'SaaS'));
-    const scopes=declared==='Both'?['SaaS','On-premise']:[declared==='On-premise'?'On-premise':'SaaS'];
-    for(const scope of scopes){
-      const key=id+':'+scope;if(known.has(key))continue;
-      existing.products=existing.products||[];
-      existing.products.push({inventoryItemId:id,product:match.product||'',component:match.component||advisory.component||'',version:match.version||'',deployment:scope,teamId:match.teamId||'',spocId:match.spocId||'',impactStatus:'Suspected',source:'inventory'});
-      if(match.teamId){existing.teamIds=[...new Set([...(existing.teamIds||[]),String(match.teamId)])];if(!existing.teamId)existing.teamId=String(match.teamId);}
+    for(const scope of match.criticalDeploymentScopes||[]){
+      const id=String(match.id||''),key=id+':'+scope;
+      if(known.has(key))continue;
+      const product={inventoryItemId:id,product:match.product||'',component:match.component||advisory.component||'',version:match.version||'',deployment:scope,teamId:String(match.teamId||''),spocId:match.spocId||'',impactStatus:'Suspected',assessmentStatus:'Pending',assessmentNotes:'',assessmentEvidence:'',assessedBy:'',assessedAt:'',source:'inventory'};
+      existing.products.push(product);
+      existing.teamIds=[...new Set([...(existing.teamIds||[]),String(match.teamId||'')].filter(Boolean))];
+      if(!existing.teamId)existing.teamId=String(match.teamId||'');
       if(match.spocId&&!existing.assignedTo)existing.assignedTo=match.spocId;
       known.add(key);changed=true;
     }
   }
-  const deploymentSet=new Set((existing.products||[]).map(product=>product.deployment).filter(value=>value==='Cloud'||value==='SaaS'||value==='On-premise'));
+  const deploymentSet=new Set(existing.products.map(product=>product.deployment==='Cloud'?'SaaS':product.deployment).filter(value=>value==='SaaS'||value==='On-premise'));
   const inferredDeployment=deploymentSet.size===2?'Both':deploymentSet.size===1?[...deploymentSet][0]:'Unknown';
   if(inferredDeployment!=='Unknown'&&inferredDeployment!==previousDeployment){
     existing.deployment=previousDeployment==='Unknown'||previousDeployment===inferredDeployment||inferredDeployment==='Both'?inferredDeployment:previousDeployment;
     if(existing.deployment!==previousDeployment){
-      if(['Cloud','Both'].includes(existing.deployment)&&(!existing.cloudStatus||existing.cloudStatus==='Not in scope'))existing.cloudStatus='Under Investigation';
+      if(['SaaS','Both'].includes(existing.deployment)&&(!existing.saasStatus||existing.saasStatus==='Not in scope'))existing.saasStatus='Under Investigation';
       if(['On-premise','Both'].includes(existing.deployment)&&(!existing.onPremStatus||existing.onPremStatus==='Not in scope'))existing.onPremStatus='Under Investigation';
       changed=true;
     }
   }
-  if(!Array.isArray(existing.deploymentTracks))existing.deploymentTracks=[];
-  for(const scope of ['SaaS','On-premise']){
-    const rows=(existing.products||[]).filter(row=>(row.deployment==='Cloud'?'SaaS':row.deployment)===scope);if(!rows.length)continue;
-    let track=existing.deploymentTracks.find(row=>row.deployment===scope);
-    if(!track){const ids=[...new Set(rows.map(row=>String(row.teamId||'')).filter(Boolean))];track={deployment:scope,teamId:ids.length===1?ids[0]:'',assignedTo:rows.find(row=>row.spocId)?.spocId||'',inventoryItemIds:[],products:[],impactStatus:'Suspected',status:'Under Investigation',affectedVersions:'',fixedVersion:'',workaround:'',engineeringAssessment:'',updatedAt:now};existing.deploymentTracks.push(track);}
-    const known=new Set(track.inventoryItemIds||[]);for(const row of rows)if(row.inventoryItemId&&!known.has(row.inventoryItemId)){track.inventoryItemIds.push(row.inventoryItemId);track.products.push({...row,deployment:scope});known.add(row.inventoryItemId);}
-    if(!track.teamId){const ids=[...new Set(rows.map(row=>String(row.teamId||'')).filter(Boolean))];if(ids.length===1)track.teamId=ids[0];}
-    if(!track.assignedTo)track.assignedTo=rows.find(row=>row.spocId)?.spocId||'';
-    track.affectedVersions=track.affectedVersions||[...new Set(rows.map(row=>text(row.version)).filter(Boolean))].join(', ');
+  existing.deploymentTracks=Array.isArray(existing.deploymentTracks)?existing.deploymentTracks:[];
+  const ownershipGroups=new Map();
+  for(const row of existing.products){
+    const scope=row.deployment==='Cloud'?'SaaS':row.deployment;
+    if(!['SaaS','On-premise'].includes(scope)||!row.teamId)continue;
+    const key=scope+'::'+String(row.teamId);
+    if(!ownershipGroups.has(key))ownershipGroups.set(key,{scope,teamId:String(row.teamId),rows:[]});
+    ownershipGroups.get(key).rows.push(row);
+  }
+  for(const [key,group] of ownershipGroups){
+    let track=existing.deploymentTracks.find(row=>(row.id===key)||(row.deployment===group.scope&&String(row.teamId||'')===group.teamId));
+    if(!track){
+      track={id:key,deployment:group.scope,teamId:group.teamId,assignedTo:group.rows.find(row=>row.spocId)?.spocId||'',inventoryItemIds:[],products:[],impactStatus:'Suspected',assessmentStatus:'Pending',status:'Under Investigation',affectedVersions:'',fixedVersion:'',workaround:'',engineeringAssessment:'',updatedAt:now};
+      existing.deploymentTracks.push(track);changed=true;
+    }
+    track.id=key;track.deployment=group.scope;track.teamId=group.teamId;
+    track.inventoryItemIds=[...new Set([...(track.inventoryItemIds||[]),...group.rows.map(row=>row.inventoryItemId).filter(Boolean)])];
+    const trackProductIds=new Set((track.products||[]).map(row=>String(row.inventoryItemId||'')+':'+(row.deployment||group.scope)));
+    track.products=[...(track.products||[]),...group.rows.filter(row=>!trackProductIds.has(String(row.inventoryItemId||'')+':'+group.scope)).map(row=>({...row,deployment:group.scope}))];
+    if(!track.assignedTo)track.assignedTo=group.rows.find(row=>row.spocId)?.spocId||'';
+    track.affectedVersions=track.affectedVersions||[...new Set(group.rows.map(row=>text(row.version)).filter(Boolean))].join(', ');
   }
   if((existing.deployment||'Unknown')!==previousDeployment)changed=true;
   if(!wasHigh&&nowHigh){existing.responsePath=matches.length||existing.products?.length?'Full critical response':'High exploitability - impact unclear';changed=true;}
@@ -283,17 +297,14 @@ function refreshCriticalCase(existing,advisory,{db,crypto,timeZone='Asia/Kolkata
 }
 
 function discoverCriticalCases({ db, crypto, user={id:'system',displayName:'System'}, timeZone='Asia/Kolkata' }) {
-  const candidates=(db.advisories||[]).filter(row=>{
-    const score=numberOrNull(row.cvss??row.cvssScore??row.baseScore);
-    return score!==null&&score>=CRITICAL_CVSS;
-  });
+  const candidates=(db.advisories||[]).filter(row=>text(row.cve||row.advisoryId||row.id));
   let created=0,existing=0,updated=0,unmatched=0;
   const ids=[];
   for(const advisory of candidates){
     const cve=text(advisory.cve||advisory.advisoryId||advisory.id).toUpperCase();
     const prior=(db.criticalAdvisories||[]).find(item=>text(item.cve).toUpperCase()===cve);
-    // New cases are created only when a feed advisory matches an existing inventory component or alias.
-    // Previously created cases remain tracked and continue receiving feed intelligence updates.
+    // Eligibility is inventory-driven: only explicit SaaS / On-premise / Both inventory matches enter this module.
+    // CVSS does not gate inclusion. Previously created cases remain tracked for audit continuity.
     if(!prior&&!inventoryMatches(db,advisory).length){unmatched++;continue;}
     const result=createCriticalCase({advisory,db,user,crypto,timeZone});
     if(result.created){created++;ids.push(result.item.id);}
@@ -405,7 +416,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
       const teamIds=[...new Set(tracks.map(track=>String(track.teamId||'')).filter(Boolean))];
       return {...item,deploymentTracks:tracks,products:inventoryProducts,teamIds,teamId:teamIds.length===1?teamIds[0]:'',assignedToName:users.find(person=>person.id===item.assignedTo)?.displayName||users.find(person=>person.id===item.assignedTo)?.username||''};
     });
-    return send(res,200,{items,criticalThreshold:CRITICAL_CVSS});
+    return send(res,200,{items,eligibility:'SaaS / On-premise inventory match; CVSS does not gate inclusion'});
   }
 
   if (u.pathname === '/api/critical-advisories/discover' && req.method === 'POST') {
