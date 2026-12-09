@@ -2332,7 +2332,7 @@ function CriticalAdvisoryPage({ user }) {
       {!advisorySettings.sequenceConfirmed&&<p className="critical-public-warning">Review the last public advisory number for this year, change it below if needed, then save. Enter 0 only if no public advisory has been issued this year.</p>}
       <form className="module-form" onSubmit={saveAdvisorySequence}>
         <Field label={'Last issued public advisory number ('+advisorySettings.year+')'}><input type="number" min="0" max="9999" step="1" required value={advisorySettings.lastIssuedNumber??0} onChange={e=>setAdvisorySettings({...advisorySettings,lastIssuedNumber:e.target.value})}/></Field>
-        <Field label="Next public advisory ID"><input value={(()=>{const current=Number(advisorySettings.lastIssuedNumber);const preview=advisorySettings.nextAdvisoryId||('42G-'+advisorySettings.year+'-001');return Number.isInteger(current)&&current>=0?preview.replace(/\\d+$/,String(current+1).padStart(3,'0')):preview;})()} readOnly/></Field>
+        <Field label="Next public advisory ID"><input value={(()=>{const current=Number(advisorySettings.lastIssuedNumber);const preview=advisorySettings.nextAdvisoryId||('42G-'+advisorySettings.year+'-001');return Number.isInteger(current)&&current>=0?preview.replace(/\d+$/,String(current+1).padStart(3,'0')):preview;})()} readOnly/></Field>
         <div className="field-wide module-form-actions"><button type="submit" className="primary-button" disabled={busy}>Save sequence</button></div>
       </form>
       <p className="module-muted">You can increase or correct the number manually. To avoid duplicate IDs, Threavise will not accept a number lower than an advisory ID already allocated in this workspace.</p>
