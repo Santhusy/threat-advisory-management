@@ -2389,6 +2389,7 @@ function CriticalAdvisoryPage({ user }) {
             <Field label="Patch path"><input defaultValue={track.patchPath||''} disabled={!canEditCritical||busy} onBlur={e=>updateDeploymentTrack(track,{patchPath:e.target.value})}/></Field>
             <Field label="Workaround"><input defaultValue={track.workaround||''} disabled={!canEditCritical||busy} onBlur={e=>updateDeploymentTrack(track,{workaround:e.target.value})}/></Field>
             <Field label="Fixed version"><input defaultValue={track.fixedVersion||''} disabled={!canEditCritical||busy} onBlur={e=>updateDeploymentTrack(track,{fixedVersion:e.target.value})}/></Field>
+            <Field label="Engineering ETA"><input type="datetime-local" defaultValue={track.engineeringEta?new Date(track.engineeringEta).toISOString().slice(0,16):''} disabled={!canEditCritical||busy} onBlur={e=>updateDeploymentTrack(track,{engineeringEta:e.target.value?new Date(e.target.value).toISOString():''})}/></Field>
             <Field label="Engineering assessment" wide><textarea rows="2" defaultValue={track.engineeringAssessment||''} disabled={!canEditCritical||busy} onBlur={e=>updateDeploymentTrack(track,{engineeringAssessment:e.target.value})}/></Field>
           </div>
         </div>)}
