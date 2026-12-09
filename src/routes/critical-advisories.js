@@ -411,7 +411,7 @@ function criticalAdvisorySourceUrl(item,advisories=[]) {
   const candidates=[item?.url,item?.sourceUrl,item?.advisoryUrl,item?.referenceUrl,source?.url,source?.sourceUrl,source?.advisoryUrl,source?.referenceUrl,...references.map(reference=>typeof reference==='string'?reference:reference?.url)];
   const sourceUrl=candidates.find(value=>{if(typeof value!=='string')return false;try{const parsed=new URL(value);return parsed.protocol==='https:'||parsed.protocol==='http:';}catch{return false;}});
   if(sourceUrl)return sourceUrl;
-  return /^CVE-\\d{4}-\\d{4,}$/.test(cve)?'https://www.cve.org/CVERecord?id='+encodeURIComponent(cve):'';
+  return /^CVE-\d{4}-\d{4,}$/.test(cve)?'https://www.cve.org/CVERecord?id='+encodeURIComponent(cve):'';
 }
 function criticalAdvisoryTeamEntitled(teamId,teams=[]) {
   return teams.some(team=>String(team.id||'')===String(teamId||'')&&team.criticalAdvisoryAccess===true);
