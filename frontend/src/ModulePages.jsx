@@ -2254,7 +2254,7 @@ function CriticalAdvisoryPage({ user }) {
       const [product,component,version]=line.split('|').map(value=>String(value||'').trim());
       return {product,component,version,source:'manual'};
     });
-    await updateDeploymentTrack(track.deployment,{products:[...(track.products||[]).filter(row=>row.source==='inventory'),...manual]});
+    await updateDeploymentTrack(track.deployment,{products:[...(track.products||[]).filter(row=>row.source==='inventory'||row.inventoryItemId),...manual]});
   }
 
   async function updateDeploymentTrack(deployment,patch) {
