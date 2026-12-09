@@ -2004,11 +2004,11 @@ function AdministrationPage({ user, initialTab = "users" }) {
     try { await api("/api/users/" + item.id, { method: "DELETE" }); setNotice("User removed."); await load(); }
     catch (requestError) { setError(shortError(requestError)); }
   }
-  function editTeam(item = null) { setTeamForm(item ? { ...item, criticalAdvisoryAccess: item.criticalAdvisoryAccess === true } : { name: "", description: "", criticalAdvisoryAccess: false }); }
+  function editTeam(item = null) { setTeamForm(item ? { ...item } : { name: "", description: "" }); }
   async function saveTeam(event) {
     event.preventDefault(); setBusy(true); setError("");
     try {
-      await api(teamForm.id ? "/api/teams/" + teamForm.id : "/api/teams", { method: teamForm.id ? "PUT" : "POST", body: { name: teamForm.name, description: teamForm.description, criticalAdvisoryAccess: teamForm.criticalAdvisoryAccess === true } });
+      await api(teamForm.id ? "/api/teams/" + teamForm.id : "/api/teams", { method: teamForm.id ? "PUT" : "POST", body: { name: teamForm.name, description: teamForm.description } });
       setTeamForm(null); setNotice("Team saved."); await load();
     } catch (requestError) { setError(shortError(requestError)); }
     finally { setBusy(false); }
@@ -2160,7 +2160,6 @@ function CriticalAdvisoryPage({ user }) {
   const [publicationStatus,setPublicationStatus]=useState('Under Investigation');
   const [publicationDraft,setPublicationDraft]=useState({deploymentScope:'Both',shortenedDescription:'',explanation:'',affectedProductsVersions:'',fixedVersion:'',customerAction:'',workaround:'',impactSummary:''});
   const [emailDraft,setEmailDraft]=useState({affectedVersions:'',fixedVersion:'',impactSummary:'',upgradeSteps:'',downloadLink:'',restartVerification:'',workaround:'',advisoryUrl:'',bccRecipients:''});
-  const [trackDrafts,setTrackDrafts]=useState({SaaS:{teamId:'',assignedTo:'',productsText:''},'On-premise':{teamId:'',assignedTo:'',productsText:''}});
 
   const load=useCallback(async()=>{
     setLoading(true);setError('');
@@ -2233,32 +2232,6 @@ function CriticalAdvisoryPage({ user }) {
       setNotice('Case updated.');
     } catch(requestError) { setError(shortError(requestError)); }
     finally { setBusy(false); }
-  }
-
-  async function createDeploymentTrack(deployment) {
-    if(!selected)return;
-    const draft=trackDrafts[deployment]||{};
-    const products=String(draft.productsText||'').split(/\r?\n/).map(line=>line.trim()).filter(Boolean).map(line=>{
-      const [product,component,version]=line.split('|').map(value=>String(value||'').trim());
-      return {product,component,version};
-    });
-    setBusy(true);setError('');setNotice('');
-    try {
-      const result=await api('/api/critical-advisories/'+encodeURIComponent(selected.id)+'/tracks/'+encodeURIComponent(deployment),{method:'POST',body:{teamId:draft.teamId,assignedTo:draft.assignedTo,products}});
-      setItems(current=>current.map(item=>item.id===result.item.id?result.item:item));
-      setTrackDrafts(current=>({...current,[deployment]:{teamId:'',assignedTo:'',productsText:''}}));
-      setNotice(deployment+' track created and assigned.');
-    } catch(requestError) { setError(shortError(requestError)); }
-    finally { setBusy(false); }
-  }
-
-  async function saveTrackProducts(track) {
-    const key=selected.id+'-'+track.deployment+'-'+track.teamId+'-manual-products';
-    const manual=String(details[key]??(track.products||[]).filter(row=>row.source==='manual').map(row=>[row.product,row.component,row.version].join(' | ')).join('\n')).split(/\r?\n/).map(line=>line.trim()).filter(Boolean).map(line=>{
-      const [product,component,version]=line.split('|').map(value=>String(value||'').trim());
-      return {product,component,version,source:'manual'};
-    });
-    await updateDeploymentTrack(track,{products:[...(track.products||[]).filter(row=>row.source==='inventory'||row.inventoryItemId),...manual]});
   }
 
   async function updateDeploymentTrack(track,patch) {
@@ -2410,23 +2383,11 @@ function CriticalAdvisoryPage({ user }) {
       </div>
       <div className="critical-product-list"><strong>Matched inventory</strong>{(selected.products||[]).some(product=>product.source!=='manual'&&product.inventoryItemId)?(selected.products||[]).filter(product=>product.source!=='manual'&&product.inventoryItemId).map((product,index)=><div key={product.inventoryItemId+'-'+product.deployment+'-'+index}>{product.product} · {product.component} {product.version} · {product.deployment} · {teamName(product.teamId)}</div>):<p>No inventory match found. Engineering / ART must confirm whether the component is used.</p>}</div>
       <div className="critical-product-list"><strong>Deployment ownership and progress</strong>
-        {['SaaS','On-premise'].filter(scope=>!(selected.deploymentTracks||[]).some(track=>track.deployment===scope)).map(scope=><div className="critical-deployment-track" key={'new-'+scope}>
-          <h3>Add {scope} deployment track</h3>
-          <div className="module-form critical-edit-form">
-            <Field label="Owning team"><select value={trackDrafts[scope]?.teamId||''} disabled={!canEdit(user)||busy} onChange={e=>setTrackDrafts(current=>({...current,[scope]:{...current[scope],teamId:e.target.value,assignedTo:''}}))}><option value="">Select team</option>{teams.map(team=><option key={team.id} value={team.id}>{team.name}</option>)}</select></Field>
-            <Field label="Assigned SPOC"><select value={trackDrafts[scope]?.assignedTo||''} disabled={!canEdit(user)||busy||!trackDrafts[scope]?.teamId} onChange={e=>setTrackDrafts(current=>({...current,[scope]:{...current[scope],assignedTo:e.target.value}}))}><option value="">Select SPOC</option>{users.filter(person=>(person.teamIds||[]).map(String).includes(String(trackDrafts[scope]?.teamId||''))).map(person=><option key={person.id} value={person.id}>{person.displayName||person.username}</option>)}</select></Field>
-            <Field label="Products / components (one per line: Product | Component | Version)" wide><textarea rows="3" placeholder={'Product A | OpenSSL | 3.0.1\nProduct B | nginx | 1.24.0'} value={trackDrafts[scope]?.productsText||''} disabled={!canEdit(user)||busy} onChange={e=>setTrackDrafts(current=>({...current,[scope]:{...current[scope],productsText:e.target.value}}))}/></Field>
-            <div className="field-wide"><button type="button" className="primary-button" disabled={!canEdit(user)||busy||!trackDrafts[scope]?.teamId||!trackDrafts[scope]?.assignedTo} onClick={()=>createDeploymentTrack(scope)}>Create {scope} track</button></div>
-          </div>
-        </div>)}
         {(selected.deploymentTracks||[]).map(track=><div className="critical-deployment-track" key={track.id||track.deployment+'::'+track.teamId}>
           <h3>{track.deployment} · {teamName(track.teamId)}</h3>
           <p>{(track.products||[]).map(product=>product.product+' · '+product.component+' '+product.version).join('; ')||'No products or components recorded yet.'}</p>
           <div className="module-form critical-edit-form">
-            <Field label="Add / edit manual products and components (one per line: Product | Component | Version)" wide><textarea rows="3" value={details[selected.id+'-'+track.deployment+'-manual-products']??(track.products||[]).filter(row=>row.source==='manual').map(row=>[row.product,row.component,row.version].join(' | ')).join('\n')} disabled={!canEdit(user)||busy} onChange={e=>setDetails(current=>({...current,[selected.id+'-'+track.deployment+'-manual-products']:e.target.value}))}/></Field>
-            <div className="field-wide"><button type="button" className="secondary-button" disabled={!canEdit(user)||busy} onClick={()=>saveTrackProducts(track)}>Save products / components</button></div>
-            <Field label="Owning team"><select value={track.teamId||''} disabled={!canEdit(user)||busy} onChange={e=>updateDeploymentTrack(track,{teamId:e.target.value})}><option value="">Select team</option>{teams.map(team=><option key={team.id} value={team.id}>{team.name}</option>)}</select></Field>
-            <Field label="Assigned SPOC"><select value={track.assignedTo||''} disabled={!canEdit(user)||busy} onChange={e=>updateDeploymentTrack(track,{assignedTo:e.target.value})}><option value="">Unassigned</option>{users.filter(person=>!track.teamId||(person.teamIds||[]).map(String).includes(String(track.teamId))).map(person=><option key={person.id} value={person.id}>{person.displayName||person.username}</option>)}</select></Field>
+            <div className="field-wide"><strong>Inventory owner:</strong> {teamName(track.teamId)} · <strong>SPOC:</strong> {users.find(person=>String(person.id)===String(track.assignedTo))?.displayName||users.find(person=>String(person.id)===String(track.assignedTo))?.username||'Unassigned'}<p className="module-muted">Ownership is synchronized from Product Inventory. Change the component's team or SPOC in inventory, not here.</p></div>
             <Field label="Impact assessment"><select value={track.impactStatus||'Suspected'} disabled={!canEdit(user)||busy} onChange={e=>updateDeploymentTrack(track,{impactStatus:e.target.value})}>{['Unknown','Suspected','Confirmed used','Not used','Affected','Not Affected','More time required'].map(value=><option key={value}>{value}</option>)}</select></Field>
             <Field label="Track status"><select value={track.status||'Under Investigation'} disabled={!canEdit(user)||busy} onChange={e=>updateDeploymentTrack(track,{status:e.target.value})}>{['Under Investigation','Affected','Not Affected','Mitigation in progress','Mitigated','Fix in progress','Fix available','Resolved','Customer action required'].map(value=><option key={value}>{value}</option>)}</select></Field>
             <Field label="Affected versions"><input defaultValue={track.affectedVersions||''} disabled={!canEdit(user)||busy} onBlur={e=>updateDeploymentTrack(track,{affectedVersions:e.target.value})}/></Field>
