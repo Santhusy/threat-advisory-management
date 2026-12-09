@@ -297,8 +297,9 @@ function discoverCriticalCases({ db, crypto, user={id:'system',displayName:'Syst
 function visibleToUser(item, user, isCrossTeamUser, userTeamSet) {
   if (isCrossTeamUser(user)) return true;
   const allowed = userTeamSet(user);
-  const teams = [...(item.teamIds || []), item.teamId].filter(Boolean).map(String);
-  return teams.some(teamId => allowed.has(teamId)) || item.assignedTo === user.id || Object.values(item.approvalAssignments||{}).includes(user.id);
+  const tracks=item.deploymentTracks||[];
+  const teams=[...(item.teamIds||[]),item.teamId,...tracks.map(track=>track.teamId)].filter(Boolean).map(String);
+  return teams.some(teamId=>allowed.has(teamId))||item.assignedTo===user.id||tracks.some(track=>String(track.assignedTo||'')===String(user.id))||Object.values(item.approvalAssignments||{}).includes(user.id);
 }
 
 
@@ -310,7 +311,8 @@ function makeAdvisoryDraft(item,status,payload,now){
  const scope=['SaaS','Cloud','On-premise','Both'].includes(requestedScope)?requestedScope:item.deployment;
  const scopedVersions=[...new Set((item.products||[]).filter(p=>scope==='Both'||!scope||p.deployment===scope).map(p=>text(p.version)).filter(Boolean))].join(', ');
  const product=publicProductLine(item,scope)||'Product under investigation',versions=text(payload.affectedProductsVersions||scopedVersions||item.affectedVersions)||'Under investigation';
- const fixedVersion=text(payload.fixedVersion||(['Resolved (Cloud)','Resolved (SaaS)'].includes(status)?item.fixedVersionCloud:item.fixedVersionOnPrem));
+ const saasTrack=(item.deploymentTracks||[]).find(track=>track.deployment==='SaaS'),onPremTrack=(item.deploymentTracks||[]).find(track=>track.deployment==='On-premise');
+ const fixedVersion=text(payload.fixedVersion||(['Resolved (Cloud)','Resolved (SaaS)'].includes(status)?(saasTrack?.fixedVersion||item.fixedVersionCloud):(onPremTrack?.fixedVersion||item.fixedVersionOnPrem)));
  const explanations={
  'Under Investigation':'A vulnerability has been reported in '+(item.component||'a component')+'. The product team is investigating whether '+product+' is affected. We will update this page once the impact is confirmed.',
  'Affected':(item.component||'The component')+' version '+versions+' used in '+product+' is affected. '+text(payload.impactSummary||'The impact is being assessed by the product and engineering teams.'),
@@ -320,7 +322,7 @@ function makeAdvisoryDraft(item,status,payload,now){
  'Fix Available (On-premise)':(item.component||'The affected component')+' in '+product+' versions '+versions+' is affected. A fixed version is available. Customers have been sent upgrade instructions by email.',
  'Customer action required (On-premise)':'The customer-managed component requires customer action. Please follow the upgrade instructions sent to on-premise customers.'
  };
- return {advisoryId:item.publicAdvisoryId,cve:item.cve,deploymentScope:scope,shortenedDescription:text(payload.shortenedDescription)||((item.component||'Component')+': '+text(payload.flawType||'security vulnerability')),status,severity:String(item.cvss)+' - Critical',products:text(payload.products)||product,issueDate:item.publication?.issueDate||playbookDate(item.t0At||item.createdAt||now,item.clockTimeZone),updatedOn:playbookDate(now,item.clockTimeZone),explanation:text(payload.explanation)||explanations[status],affectedProductsVersions:versions,fixedVersion,customerAction:text(payload.customerAction)||(status==='Resolved (Cloud)'?'None. No customer action required.':status==='Under Investigation'?'None at this time':status==='Not Affected'?'None.':status==='Affected'?'No customer action required at this time.':status==='Fix Available (On-premise)'?'Upgrade to '+fixedVersion+' as per the customer email sent.':'Upgrade the customer-managed component to '+fixedVersion+' as per the customer email sent.'),workaround:text(payload.workaround??item.workaround)||'None',reference:text(payload.reference)||'https://www.cve.org/CVERecord?id='+encodeURIComponent(item.cve)+' ; https://nvd.nist.gov/vuln/detail/'+encodeURIComponent(item.cve),contact:text(process.env.PUBLIC_ADVISORY_CONTACT)||'Configured security advisory contact',draftedAt:now,draftedBy:''};
+ return {advisoryId:item.publicAdvisoryId,cve:item.cve,deploymentScope:scope,saasStatus:saasTrack?.status||item.saasStatus||'Not in scope',onPremStatus:onPremTrack?.status||item.onPremStatus||'Not in scope',saasFixedVersion:saasTrack?.fixedVersion||item.fixedVersionCloud||'',onPremFixedVersion:onPremTrack?.fixedVersion||item.fixedVersionOnPrem||'',shortenedDescription:text(payload.shortenedDescription)||((item.component||'Component')+': '+text(payload.flawType||'security vulnerability')),status,severity:String(item.cvss)+' - Critical',products:text(payload.products)||product,issueDate:item.publication?.issueDate||playbookDate(item.t0At||item.createdAt||now,item.clockTimeZone),updatedOn:playbookDate(now,item.clockTimeZone),explanation:text(payload.explanation)||explanations[status],affectedProductsVersions:versions,fixedVersion,customerAction:text(payload.customerAction)||(status==='Resolved (Cloud)'?'None. No customer action required.':status==='Under Investigation'?'None at this time':status==='Not Affected'?'None.':status==='Affected'?'No customer action required at this time.':status==='Fix Available (On-premise)'?'Upgrade to '+fixedVersion+' as per the customer email sent.':'Upgrade the customer-managed component to '+fixedVersion+' as per the customer email sent.'),workaround:text(payload.workaround??item.workaround)||'None',reference:text(payload.reference)||'https://www.cve.org/CVERecord?id='+encodeURIComponent(item.cve)+' ; https://nvd.nist.gov/vuln/detail/'+encodeURIComponent(item.cve),contact:text(process.env.PUBLIC_ADVISORY_CONTACT)||'Configured security advisory contact',draftedAt:now,draftedBy:''};
 }
 function cloudFixMilestoneComplete(item){return Boolean(text(item.fixedVersionCloud))}
 function syncParentStatus(item){
@@ -447,6 +449,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
       if(key==='impactStatus'&&!['Unknown','Suspected','Confirmed used','Not used','Affected','Not Affected','More time required'].includes(String(value)))return send(res,400,{error:'Invalid deployment impact status.'});
       if(key==='status'&&!['Under Investigation','Affected','Not Affected','Mitigation in progress','Mitigated','Fix in progress','Fix available','Resolved','Customer action required'].includes(String(value)))return send(res,400,{error:'Invalid deployment track status.'});
       track[key]=typeof value==='string'?value.slice(0,4000):value;
+      if(key==='teamId'&&value)item.teamIds=[...new Set([...(item.teamIds||[]),String(value)])];
     }
     track.updatedAt=new Date().toISOString();syncParentStatus(item);item.updatedAt=track.updatedAt;item.events.unshift({id:crypto.randomUUID(),type:'Deployment track updated',message:scope+' track updated.',createdAt:item.updatedAt,actor:a.user.displayName||a.user.username||a.user.id});saveDb();return send(res,200,{ok:true,item});
   }
@@ -470,10 +473,10 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
     if(!requireRole(a,res,['admin','analyst']))return true;
     const payload=await body(req),status=text(payload.status);
     if(!PUBLICATION_STATUSES.includes(status))return send(res,400,{error:'Select a valid public advisory status.'});
-    if(status==='Under Investigation'&&!['Confirmed used','Affected'].includes(item.impactStatus))return send(res,409,{error:'Engineering must confirm component usage before drafting an Under Investigation advisory.'});
-    if(status==='Affected'&&!['Affected','Confirmed used'].includes(item.impactStatus))return send(res,409,{error:'Confirm affected status with Engineering first.'});
-    if(status==='Not Affected'&&!['Not Affected','Not used'].includes(item.impactStatus))return send(res,409,{error:'Record Engineering’s Not Affected / Not used assessment first.'});
-    if(['Resolved (Cloud)','Resolved (SaaS)'].includes(status)&&!text(item.fixedVersionCloud))return send(res,409,{error:'Record the verified SaaS fixed version first.'});
+    if(status==='Under Investigation'&&!(['Confirmed used','Affected'].includes(item.impactStatus)||(item.deploymentTracks||[]).some(track=>['Confirmed used','Affected'].includes(track.impactStatus))))return send(res,409,{error:'A deployment SPOC must record Engineering confirmation before drafting an Under Investigation advisory.'});
+    if(status==='Affected'&&!(['Affected','Confirmed used'].includes(item.impactStatus)||(item.deploymentTracks||[]).some(track=>['Affected','Confirmed used'].includes(track.impactStatus))))return send(res,409,{error:'Confirm affected status with Engineering first.'});
+    if(status==='Not Affected'&&!(['Not Affected','Not used'].includes(item.impactStatus)||(item.deploymentTracks||[]).length&&(item.deploymentTracks||[]).every(track=>['Not Affected','Not used'].includes(track.impactStatus))))return send(res,409,{error:'Record Engineering’s Not Affected / Not used assessment for the affected deployment tracks first.'});
+    if(['Resolved (Cloud)','Resolved (SaaS)'].includes(status)&&!text(item.fixedVersionCloud||(item.deploymentTracks||[]).find(track=>track.deployment==='SaaS')?.fixedVersion))return send(res,409,{error:'Record the verified SaaS fixed version first.'});
     if(['Fix Available (On-premise)','Customer action required (On-premise)'].includes(status)&&!item.onPremEmail?.sentAt)return send(res,409,{error:'The on-premise customer email must be approved and marked as sent first.'});
     if(status==='Fix Available (On-premise)'&&item.onPremComponentType==='customer-managed')return send(res,409,{error:'Use Customer action required (On-premise) for a customer-managed component.'});
     if(status==='Customer action required (On-premise)'&&item.onPremComponentType!=='customer-managed')return send(res,409,{error:'Use Fix Available (On-premise) for a bundled component.'});
@@ -486,7 +489,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
     const payload=await body(req),fixed=text(payload.fixedVersion||item.fixedVersionOnPrem),downloadLink=text(payload.downloadLink);
     if(!fixed)return send(res,400,{error:'A tested fixed On-premise version is required.'});
     if(!['bundled','customer-managed'].includes(item.onPremComponentType))return send(res,409,{error:'Confirm whether the On-premise component is bundled or customer-managed first.'});
-    if(!text(item.engineeringAssessment||payload.impactSummary))return send(res,409,{error:'Record the Engineering assessment before drafting On-premise customer communication.'});
+    if(!text(item.engineeringAssessment||payload.impactSummary||(item.deploymentTracks||[]).find(track=>track.deployment==='On-premise')?.engineeringAssessment))return send(res,409,{error:'Record the On-premise Engineering assessment before drafting customer communication.'});
     if(!downloadLink)return send(res,400,{error:'The On-premise download link is required.'});
     if(!item.publicAdvisoryId){try{item.publicAdvisoryId=nextPublicAdvisoryId(db,new Date(),process.env.CRITICAL_ADVISORY_TIME_ZONE||'Asia/Kolkata');}catch(error){return send(res,409,{error:error.message});}}
     const productNames=[...new Set((item.products||[]).map(product=>text(product.product)).filter(Boolean))];const productLabel=productNames.join(', ')||'the affected product';
