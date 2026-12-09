@@ -309,7 +309,11 @@ function refreshCriticalCase(existing,advisory,{db,crypto,timeZone='Asia/Kolkata
   }
   // Drop obsolete inventory-owned tracks when a component's team or SPOC changes.
   // Each current team/deployment ownership group gets its own assessment record.
-  existing.deploymentTracks=existing.deploymentTracks.filter(row=>!row.teamId||ownershipGroups.has((row.deployment==='Cloud'?'SaaS':row.deployment)+'::'+String(row.teamId))||(row.products||[]).some(product=>product.source==='manual'));
+  existing.deploymentTracks=existing.deploymentTracks.filter(row=>{
+    const scope=row.deployment==='Cloud'?'SaaS':row.deployment;
+    if(row.teamId)return ownershipGroups.has(scope+'::'+String(row.teamId))||(row.products||[]).some(product=>product.source==='manual');
+    return ![...ownershipGroups.values()].some(group=>group.scope===scope);
+  });
   for(const [key,group] of ownershipGroups){
     let track=existing.deploymentTracks.find(row=>(row.id===key)||(row.deployment===group.scope&&String(row.teamId||'')===group.teamId));
     if(!track){
@@ -323,6 +327,10 @@ function refreshCriticalCase(existing,advisory,{db,crypto,timeZone='Asia/Kolkata
     if(!track.assignedTo)track.assignedTo=group.rows.find(row=>row.spocId)?.spocId||'';
     track.affectedVersions=track.affectedVersions||[...new Set(group.rows.map(row=>text(row.version)).filter(Boolean))].join(', ');
   }
+  existing.teamIds=[...new Set(existing.products.map(row=>String(row.teamId||'')).filter(Boolean))];
+  existing.teamId=existing.teamIds.length===1?existing.teamIds[0]:'';
+  const currentSpocs=[...new Set(existing.products.map(row=>String(row.spocId||'')).filter(Boolean))];
+  existing.assignedTo=currentSpocs[0]||'';
   if((existing.deployment||'Unknown')!==previousDeployment)changed=true;
   if(!wasHigh&&nowHigh){existing.responsePath=matches.length||existing.products?.length?'Full critical response':'High exploitability - impact unclear';changed=true;}
   if(changed){existing.updatedAt=now;existing.events=existing.events||[];existing.events.unshift({id:crypto.randomUUID(),type:'Feed intelligence refreshed',message:'EPSS, KEV, exploitability or inventory matching was refreshed from threat feed data.',createdAt:now,actor:'System'});}
