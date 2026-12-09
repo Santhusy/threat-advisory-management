@@ -390,3 +390,4 @@ test('feed refresh completion triggers discovery against the persisted normal ad
  assert.ok(finishStart>=0&&finishEnd>finishStart,'feed refresh completion handler should exist');
  assert.match(source.slice(finishStart,finishEnd),/synchronizeCriticalAdvisoriesFromFeed/);
  assert.match(source,/function synchronizeCriticalAdvisoriesFromFeed/);
+});
