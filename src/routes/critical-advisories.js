@@ -587,10 +587,37 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
     if (req.method==='PUT' && !match[2]) {
       if (!requireRole(a,res,['admin','superadmin','analyst'])) return true;
       const payload=await body(req);
-      const allowedFields=['status','impactStatus','teamId','assignedTo','engineeringAssessment','engineeringEta','affectedVersions','reachable','patchPath','workaround','fixedVersionCloud','fixedVersionOnPrem','internalNotes','cloudStatus','onPremStatus','deployment','onPremComponentType'];
+      const allowedFields=['status','impactStatus','teamId','assignedTo','engineeringAssessment','engineeringEta','affectedVersions','reachable','patchPath','workaround','fixedVersionCloud','fixedVersionOnPrem','internalNotes','cloudStatus','onPremStatus','deployment','onPremComponentType','approvalTracking','communicationTracking'];
       const updates={};
       for (const key of allowedFields) if (payload[key]!==undefined) {
-        const value=payload[key];
+        let value=payload[key];
+        if(key==='approvalTracking'){
+          if(!value||typeof value!=='object'||Array.isArray(value))return send(res,400,{error:'Approval tracking must be an object keyed by deployment.'});
+          const roles=['engineeringSPOCHead','productHead','marketing','legal'];
+          const statuses=['Pending','Approved','Rejected','Changes Requested','Not Applicable'];
+          const clean={};
+          for(const deployment of ['SaaS','On-premise']){
+            const entries=value[deployment]||{};
+            if(typeof entries!=='object'||Array.isArray(entries))return send(res,400,{error:'Invalid approval tracking for '+deployment+'.'});
+            clean[deployment]={};
+            for(const role of roles){
+              const entry=entries[role];
+              if(!entry)continue;
+              if(!statuses.includes(String(entry.status||'Pending')))return send(res,400,{error:'Invalid approval status for '+role+'.'});
+              clean[deployment][role]={status:String(entry.status||'Pending'),updatedAt:new Date().toISOString(),updatedBy:a.user.displayName||a.user.username||a.user.id,comments:String(entry.comments||'').slice(0,4000),evidence:String(entry.evidence||'').slice(0,2000),decisionAt:entry.status==='Approved'||entry.status==='Rejected'?String(entry.decisionAt||new Date().toISOString()):''};
+            }
+          }
+          value=clean;
+        }
+        if(key==='communicationTracking'){
+          if(!value||typeof value!=='object'||Array.isArray(value))return send(res,400,{error:'Communication tracking must be an object keyed by deployment.'});
+          const clean={};
+          for(const deployment of ['SaaS','On-premise']){
+            const entry=value[deployment]||{};
+            clean[deployment]={status:['Not Started','Draft Prepared','Communicated','Not Required'].includes(String(entry.status||'Not Started'))?String(entry.status||'Not Started'):'Not Started',communicatedAt:String(entry.communicatedAt||''),updatedAt:new Date().toISOString(),updatedBy:a.user.displayName||a.user.username||a.user.id,reference:String(entry.reference||'').slice(0,2000),comments:String(entry.comments||'').slice(0,4000)};
+          }
+          value=clean;
+        }
         if (key==='status' && !ALLOWED_STATUSES.includes(String(value))) return send(res,400,{error:'Invalid critical advisory status.'});
         if (key==='status' && value==='Under Investigation' && item.impactStatus!=='Confirmed used') return send(res,409,{error:'Engineering must confirm component usage before the case can move to Under Investigation.'});
         if (key==='impactStatus' && value==='More time required' && !(payload.engineeringEta||item.engineeringEta)) return send(res,400,{error:'A committed Engineering ETA is required when more time is requested.'});
