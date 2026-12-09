@@ -28,7 +28,7 @@ test('FIRST EPSS lookups use smaller batches, a longer timeout and transient ret
   assert.match(feedIngestion, /AbortSignal\.timeout\(60000\)/);
   assert.match(feedIngestion, /offset\+=25/);
   assert.match(feedIngestion, /i\+=25/);
-  assert.match(feedIngestion, /error\?\.name==='TimeoutError'/);
+  assert.match(feedIngestion, /e\\?\\.name==='TimeoutError'/);
   assert.match(feedIngestion, /FIRST EPSS lookup failed after 4 attempts/);
   assert.match(feedIngestion, /EPSS LOOKUP ERROR for batch/);
 });
