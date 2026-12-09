@@ -16,6 +16,7 @@ test('On-premises email draft requires affected track and tested fixed version',
  const item={cve:'CVE-2026-1000',cvss:9.8,component:'OpenSSL',publicAdvisoryId:'42G-2026-001',saasStatus:'Affected'};
  const track={deployment:'On-premise',impactStatus:'Affected',affectedVersions:'5.0-5.1',fixedVersion:'5.2',products:[{product:'Device Manager'}]};
  assert.throws(()=>buildOnPremEmailDraft({item,track:{...track,fixedVersion:''},payload:{},now:'2026-12-09T00:00:00Z'}),/fixed On-premise/);
+ assert.throws(()=>buildOnPremEmailDraft({item,track:{...track,status:'Resolved'},payload:{},now:'2026-12-09T00:00:00Z'}),/currently affected/);
  const draft=buildOnPremEmailDraft({item,track,payload:{downloadLink:'https://vendor.example/download',restartVerification:'Restart service',fixedComponentVersion:'3.2.1'},now:'2026-12-09T00:00:00Z'});
  assert.match(draft.subject,/Device Manager/);
  assert.match(draft.body,/CVE-2026-1000/);
@@ -66,5 +67,8 @@ test('public advisory stages reflect independent Cloud and On-premises progress 
  assert.match(cloudResolved.explanation,/SaaS deployment has been fixed/);
  const onPremFix=buildPublicAdvisoryStage({item,tracks:[{deployment:'SaaS',status:'Resolved (Cloud)'},{deployment:'On-premise',status:'Fix Available (On-premise)',fixedVersion:'5.2',affectedVersions:'5.0',communicationStatus:'Completed'}],productName:'Device Manager',now:'2026-12-09T04:00:00.000Z'});
  assert.equal(onPremFix.status,'Fix Available (On-premise)');
+ const saasStillAffected=buildPublicAdvisoryStage({item,tracks:[{deployment:'SaaS',status:'Affected',impactStatus:'Affected',affectedVersions:'2.0'},{deployment:'On-premise',status:'Resolved',impactStatus:'Resolved',fixedVersion:'5.2'}],productName:'Device Manager',now:'2026-12-09T05:00:00.000Z'});
+ assert.equal(saasStillAffected.status,'Affected');
+ assert.match(saasStillAffected.explanation,/2.0/);
  assert.match(onPremFix.explanation,/Customers have been sent upgrade instructions/);
 });
