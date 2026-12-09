@@ -97,7 +97,7 @@ function advisoryDate(value, timeZone = 'Asia/Kolkata') {
   return new Intl.DateTimeFormat('en-US', { timeZone, month:'2-digit', day:'2-digit', year:'numeric' }).format(date);
 }
 
-function buildPublicAdvisoryStage({ item, tracks = [], productName = '', now, timeZone = 'Asia/Kolkata', contact = 'security-advisories@example.com' }) {
+function buildPublicAdvisoryStage({ item, tracks = [], productName = '', now, timeZone = 'Asia/Kolkata', contact = 'security-advisories@42gears.com' }) {
   const saas = tracks.find(track => track.deployment === 'SaaS');
   const onPrem = tracks.find(track => track.deployment === 'On-premise');
   const product = clean(productName || (onPrem?.products || saas?.products || []).map(row => row.product).find(Boolean) || 'the affected product');
@@ -109,7 +109,7 @@ function buildPublicAdvisoryStage({ item, tracks = [], productName = '', now, ti
   let affectedProductsVersions = 'Under investigation';
   let fixedVersion = 'Not yet available';
   let customerAction = 'None at this time';
-  if (onPremFix) {lse if (onPremFix) {
+  if (onPremFix) {
     status = 'Fix Available (On-premise)';
     const communicationComplete = onPrem.communicationStatus === 'Completed';
     explanation = clean(item.component || 'The component') + ' in ' + product + ' On-premise versions ' + clean(onPrem.affectedVersions || 'under investigation') + ' is affected. A fixed version is available.' + (communicationComplete ? ' Customers have been sent upgrade instructions.' : ' Customer upgrade instructions are ready for manual communication.');
