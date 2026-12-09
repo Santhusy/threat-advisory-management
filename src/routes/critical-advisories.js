@@ -126,8 +126,8 @@ function inventoryMatches(db, advisory) {
   });
 }
 
-function nextPublicAdvisoryId(db,date=new Date()) {
- const prefix='42G-'+date.getUTCFullYear()+'-';
+function nextPublicAdvisoryId(db,date=new Date(),timeZone='Asia/Kolkata') {
+ const prefix='42G-'+localParts(date,timeZone).year+'-';
  const used=(db.criticalAdvisories||[]).map(item=>String(item.publicAdvisoryId||'')).filter(id=>id.startsWith(prefix)).map(id=>Number(id.slice(prefix.length))).filter(Number.isFinite);
  return prefix+String(Math.max(0,...used)+1).padStart(3,'0');
 }
