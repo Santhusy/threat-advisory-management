@@ -455,7 +455,7 @@ function cloudFixMilestoneComplete(item){return Boolean(text(item.fixedVersionCl
 function syncParentStatus(item){
  const tracks=item.deploymentTracks||[];if(!tracks.length)return;
  const states=tracks.map(track=>track.status||'Under Investigation');
- if(states.every(status=>['Resolved','Not Affected'].includes(status)))item.status=states.every(status=>status==='Not Affected')?'Not Affected':states.every(status=>status==='Resolved')?'Resolved':'Partially Resolved';
+ if(states.every(status=>['Resolved','Resolved (Cloud)','Resolved (SaaS)','Not Affected'].includes(status)))item.status=states.every(status=>status==='Not Affected')?'Not Affected':states.every(status=>['Resolved','Resolved (Cloud)','Resolved (SaaS)'].includes(status))?'Resolved':'Partially Resolved';
  else if(states.some(status=>['Affected','Fix in progress','Mitigation in progress'].includes(status))&&states.some(status=>['Resolved','Not Affected'].includes(status)))item.status='Partially Affected';
  else if(states.some(status=>['Resolved','Not Affected'].includes(status)))item.status='Partially Resolved';
  else if(states.some(status=>['Affected','Fix in progress','Mitigation in progress'].includes(status)))item.status='Affected';else item.status='Under Investigation';
@@ -494,7 +494,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
       saveDb();return send(res,result.created?201:200,{ok:true,item:result.item,products:result.products.filter(row=>row.active)});
     }catch(error){return send(res,400,{error:error.message})}
   }
-  const criticalProductMatch=pathname.match(/^\/api\\/critical-advisory-products\\/([^/]+)$/);
+  const criticalProductMatch=pathname.match(/^\/api\/critical-advisory-products\/([^/]+)$/);
   if(criticalProductMatch&&req.method==='PUT'){
     if(!requireRole(a,res,['admin']))return true;
     const payload=await body(req),now=new Date().toISOString(),id=decodeURIComponent(criticalProductMatch[1]);
@@ -514,7 +514,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
     return send(res,200,{ok:true,item});
   }
 
-  const workflowAction=pathname.match(/^\/api\\/critical-advisories\\/([^/]+)\\/workflow\\/(stage|email-draft|communication)$/);
+  const workflowAction=pathname.match(/^\/api\/critical-advisories\/([^/]+)\/workflow\/(stage|email-draft|communication)$/);
   if(workflowAction){
     const item=(db.criticalAdvisories||[]).find(row=>String(row.id)===decodeURIComponent(workflowAction[1]));
     if(!item)return send(res,404,{error:'Critical advisory case not found.'});
@@ -555,7 +555,9 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
       }
       track.updatedAt=now;item.updatedAt=now;
       syncParentStatus(item);saveDb();
-      return send(res,200,{ok:true,item,track});
+      const responseItem=isCrossTeamUser(a.user)?item:{...item,deploymentTracks:(item.deploymentTracks||[]).filter(row=>userTeamSet(a.user).has(String(row.teamId||''))),products:(item.products||[]).filter(row=>userTeamSet(a.user).has(String(row.teamId||''))),teamIds:[...userTeamSet(a.user)],events:(item.events||[]).filter(event=>!event.teamId||userTeamSet(a.user).has(String(event.teamId)) )};
+      const responseTrack=(responseItem.deploymentTracks||[]).find(row=>row.id===track.id)||track;
+      return send(res,200,{ok:true,item:responseItem,track:responseTrack});
     }catch(error){return send(res,400,{error:error.message})}
   }
 
