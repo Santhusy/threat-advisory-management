@@ -62,6 +62,23 @@ test('same CVE creates independent ownership tracks for multiple teams in one de
  assert.equal(result.item.deploymentTracks.find(track=>track.id==='SaaS::app').products[0].inventoryItemId,'exchange-saas-app');
 });
 
+
+test('inventory ownership changes synchronize the existing CVE track to the new team and SPOC',()=>{
+ const db={inventory:[{id:'inv-owner-change',component:'Exchange Server',deployment:'SaaS',teamId:'team-old',spocId:'spoc-old'}],onPremInventory:[],criticalAdvisories:[],advisories:[]};
+ const advisory={cve:'CVE-2026-OWNER',component:'Exchange Server',cvss:5.4};
+ const created=createCriticalCase({advisory,db,crypto});
+ assert.equal(created.item.deploymentTracks[0].teamId,'team-old');
+ db.inventory[0].teamId='team-new';
+ db.inventory[0].spocId='spoc-new';
+ db.advisories=[advisory];
+ const refreshed=discoverCriticalCases({db,crypto});
+ assert.equal(refreshed.updated,1);
+ assert.deepEqual(created.item.teamIds,['team-new']);
+ assert.equal(created.item.deploymentTracks.length,1);
+ assert.equal(created.item.deploymentTracks[0].teamId,'team-new');
+ assert.equal(created.item.deploymentTracks[0].assignedTo,'spoc-new');
+});
+
 test('high exploitability is true when any playbook signal is present',()=>{
  assert.equal(exploitabilitySignals({epss:0.1}).high,true);
  assert.equal(exploitabilitySignals({kev:true}).high,true);
