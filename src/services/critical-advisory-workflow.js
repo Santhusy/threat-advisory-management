@@ -44,6 +44,7 @@ function buildOnPremEmailDraft({ item, track, payload = {}, now, advisoryContact
   const fixed = clean(payload.fixedVersion || track.fixedVersion || item.fixedVersionOnPrem);
   const fixedComponent = clean(payload.fixedComponentVersion || track.fixedComponentVersion);
   if (!fixed) throw new Error('A tested fixed On-premise product version is required before drafting the customer email.');
+  if (item.onPremComponentType === 'customer-managed' && !fixedComponent) throw new Error('A tested fixed component version is required for customer-managed components.');
   const product = clean(payload.productName || (track.products || []).map(row => row.product).find(Boolean) || item.productName || 'the affected product');
   const versions = clean(payload.affectedVersions || track.affectedVersions || item.affectedVersions || 'the affected versions');
   const download = clean(payload.downloadLink);
