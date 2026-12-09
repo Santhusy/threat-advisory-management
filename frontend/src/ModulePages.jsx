@@ -2392,7 +2392,9 @@ function CriticalAdvisoryPage({ user }) {
           <p><strong>{selected.publication.shortenedDescription}</strong></p><p>{selected.publication.explanation}</p>
           <p><strong>Severity:</strong> {selected.publication.severity} · <strong>Products:</strong> {selected.publication.products}</p>
           <p><strong>Affected versions:</strong> {selected.publication.affectedProductsVersions}</p>
-          <p><strong>Fixed version:</strong> {selected.publication.fixedVersion||'Not yet available'} · <strong>Customer action:</strong> {selected.publication.customerAction}</p>
+          <p><strong>SaaS:</strong> {selected.publication.saasStatus||'Not in scope'} · Fixed version: {selected.publication.saasFixedVersion||'Not yet available'}</p>
+          <p><strong>On-premise:</strong> {selected.publication.onPremStatus||'Not in scope'} · Fixed version: {selected.publication.onPremFixedVersion||'Not yet available'}</p>
+          <p><strong>Customer action:</strong> {selected.publication.customerAction}</p>
           <p><strong>Workaround:</strong> {selected.publication.workaround}</p><p><strong>Reference:</strong> {selected.publication.reference}</p><p><strong>Contact:</strong> {selected.publication.contact}</p>
           <div className="critical-approval-list">{['productOwner','marketing'].map(role=><div key={role}><span>{reviewerLabels[role]} · {assignedReviewer(role)?.displayName||'Reviewer not assigned'}</span>{approvalButton('advisory',role)}</div>)}</div>
           <button type="button" className="primary-button" disabled={busy||!canPublishAdvisory||selected.publication.published||!['productOwner','marketing'].every(role=>selected.publication.approvals?.[role]?.decision==='Approved')} onClick={publishAdvisory}>Publish advisory after approvals</button>
