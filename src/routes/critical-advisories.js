@@ -317,6 +317,7 @@ function makeAdvisoryDraft(item,status,payload,now){
 function cloudFixMilestoneComplete(item){const milestoneId=String(item.responsePath||'').startsWith('Standard response')?'low-exploitability-fix':'saas-fix';return (item.milestones||[]).some(step=>step.id===milestoneId&&step.status==='Completed')}
 function approvalIsApproved(item,type,role){const a=type==='advisory'?item.publication?.approvals:item.onPremEmail?.approvals;return a?.[role]?.decision==='Approved'}
 function allApprovalsApproved(item,type){const roles=type==='advisory'?ADVISORY_REVIEWERS:EMAIL_REVIEWERS;return roles.every(role=>approvalIsApproved(item,type,role))}
+function priorApprovalsComplete(item,type,role){if(type!=='onprem-email')return true;const index=EMAIL_REVIEWERS.indexOf(role);return index<=0||EMAIL_REVIEWERS.slice(0,index).every(previous=>approvalIsApproved(item,type,previous))}
 function distinctEmailApprovers(assignments={}){const ids=EMAIL_REVIEWERS.map(role=>text(assignments[role])).filter(Boolean);return new Set(ids).size===ids.length}
 function onPremEmailReadyToSend(item){return Boolean(item.onPremEmail?.artCheckedAt)&&distinctEmailApprovers(item.approvalAssignments)&&allApprovalsApproved(item,'onprem-email')}
 
@@ -476,6 +477,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
     const doc=type==='advisory'?item.publication:item.onPremEmail;if(!doc)return send(res,409,{error:'Create the document draft first.'});
     const assigned=item.approvalAssignments?.[role];if(!assigned)return send(res,409,{error:'An Admin must assign this reviewer before approval can be recorded.'});
     if(String(assigned)!==String(a.user.id))return send(res,403,{error:'Only the assigned reviewer can record this approval.'});
+    if(!priorApprovalsComplete(item,type,role))return send(res,409,{error:'On-premise approvals must be completed in order: Engineering SPOC head, Product head, Marketing, then Legal.'});
     if(type==='advisory'&&role==='marketing'&&decision==='Approved'&&!approvalIsApproved(item,'advisory','productOwner'))return send(res,409,{error:'Product Owner must approve the advisory facts before Marketing approval.'});
     doc.approvals=doc.approvals||{};doc.approvals[role]={decision,comments:text(payload.comments).slice(0,2000),reviewedAt:new Date().toISOString(),reviewedBy:a.user.displayName||a.user.username||a.user.id,userId:a.user.id};item.updatedAt=doc.approvals[role].reviewedAt;item.events.unshift({id:crypto.randomUUID(),type:'Approval '+decision,message:type+' · '+role+' · '+decision,createdAt:item.updatedAt,actor:doc.approvals[role].reviewedBy});saveDb();return send(res,200,{ok:true,item});
    }
@@ -605,5 +607,5 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
 
 module.exports = {
   CRITICAL_CVSS, MILESTONES, DEFAULT_SUBSCRIPTIONS, normalizeClockStart, resolveT0, buildMilestones, nextMondayAtNine, nextPublicAdvisoryId,
-  normalizeEpss, exploitabilitySignals, inventoryMatches, createCriticalCase, discoverCriticalCases, refreshCriticalCase, makeAdvisoryDraft, approvalIsApproved, allApprovalsApproved, distinctEmailApprovers, onPremEmailReadyToSend, cloudFixMilestoneComplete, handleCriticalAdvisoryRoutes
+  normalizeEpss, exploitabilitySignals, inventoryMatches, createCriticalCase, discoverCriticalCases, refreshCriticalCase, makeAdvisoryDraft, approvalIsApproved, allApprovalsApproved, priorApprovalsComplete, distinctEmailApprovers, onPremEmailReadyToSend, cloudFixMilestoneComplete, handleCriticalAdvisoryRoutes
 };
