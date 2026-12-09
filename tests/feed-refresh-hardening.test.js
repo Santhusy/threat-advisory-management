@@ -83,3 +83,15 @@ test('daily EPSS synchronization waits while an impact scan is queued or running
   assert.ok(scheduler.includes('impactStatus.running || impactStatus.queued'));
   assert.ok(scheduler.includes('impact?.isActive?.()'));
 });
+
+test('NVD timeout and transient network failures are retried without aborting the feed cycle', () => {
+  const feedIngestion = readServiceSource('feed-ingestion.js');
+  assert.match(feedIngestion, /async function fetchJsonWithHeaders\(url,headers=\{\}\)/);
+  assert.match(feedIngestion, /AbortSignal\.timeout\(60000\)/);
+  assert.match(feedIngestion, /error\?\.name==='TimeoutError'/);
+  assert.match(feedIngestion, /request failed after 4 attempts/);
+  assert.match(feedIngestion, /NIST NVD did not complete; other feeds and cached advisory data were processed/);
+  assert.match(feedIngestion, /const requiredCoreSources=enabledCoreSources\.filter\(id=>id!=='nvd'\)/);
+  assert.match(feedIngestion, /partial:optionalSourceFailures\.length>0/);
+});
+
