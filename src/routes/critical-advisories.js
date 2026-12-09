@@ -349,8 +349,11 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
     db.criticalAdvisorySettings.lastIssuedNumberByYear=db.criticalAdvisorySettings.lastIssuedNumberByYear||{};
     const prefix=(text(process.env.PUBLIC_ADVISORY_ID_PREFIX)||'42G')+'-'+year+'-',used=(db.criticalAdvisories||[]).map(item=>String(item.publicAdvisoryId||'')).filter(id=>id.startsWith(prefix)).map(id=>Number(id.slice(prefix.length))).filter(Number.isFinite);
     const sequenceConfirmed=Object.prototype.hasOwnProperty.call(db.criticalAdvisorySettings.lastIssuedNumberByYear,year);
-    const lastIssuedNumber=sequenceConfirmed?Math.max(0,Number(db.criticalAdvisorySettings.lastIssuedNumberByYear[year])||0,...used):0;
-    return send(res,200,{year,lastIssuedNumber,sequenceConfirmed,nextAdvisoryId:sequenceConfirmed?prefix+String(lastIssuedNumber+1).padStart(3,'0'):''});
+    // Pre-fill the Admin editor from both the saved counter and any existing public IDs.
+    // The Admin still explicitly saves the sequence before the first draft can be created.
+    const savedNumber=sequenceConfirmed?Number(db.criticalAdvisorySettings.lastIssuedNumberByYear[year])||0:0;
+    const lastIssuedNumber=Math.max(0,savedNumber,...used);
+    return send(res,200,{year,lastIssuedNumber,sequenceConfirmed,nextAdvisoryId:prefix+String(lastIssuedNumber+1).padStart(3,'0')});
   }
   if(u.pathname==='/api/critical-advisory-settings'&&req.method==='PUT'){
     if(!requireRole(a,res,['admin']))return true;

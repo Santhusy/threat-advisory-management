@@ -2328,13 +2328,14 @@ function CriticalAdvisoryPage({ user }) {
         ]} rows={visibleItems}/>}
     </Card>
 
-    {['admin','superadmin'].includes(String(user?.role||'').toLowerCase())&&<Card title="Public advisory ID sequence" description="Before first use, enter the last ID number already used on the existing public advisory page. Threavise will allocate the next number and prevent duplicates within this workspace.">
-      {!advisorySettings.sequenceConfirmed&&<p className="critical-public-warning">Sequence not confirmed. Check the last existing public advisory and enter its final number. Enter 0 only if no advisory has been issued for this year.</p>}
+    {['admin','superadmin'].includes(String(user?.role||'').toLowerCase())&&<Card title="Public advisory ID sequence" description="Admins can manually set or correct the last public advisory number. Threavise assigns the next number when a public advisory draft is created.">
+      {!advisorySettings.sequenceConfirmed&&<p className="critical-public-warning">Review the last public advisory number for this year, change it below if needed, then save. Enter 0 only if no public advisory has been issued this year.</p>}
       <form className="module-form" onSubmit={saveAdvisorySequence}>
-        <Field label={'Last issued number for '+advisorySettings.year}><input type="number" min="0" max="9999" step="1" value={advisorySettings.lastIssuedNumber??0} onChange={e=>setAdvisorySettings({...advisorySettings,lastIssuedNumber:e.target.value})}/></Field>
-        <Field label="Next ID after save"><input value={advisorySettings.sequenceConfirmed?(advisorySettings.nextAdvisoryId||'Next ID will be assigned on save'):'Confirm sequence first'} readOnly/></Field>
-        <div className="field-wide module-form-actions"><button type="submit" className="primary-button" disabled={busy}>Save advisory sequence</button></div>
+        <Field label={'Last issued public advisory number ('+advisorySettings.year+')'}><input type="number" min="0" max="9999" step="1" required value={advisorySettings.lastIssuedNumber??0} onChange={e=>setAdvisorySettings({...advisorySettings,lastIssuedNumber:e.target.value})}/></Field>
+        <Field label="Next public advisory ID"><input value={(()=>{const current=Number(advisorySettings.lastIssuedNumber);const preview=advisorySettings.nextAdvisoryId||('42G-'+advisorySettings.year+'-001');return Number.isInteger(current)&&current>=0?preview.replace(/\d+$/,String(current+1).padStart(3,'0')):preview;})()} readOnly/></Field>
+        <div className="field-wide module-form-actions"><button type="submit" className="primary-button" disabled={busy}>Save sequence</button></div>
       </form>
+      <p className="module-muted">You can increase or correct the number manually. To avoid duplicate IDs, Threavise will not accept a number lower than an advisory ID already allocated in this workspace.</p>
     </Card>}
 
 
