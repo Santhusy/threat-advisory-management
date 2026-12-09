@@ -80,7 +80,7 @@ test('dashboard impact KPIs and team summaries count unique components while ret
   assert.ok(server.includes('const uniqueComponentCount=rows=>new Set(rows.map(componentKey)).size'));
   assert.ok(server.includes("impacted:uniqueComponentCount(results.filter(row=>String(row.verdict||'').toUpperCase()==='IMPACTED'))"));
   assert.ok(server.includes("needsReview:uniqueComponentCount(results.filter(row=>['LIKELY IMPACTED','VERIFY MATCH'].includes(String(row.verdict||'').toUpperCase())))"));
-  assert.ok(server.includes('item.componentKeys.add(componentKey(row))'));
+  assert.ok(server.includes("item.componentKeys.add('inventory:'+inventoryId)"));
   assert.ok(server.includes("return component?'component:'+product+'|'+component"));
   assert.ok(server.includes('advisories:advisories.length'));
   assert.ok(server.includes('const recentResults=[...results]'));
@@ -114,4 +114,16 @@ test('manual sign-out does not pass a React click event into the login page erro
   assert.ok(app.includes('const logoutMessage = typeof reason === "string" ? reason : "";'),
     'logout UI message must only contain renderable string reasons');
   assert.ok(app.includes('setBootError(logoutMessage);'));
+});
+
+
+test('remediation status distribution counts unique current inventory components once per status', () => {
+  const server = readServerSource();
+  const app = readFrontendSource();
+  assert.ok(server.includes('if(!inventoryId||!currentInventoryIds.has(inventoryId))continue'));
+  assert.ok(server.includes("item.componentKeys.add('inventory:'+inventoryId)"));
+  assert.ok(server.includes('componentKeys:[...componentKeys],count:componentKeys.size'));
+  assert.ok(app.includes('const componentKeys = new Set()'));
+  assert.ok(app.includes('(row.componentKeys || []).forEach(key => componentKeys.add(key))'));
+  assert.ok(app.includes('unique current inventory components by action status'));
 });
