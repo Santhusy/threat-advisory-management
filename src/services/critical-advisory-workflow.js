@@ -90,6 +90,69 @@ function updateManualCommunication(track, payload, actor, now) {
   return track;
 }
 
+function advisoryDate(value, timeZone = 'Asia/Kolkata') {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  return new Intl.DateTimeFormat('en-US', { timeZone, month:'2-digit', day:'2-digit', year:'numeric' }).format(date);
+}
+
+function buildPublicAdvisoryStage({ item, tracks = [], productName = '', now, timeZone = 'Asia/Kolkata', contact = 'security-advisories@example.com' }) {
+  const saas = tracks.find(track => track.deployment === 'SaaS');
+  const onPrem = tracks.find(track => track.deployment === 'On-premise');
+  const product = clean(productName || (onPrem?.products || saas?.products || []).map(row => row.product).find(Boolean) || 'the affected product');
+  const saasResolved = Boolean(saas && ['Resolved','Resolved (Cloud)','Resolved (SaaS)'].includes(saas.status));
+  const onPremAffected = Boolean(onPrem && !['Not Affected','Not in scope','Resolved'].includes(onPrem.status));
+  const onPremFix = Boolean(onPrem && ['Fix Available (On-premise)','Fix available','Resolved'].includes(onPrem.status) && clean(onPrem.fixedVersion));
+  let status = 'Under Investigation';
+  let explanation = 'A vulnerability has been reported in ' + clean(item.component || 'a component') + '. The security team is investigating whether ' + product + ' is affected. We will update this page when the impact is confirmed.';
+  let affectedProductsVersions = 'Under investigation';
+  let fixedVersion = 'Not yet available';
+  let customerAction = 'None at this time';
+  if (saasResolved && onPremAffected) {
+    status = 'Affected / Resolved (Cloud)';
+    explanation = clean(item.component || 'The component') + ' is affected in ' + product + ' On-premise. The SaaS deployment has been fixed; no Cloud customer action is required.';
+    affectedProductsVersions = product + ' ' + clean(onPrem.affectedVersions || 'affected versions') + '; SaaS / Cloud resolved; On-premise affected';
+    fixedVersion = 'Cloud: fixed on ' + advisoryDate(saas.updatedAt || now, timeZone);
+    customerAction = 'Cloud: none. On-premise customers should follow the upgrade instructions when the fix is available.';
+  } else if (onPremFix) {
+    status = 'Fix Available (On-premise)';
+    const communicationComplete = onPrem.communicationStatus === 'Completed';
+    explanation = clean(item.component || 'The component') + ' in ' + product + ' On-premise versions ' + clean(onPrem.affectedVersions || 'under investigation') + ' is affected. A fixed version is available.' + (communicationComplete ? ' Customers have been sent upgrade instructions.' : ' Customer upgrade instructions are ready for manual communication.');
+    affectedProductsVersions = product + ' On-premise ' + clean(onPrem.affectedVersions || 'affected versions');
+    fixedVersion = product + ' On-premise: ' + clean(onPrem.fixedVersion);
+    customerAction = communicationComplete ? 'Upgrade to ' + clean(onPrem.fixedVersion) + ' as instructed in the email sent.' : 'Upgrade to ' + clean(onPrem.fixedVersion) + ' after receiving the customer instructions.';
+  } else if (onPremAffected || (saas && ['Affected','Confirmed used'].includes(saas.impactStatus))) {
+    status = 'Affected';
+    const track = onPremAffected ? onPrem : saas;
+    explanation = clean(item.component || 'The component') + ' version ' + clean(track.affectedVersions || 'under investigation') + ' used in ' + product + ' is affected. The product team is assessing remediation.';
+    affectedProductsVersions = product + ' ' + clean(track.affectedVersions || 'under investigation');
+    fixedVersion = 'Not yet available';
+    customerAction = 'No customer action until the remediation instructions are confirmed.';
+  }
+  const t0 = new Date(item.clockStartAt || item.t0At || item.createdAt || now);
+  const stage1DueAt = Number.isNaN(t0.getTime()) ? '' : new Date(t0.getTime() + 6 * 60 * 60 * 1000).toISOString();
+  return {
+    advisoryId: clean(item.publicAdvisoryId) || 'Pending advisory ID allocation',
+    cve: clean(item.cve),
+    shortenedDescription: clean(item.component || 'Component') + ': security vulnerability',
+    status,
+    explanation,
+    severity: (item.cvss ?? 'Unrated') + ' - ' + clean(item.severity || 'Critical'),
+    issueDate: advisoryDate(item.t0At || item.createdAt || now, timeZone),
+    updatedOn: advisoryDate(now, timeZone),
+    affectedProductsVersions,
+    fixedVersion,
+    customerAction,
+    workaround: clean(onPrem?.workaround || saas?.workaround || item.workaround || 'None'),
+    reference: 'https://www.cve.org/CVERecord?id=' + encodeURIComponent(item.cve) + ' ; https://nvd.nist.gov/vuln/detail/' + encodeURIComponent(item.cve),
+    contact,
+    stage1DueAt,
+    stage1TATStatus: stage1DueAt && new Date(now).getTime() > new Date(stage1DueAt).getTime() ? 'Overdue' : 'Within target',
+    draftedAt: now,
+    draftedBy: ''
+  };
+}
+
 function parentWorkflowStatus(tracks = []) {
   const active = tracks.filter(track => ['SaaS','On-premise'].includes(track.deployment));
   if (!active.length) return 'Under Investigation';
@@ -100,4 +163,4 @@ function parentWorkflowStatus(tracks = []) {
   return 'Under Investigation';
 }
 
-module.exports = { normalizeCriticalProducts, upsertCriticalProduct, buildOnPremEmailDraft, updateManualCommunication, parentWorkflowStatus };
+module.exports = { normalizeCriticalProducts, upsertCriticalProduct, buildOnPremEmailDraft, buildPublicAdvisoryStage, updateManualCommunication, parentWorkflowStatus };
