@@ -2239,7 +2239,7 @@ function CriticalAdvisoryPage({ user }) {
 
   function criticalAdvisorySourceUrl(item){
     const candidates=[item?.url,item?.sourceUrl,item?.advisoryUrl,...(Array.isArray(item?.references)?item.references.map(reference=>reference?.url):[])];
-    const source=candidates.find(value=>typeof value==='string'&&/^https?:\\/\\//i.test(value));
+    const source=candidates.find(value=>typeof value==='string'&&/^https?:\/\//i.test(value));
     if(source)return source;
     const cve=String(item?.cve||item?.advisoryId||'').trim();
     return /^CVE-\\d{4}-\\d{4,}$/i.test(cve)?'https://www.cve.org/CVERecord?id='+encodeURIComponent(cve):'';
