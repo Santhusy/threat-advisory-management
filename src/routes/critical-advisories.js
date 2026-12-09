@@ -541,7 +541,17 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
         if(payload.workaround!==undefined)track.workaround=String(payload.workaround).slice(0,2000);
         track.updatedAt=now;item.publicationStage=stage;
         item.events.unshift({id:crypto.randomUUID(),type:'Advisory lifecycle updated',message:scope+' · '+stage,teamId:track.teamId,createdAt:now,actor});
+      }else if(workflowAction[2]==='email-draft'&&req.method==='PUT'){
+        if(track.deployment!=='On-premise')return send(res,409,{error:'Customer email drafts are not available for SaaS.'});
+        if(!track.communicationDraft)return send(res,409,{error:'Generate the customer email draft first.'});
+        const subject=String(payload.subject||'').trim(),draftBody=String(payload.body||'').trim();
+        if(!subject||!draftBody)return send(res,400,{error:'Email subject and body are required.'});
+        track.communicationDraft.subject=subject.slice(0,300);
+        track.communicationDraft.body=draftBody.slice(0,16000);
+        track.communicationDraft.updatedAt=now;track.communicationDraft.updatedBy=actor;
+        item.events.unshift({id:crypto.randomUUID(),type:'On-premise email draft edited',message:'Customer email draft edited and saved.',teamId:track.teamId,createdAt:now,actor});
       }else if(workflowAction[2]==='email-draft'){
+        if(req.method!=='POST')return send(res,405,{error:'Method not allowed.'});
         if(track.deployment!=='On-premise')return send(res,409,{error:'Customer email drafts are not generated for SaaS.'});
         const products=normalizeCriticalProducts(db.criticalAdvisorySettings?.products||[]).filter(row=>row.active);
         const productName=String(payload.productName||'').trim();
