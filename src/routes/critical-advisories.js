@@ -519,8 +519,9 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
     try{item.publication=makeAdvisoryDraft(item,status,payload,new Date().toISOString());item.publication.draftedBy=a.user.displayName||a.user.username||a.user.id;item.publication.approvals={};item.publication.published=false;item.publication.publishedAt=null;item.updatedAt=new Date().toISOString();item.events.unshift({id:crypto.randomUUID(),type:'Advisory draft created',message:'Public advisory draft created: '+status,createdAt:item.updatedAt,actor:item.publication.draftedBy});saveDb();return send(res,200,{ok:true,item})}catch(error){return send(res,400,{error:error.message})}
    }
    if(req.method==='POST'&&action==='onprem-email/draft'){
-    if(!['admin','superadmin'].includes(a.user.role)&&item.approvalAssignments?.onPremSender!==a.user.id)return send(res,403,{error:'Only the assigned On-prem team / Tech Support drafter, Admin or Super Admin can create this email.'});
+    if(!requireRole(a,res,['admin','superadmin','analyst']))return true;
     if(!['On-premise','Both'].includes(item.deployment))return send(res,409,{error:'This case does not include an On-premise deployment.'});
+    if(!['Fix Available (On-premise)','Customer action required (On-premise)'].includes(String(item.onPremStatus||item.status||'')))return send(res,409,{error:'The On-premise track must reach Fix Available before generating the customer email draft.'});
     const onPremTrack=(item.deploymentTracks||[]).find(track=>track.deployment==='On-premise');
     const payload=await body(req),fixed=text(payload.fixedVersion||onPremTrack?.fixedVersion||item.fixedVersionOnPrem),downloadLink=text(payload.downloadLink);
     if(!fixed)return send(res,400,{error:'A tested fixed On-premise version is required.'});
@@ -570,9 +571,9 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
     return send(res,410,{error:'Automated customer email delivery is disabled. Copy the approved draft and send it through your approved customer communication channel, then record the manual send.'});
    }
    if(req.method==='POST'&&action==='onprem-email/mark-sent'){
-    if(!['admin','superadmin'].includes(a.user.role)&&item.approvalAssignments?.onPremSender!==a.user.id)return send(res,403,{error:'Only the assigned On-prem team / Tech Support sender, Admin or Super Admin can record manual delivery.'});
+    if(!requireRole(a,res,['admin','superadmin','analyst']))return true;
     if(!item.onPremEmail)return send(res,409,{error:'Create the customer email draft first.'});
-    if(!onPremEmailReadyToSend(item))return send(res,409,{error:'ART must complete the email review and four distinct assigned reviewers (Engineering SPOC head, Product head, Marketing and Legal) must approve the customer email.'});
+    if(!['engineeringSPOCHead','productHead','marketing','legal'].every(role=>item.approvalTracking?.['On-premise']?.[role]?.status==='Approved'))return send(res,409,{error:'Record external approval from Engineering SPOC Head, Product Head, Marketing and Legal before recording customer communication.'});
     const payload=await body(req);if(payload.confirmSent!==true)return send(res,400,{error:'Confirm that the customer email was sent.'});
     item.onPremEmail.sentAt=new Date().toISOString();item.onPremEmail.sentBy=a.user.displayName||a.user.username||a.user.id;item.onPremStatus=item.onPremComponentType==='customer-managed'?'Customer action required (On-premise)':'Fix Available (On-premise)';const onPremTrack=(item.deploymentTracks||[]).find(track=>track.deployment==='On-premise');if(onPremTrack)onPremTrack.status=item.onPremComponentType==='customer-managed'?'Customer action required':'Fix available';syncParentStatus(item);item.updatedAt=item.onPremEmail.sentAt;item.events.unshift({id:crypto.randomUUID(),type:'On-premise email sent',message:'Customer communication recorded as sent.',createdAt:item.updatedAt,actor:item.onPremEmail.sentBy});saveDb();return send(res,200,{ok:true,item});
    }
