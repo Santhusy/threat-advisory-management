@@ -133,3 +133,22 @@ test('playbook source subscriptions are listed but not falsely marked as already
  assert.deepEqual(DEFAULT_SUBSCRIPTIONS.map(item=>item.source),['CISA','CERT-In','Component vendors','OS vendors','Cloud providers','Code dependencies']);
  assert.ok(DEFAULT_SUBSCRIPTIONS.every(item=>item.enabled===false));
 });
+
+test('automatic discovery refreshes existing EPSS and KEV data and upgrades the response path',()=>{
+ const db={inventory:[{id:'inv-cloud',product:'SureMDM',component:'Node.js',version:'20.1',teamId:'team-cloud'}],onPremInventory:[],criticalAdvisories:[],advisories:[]};
+ const initial={cve:'CVE-2026-9000',component:'Node.js',cvss:9.8,epss:0.02,kev:false,deployment:'Cloud'};
+ const created=createCriticalCase({advisory:initial,db,crypto});
+ assert.equal(created.item.highExploitability,false);
+ assert.equal(created.item.responsePath,'Standard response (P2 priority; no war room)');
+ db.advisories=[{...initial,epss:'45%',kev:true}];
+ db.inventory.push({id:'inv-onprem',product:'SureMDM On-premise',component:'Node.js',version:'20.1',scope:'onprem',teamId:'team-onprem'});
+ const refreshed=discoverCriticalCases({db,crypto});
+ assert.equal(refreshed.updated,1);
+ assert.equal(created.item.epss,0.45);
+ assert.equal(created.item.kev,true);
+ assert.equal(created.item.highExploitability,true);
+ assert.equal(created.item.responsePath,'Full critical response');
+ assert.equal(created.item.deployment,'Both');
+ assert.ok(created.item.products.some(product=>product.inventoryItemId==='inv-onprem'));
+ assert.equal(created.item.milestones.find(step=>step.id==='low-exploitability-fix').status,'Not applicable');
+});
