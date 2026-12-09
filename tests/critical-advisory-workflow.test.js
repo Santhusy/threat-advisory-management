@@ -1,0 +1,49 @@
+'use strict';
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const crypto=require('node:crypto');
+const {normalizeCriticalProducts,upsertCriticalProduct,buildOnPremEmailDraft,updateManualCommunication,parentWorkflowStatus}=require('../src/services/critical-advisory-workflow');
+
+test('Critical Advisory product catalogue stores names only and prevents duplicates',()=>{
+ const first=upsertCriticalProduct([], {name:'SureMDM'}, {now:'2026-12-09T00:00:00Z',crypto});
+ assert.equal(first.created,true);
+ assert.deepEqual(Object.keys(first.item).sort(),['active','createdAt','id','name','updatedAt']);
+ assert.throws(()=>upsertCriticalProduct(first.products,{name:'suremdm'},{now:'2026-12-09T00:00:00Z',crypto}),/already exists/);
+ assert.deepEqual(normalizeCriticalProducts([...first.products,{name:'SureMDM'}]).map(row=>row.name),['SureMDM']);
+});
+
+test('On-premises email draft requires affected track and tested fixed version',()=>{
+ const item={cve:'CVE-2026-1000',cvss:9.8,component:'OpenSSL',publicAdvisoryId:'42G-2026-001',saasStatus:'Affected'};
+ const track={deployment:'On-premise',impactStatus:'Affected',affectedVersions:'5.0-5.1',fixedVersion:'5.2',products:[{product:'Device Manager'}]};
+ assert.throws(()=>buildOnPremEmailDraft({item,track:{...track,fixedVersion:''},payload:{},now:'2026-12-09T00:00:00Z'}),/fixed On-premise/);
+ const draft=buildOnPremEmailDraft({item,track,payload:{downloadLink:'https://vendor.example/download',restartVerification:'Restart service'},now:'2026-12-09T00:00:00Z'});
+ assert.match(draft.subject,/Device Manager/);
+ assert.match(draft.body,/CVE-2026-1000/);
+ assert.match(draft.body,/5.2/);
+ assert.doesNotMatch(draft.body,/Cloud customers do not need/);
+ assert.equal(draft.status,'Draft Prepared');
+ assert.equal(draft.sentAt,null);
+});
+
+test('Cloud no-action statement is included only after Cloud is confirmed safe',()=>{
+ const item={cve:'CVE-2026-1001',cvss:9.1,component:'OpenSSL',saasStatus:'Resolved'};
+ const track={deployment:'On-premise',impactStatus:'Affected',fixedVersion:'2.0'};
+ const draft=buildOnPremEmailDraft({item,track,payload:{},now:'2026-12-09T00:00:00Z'});
+ assert.match(draft.body,/Cloud customers do not need to take any action/);
+});
+
+test('manual communication completion records actor, time and evidence without sending mail',()=>{
+ const track={deployment:'On-premise',communicationDraft:{status:'Draft Prepared'}};
+ updateManualCommunication(track,{status:'Completed',evidence:'Ticket 123',comments:'Sent externally'},'Analyst','2026-12-09T01:00:00Z');
+ assert.equal(track.communicationDraft.sentBy,'Analyst');
+ assert.equal(track.communicationDraft.sentAt,'2026-12-09T01:00:00Z');
+ assert.equal(track.communicationDraft.evidence,'Ticket 123');
+ assert.equal(track.communicationStatus,'Completed');
+ assert.throws(()=>updateManualCommunication({deployment:'SaaS',communicationDraft:{}},{status:'Completed'},'Admin','now'),/only for On-premise/);
+});
+
+test('parent advisory remains open until both deployment tracks are resolved or not affected',()=>{
+ assert.equal(parentWorkflowStatus([{deployment:'SaaS',status:'Resolved'},{deployment:'On-premise',status:'Affected'}]),'Partially Resolved');
+ assert.equal(parentWorkflowStatus([{deployment:'SaaS',status:'Resolved'},{deployment:'On-premise',status:'Resolved'}]),'Resolved');
+ assert.equal(parentWorkflowStatus([{deployment:'SaaS',status:'Not Affected'},{deployment:'On-premise',status:'Not Affected'}]),'Not Affected');
+});
