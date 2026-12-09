@@ -2139,6 +2139,7 @@ function CriticalAdvisoryPage({ user }) {
   const [teams,setTeams]=useState([]);
   const [users,setUsers]=useState([]);
   const [subscriptions,setSubscriptions]=useState([]);
+  const [advisorySettings,setAdvisorySettings]=useState({year:new Date().getFullYear(),lastIssuedNumber:0,nextAdvisoryId:''});
   const [selectedId,setSelectedId]=useState('');
   const [searchTerm,setSearchTerm]=useState('');
   const [filterTeamId,setFilterTeamId]=useState('');
@@ -2159,11 +2160,12 @@ function CriticalAdvisoryPage({ user }) {
   const load=useCallback(async()=>{
     setLoading(true);setError('');
     try {
-      const [caseData,teamData,userData,subscriptionData]=await Promise.all([api('/api/critical-advisories'),api('/api/teams'),['admin','superadmin'].includes(String(user?.role||'').toLowerCase())?api('/api/users').catch(()=>({users:[]})):Promise.resolve({users:[]}),api('/api/critical-advisory-subscriptions')]);
+      const [caseData,teamData,userData,subscriptionData,settingsData]=await Promise.all([api('/api/critical-advisories'),api('/api/teams'),['admin','superadmin'].includes(String(user?.role||'').toLowerCase())?api('/api/users').catch(()=>({users:[]})):Promise.resolve({users:[]}),api('/api/critical-advisory-subscriptions'),api('/api/critical-advisory-settings')]);
       setItems(Array.isArray(caseData.items)?caseData.items:[]);
       setTeams(Array.isArray(teamData.teams)?teamData.teams:[]);
       setUsers(Array.isArray(userData.users)?userData.users:[]);
       setSubscriptions(Array.isArray(subscriptionData.items)?subscriptionData.items:[]);
+      setAdvisorySettings(settingsData||{year:new Date().getFullYear(),lastIssuedNumber:0,nextAdvisoryId:''});
     } catch(requestError) { setError(shortError(requestError)); }
     finally { setLoading(false); }
   },[]);
@@ -2238,6 +2240,12 @@ function CriticalAdvisoryPage({ user }) {
       setNotice('Critical advisory workflow updated.');
     } catch(requestError) { setError(shortError(requestError)); }
     finally { setBusy(false); }
+  }
+  async function saveAdvisorySequence(event) {
+    event.preventDefault();setBusy(true);setError('');setNotice('');
+    try {const result=await api('/api/critical-advisory-settings',{method:'PUT',body:{lastIssuedNumber:Number(advisorySettings.lastIssuedNumber)}});setAdvisorySettings(result);setNotice('Public advisory ID sequence updated. Next ID: '+result.nextAdvisoryId);}
+    catch(requestError){setError(shortError(requestError));}
+    finally{setBusy(false);}
   }
   async function saveSubscriptions(event) {
     event.preventDefault();setBusy(true);setError('');setNotice('');
@@ -2350,6 +2358,13 @@ function CriticalAdvisoryPage({ user }) {
         ]} rows={visibleItems}/>}
     </Card>
 
+    {['admin','superadmin'].includes(String(user?.role||'').toLowerCase())&&<Card title="Public advisory ID sequence" description="Before first use, enter the last ID number already used on the existing public advisory page. Threavise will allocate the next number and prevent duplicates within this workspace.">
+      <form className="module-form" onSubmit={saveAdvisorySequence}>
+        <Field label={'Last issued number for '+advisorySettings.year}><input type="number" min="0" max="9999" step="1" value={advisorySettings.lastIssuedNumber??0} onChange={e=>setAdvisorySettings({...advisorySettings,lastIssuedNumber:e.target.value})}/></Field>
+        <Field label="Next ID after save"><input value={advisorySettings.nextAdvisoryId||('42G-'+advisorySettings.year+'-'+String(Number(advisorySettings.lastIssuedNumber||0)+1).padStart(3,'0'))} readOnly/></Field>
+        <div className="field-wide module-form-actions"><button type="submit" className="primary-button" disabled={busy}>Save advisory sequence</button></div>
+      </form>
+    </Card>}
     {subscriptions.length>0&&<Card title="Required threat source subscriptions" description="Track the subscriptions required by the Critical Advisory Playbook. These entries record ownership; external vendor subscriptions are managed by the named teams.">
       {['admin','superadmin'].includes(String(user?.role||'').toLowerCase())?<form className="critical-subscription-grid" onSubmit={saveSubscriptions}>
         {subscriptions.map((item,index)=><div className="critical-subscription-card" key={item.id}>
