@@ -2263,7 +2263,6 @@ function CriticalAdvisoryPage({ user }) {
   }
   async function publishAdvisory() { await caseAction('advisory/publish',{}); }
   async function escalateEngineering() { await caseAction('escalate',{reason:'Engineering impact assessment needs escalation or an updated ETA.'}); }
-  async function sendCustomerEmail() { await caseAction('onprem-email/send',{bccRecipients:emailDraft.bccRecipients}); }
   async function completeArtEmailCheck() { await caseAction('onprem-email/art-check',{}); }
   async function markEmailSent() {
     if(!window.confirm('Confirm that the approved customer email has already been sent to the on-premise customer contacts?'))return;
@@ -2415,7 +2414,7 @@ function CriticalAdvisoryPage({ user }) {
         </div>}
       </Card>
 
-      {['On-premise','Both'].includes(selected.deployment)&&<Card title="On-premise customer email" description="Generate the email from the playbook template. The four required reviewers must approve it before the team records it as sent.">
+      {['On-premise','Both'].includes(selected.deployment)&&<Card title="On-premise customer email" description="Prepare a customer email draft from the playbook. The four required reviewers must approve it; the assigned SPOC / Support team sends it manually.">
         <form className="module-form" onSubmit={createOnPremEmailDraft}>
           <Field label="Affected On-premise versions"><input value={emailDraft.affectedVersions||selected.affectedVersions||''} onChange={e=>setEmailDraft({...emailDraft,affectedVersions:e.target.value})}/></Field>
           <Field label="Fixed component / product version"><input required value={emailDraft.fixedVersion||selected.fixedVersionOnPrem||''} onChange={e=>setEmailDraft({...emailDraft,fixedVersion:e.target.value})}/></Field>
@@ -2434,7 +2433,7 @@ function CriticalAdvisoryPage({ user }) {
           <div className="critical-document-heading"><span>ART check: {selected.onPremEmail.artCheckedAt?'Completed by '+selected.onPremEmail.artCheckedBy:'Pending'}</span><button type="button" className="secondary-button" disabled={busy||!canEdit(user)||!!selected.onPremEmail.artCheckedAt} onClick={completeArtEmailCheck}>Confirm ART check</button></div>
           <pre className="critical-email-body">{selected.onPremEmail.body}</pre>
           <div className="critical-approval-list">{['engineeringSPOCHead','productHead','marketing','legal'].map(role=><div key={role}><span>{reviewerLabels[role]} · {assignedReviewer(role)?.displayName||'Reviewer not assigned'}</span>{approvalButton('onprem-email',role)}</div>)}</div>
-          <button type="button" className="primary-button" disabled={busy||!canSendCustomerEmail||selected.onPremEmail.sentAt||!emailDraft.bccRecipients.trim()||!onPremEmailApproved} onClick={sendCustomerEmail}>Send approved email via SMTP</button>
+          <p className="module-muted">Threavise does not send customer emails. Copy the approved draft, send it through your approved customer communication channel, then record the manual send below.</p>
           <button type="button" className="secondary-button" disabled={busy||!canSendCustomerEmail||selected.onPremEmail.sentAt||!onPremEmailApproved} onClick={markEmailSent}>Record manually sent email</button>
           {selected.onPremEmail.sentAt&&<small>Recorded as sent {dateLabel(selected.onPremEmail.sentAt)} by {selected.onPremEmail.sentBy}</small>}
         </div>}
@@ -2447,7 +2446,8 @@ function CriticalAdvisoryPage({ user }) {
         </form>
       </Card>}
 
-            <Card title="Engineering assessment" description="Keep internal investigation details here; do not copy them into public advisory content.">
+            <Card title="Engineering assessment" description="SPOC guidance · complete within the 3-hour playbook milestone. Confirm product usage, affected versions, reachability, patch path and ETA. Keep internal investigation details out of public advisory content.">
+        <p className="module-muted">Choose Confirmed used only when Engineering verifies the component is part of the application. Choose Not used to close as Not Applicable. Choose More time required only with a committed ETA; the case remains internal and must be escalated to the Engineering head when the response is overdue.</p>
         <Field label="Assessment notes" wide><textarea rows="4" value={details[selected.id]??selected.engineeringAssessment??''} onChange={e=>setDetails(current=>({...current,[selected.id]:e.target.value}))} disabled={!canEdit(user)}/></Field>
         <div className="module-form-actions"><button type="button" className="primary-button" disabled={!canEdit(user)||busy} onClick={()=>updateCase({engineeringAssessment:details[selected.id]??selected.engineeringAssessment??'',eventMessage:'Engineering assessment updated.'})}>Save assessment</button></div>
         <div className="module-form-actions"><button type="button" className="secondary-button" disabled={!canEdit(user)||busy||!selected.approvalAssignments?.engineeringSPOCHead} onClick={escalateEngineering}>Escalate to Engineering head</button><span className="critical-approval-pending">{selected.escalationStatus||'Not escalated'}</span></div>
