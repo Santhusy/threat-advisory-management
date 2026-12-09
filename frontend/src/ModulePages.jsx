@@ -2241,7 +2241,7 @@ function CriticalAdvisoryPage({ user }) {
   // One dashboard row per component: retain the CVE with the highest numeric CVSS.
   // When scores tie, prefer the most recently reported record for a deterministic representative.
   const highestCvssByComponent=[...items.reduce((groups,item)=>{
-    const component=String(item.component||'').trim().toLowerCase().replace(/\\s+/g,' ');
+    const component=String(item.component||'').trim().toLowerCase().replace(/\s+/g,' ');
     const key=component||String(item.cve||item.id||'').trim().toLowerCase();
     const current=groups.get(key);
     const score=item.cvss===null||item.cvss===undefined||!Number.isFinite(Number(item.cvss))?-Infinity:Number(item.cvss);
