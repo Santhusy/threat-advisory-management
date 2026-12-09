@@ -2265,6 +2265,7 @@ function CriticalAdvisoryPage({ user }) {
   const reviewerLabels={productOwner:'Product Owner',marketing:'Marketing',engineeringSPOCHead:'Engineering SPOC head',productHead:'Product head',legal:'Legal'};
   const assignedReviewer=role=>users.find(person=>person.id===(selected?.approvalAssignments||{})[role]);
   const canSendCustomerEmail=canEdit(user)||user?.role==='superadmin'||selected?.approvalAssignments?.onPremSender===user?.id;
+  const canPublishAdvisory=canEdit(user)||user?.role==='superadmin'||selected?.approvalAssignments?.marketing===user?.id;
   const approvalButton=(type,role)=> {
     const doc=type==='advisory'?selected?.publication:selected?.onPremEmail;
     const approval=doc?.approvals?.[role];
@@ -2397,7 +2398,7 @@ function CriticalAdvisoryPage({ user }) {
           <p><strong>Fixed version:</strong> {selected.publication.fixedVersion||'Not yet available'} · <strong>Customer action:</strong> {selected.publication.customerAction}</p>
           <p><strong>Workaround:</strong> {selected.publication.workaround}</p><p><strong>Reference:</strong> {selected.publication.reference}</p><p><strong>Contact:</strong> {selected.publication.contact}</p>
           <div className="critical-approval-list">{['productOwner','marketing'].map(role=><div key={role}><span>{reviewerLabels[role]} · {assignedReviewer(role)?.displayName||'Reviewer not assigned'}</span>{approvalButton('advisory',role)}</div>)}</div>
-          <button type="button" className="primary-button" disabled={busy||!canEdit(user)||selected.publication.published||!['productOwner','marketing'].every(role=>selected.publication.approvals?.[role]?.decision==='Approved')} onClick={publishAdvisory}>Publish advisory after approvals</button>
+          <button type="button" className="primary-button" disabled={busy||!canPublishAdvisory||selected.publication.published||!['productOwner','marketing'].every(role=>selected.publication.approvals?.[role]?.decision==='Approved')} onClick={publishAdvisory}>Publish advisory after approvals</button>
           {selected.publication.publishedAt&&<small>Published {dateLabel(selected.publication.publishedAt)}</small>}
         </div>}
       </Card>
