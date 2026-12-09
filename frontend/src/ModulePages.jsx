@@ -2245,8 +2245,21 @@ function CriticalAdvisoryPage({ user }) {
     setPublicationDraft({deploymentScope:selected.publication?.deploymentScope||((selected.deployment==='Both'||selected.deployment==='Cloud'||selected.deployment==='SaaS')?'Both':selected.deployment),shortenedDescription:selected.publication?.shortenedDescription||'',explanation:selected.publication?.explanation||'',affectedProductsVersions:selected.publication?.affectedProductsVersions||selected.affectedVersions||'',fixedVersion:selected.publication?.fixedVersion||'',customerAction:selected.publication?.customerAction||'',workaround:selected.publication?.workaround||selected.workaround||'',impactSummary:''});
     setEmailDraft({affectedVersions:selected.onPremEmail?.affectedVersions||selected.affectedVersions||'',fixedVersion:selected.fixedVersionOnPrem||'',impactSummary:selected.onPremEmail?.impactSummary||'',upgradeSteps:selected.onPremEmail?.upgradeSteps||'',downloadLink:selected.onPremEmail?.downloadLink||'',restartVerification:'',workaround:selected.onPremEmail?.workaround||selected.workaround||'',advisoryUrl:'',bccRecipients:''});
   },[selectedId]);
-  const awaiting=items.filter(item=>['Impact assessment required','Under Investigation'].includes(item.status)).length;
-  const resolved=items.filter(item=>['Closed','Not Applicable','Resolved'].includes(item.status)).length;
+  // Dashboard KPIs count distinct components, not CVE records. Keep individual CVE rows below for case-level work.
+  const componentGroups=[...items.reduce((groups,item)=>{
+    const component=String(item.component||'').trim().toLowerCase().replace(/\\s+/g,' ');
+    const key=component||String(item.cve||item.id||'').trim().toLowerCase();
+    if(!groups.has(key))groups.set(key,[]);
+    groups.get(key).push(item);
+    return groups;
+  },new Map()).values()];
+  const isActive=item=>!['Closed','Not Applicable','Resolved'].includes(item.status);
+  const activeComponents=componentGroups.filter(group=>group.some(isActive)).length;
+  const awaiting=componentGroups.filter(group=>group.some(item=>['Impact assessment required','Under Investigation'].includes(item.status))).length;
+  const resolved=componentGroups.filter(group=>group.every(item=>['Closed','Not Applicable','Resolved'].includes(item.status))).length;
+  // "Highly exploited" is reserved for confirmed exploitation signals; EPSS/public exploit availability alone is not proof of exploitation.
+  const highlyExploited=componentGroups.filter(group=>group.some(item=>item.kev===true||item.vendorExploited===true)).length;
+  const highCvss=componentGroups.filter(group=>group.some(item=>item.cvss!==null&&item.cvss!==undefined&&Number(item.cvss)>=9)).length;
 
   async function discover() {
     if(inventoryStatus&&!inventoryStatus.ready){setNotice('No eligible SaaS or On-premise inventory is configured. Add an eligible component before discovery.');return;}
@@ -2368,11 +2381,13 @@ function CriticalAdvisoryPage({ user }) {
     <ModuleError error={error} retry={load}/>
     {notice&&<div className="success-banner" role="status">{notice}</div>}
     <div className="critical-summary-grid">
-      <div className="critical-summary-card"><span>Active cases</span><strong>{items.filter(item=>!['Closed','Not Applicable'].includes(item.status)).length}</strong></div>
-      
+      <div className="critical-summary-card"><span>Active components</span><strong>{activeComponents}</strong></div>
+      <div className="critical-summary-card"><span>Highly exploited components</span><strong>{highlyExploited}</strong></div>
+      <div className="critical-summary-card"><span>High CVSS components (≥ 9.0)</span><strong>{highCvss}</strong></div>
       <div className="critical-summary-card"><span>Under investigation</span><strong>{awaiting}</strong></div>
       <div className="critical-summary-card"><span>Resolved / closed</span><strong>{resolved}</strong></div>
     </div>
+    <p className="module-description">Summary counts are deduplicated by component: multiple CVEs affecting the same component count once. Individual CVEs remain visible in the case table. “Highly exploited” requires confirmed exploitation (CISA KEV or vendor confirmation); EPSS and public exploit availability are not treated as proof of exploitation.</p>
 
     <p className="module-description">Cases are created automatically when a threat-feed advisory matches a component explicitly marked SaaS or On-premise in Product Inventory. CVSS does not control eligibility; team and SPOC ownership comes from inventory.</p>
     {inventoryStatus&&!inventoryStatus.ready&&<div className="module-empty" role="status">No eligible inventory components found. Add a component with deployment type SaaS, On-premise or Both to enable Critical Advisory Management. Components marked None remain in Product Inventory but are excluded here.</div>}
@@ -2394,8 +2409,8 @@ function CriticalAdvisoryPage({ user }) {
           {key:'component',label:'Component'},
           {key:'reportedAt',label:'Reported date',render:item=>dateLabel(item.reportedAt||item.t0At||item.createdAt).split(',')[0]},
           {key:'cvss',label:'CVSS',render:item=>item.cvss==null?'—':<strong>{Number(item.cvss).toFixed(1)}</strong>},
+          {key:'riskIndicators',label:'Risk indicators',render:item=><span className="critical-risk-indicators">{(item.kev===true||item.vendorExploited===true)&&<StatusTag value="Highly Exploited"/>}{item.cvss!==null&&item.cvss!==undefined&&Number(item.cvss)>=9&&<StatusTag value="High CVSS"/>}{!(item.kev===true||item.vendorExploited===true)&&!(item.cvss!==null&&item.cvss!==undefined&&Number(item.cvss)>=9)&&<span className="module-muted">—</span>}</span>},
           {key:'epss',label:'EPSS',render:item=>item.epss==null?'—':(Number(item.epss)*100).toFixed(1)+'%'},
-          {key:'highExploitability',label:'Exploitability',render:item=><StatusTag value={item.highExploitability?'High':'Low'}/>},
           {key:'teamId',label:'Team',render:item=>(item.teamIds||[]).map(teamName).join(', ')||teamName(item.teamId)},
           {key:'assignedTo',label:'Assigned SPOC',render:item=>(item.deploymentTracks||[]).map(track=>{const person=users.find(row=>String(row.id)===String(track.assignedTo));return person?.displayName||person?.username||'';}).filter(Boolean).join(', ')||'Unassigned'},
           {key:'deployment',label:'Deployment'},
