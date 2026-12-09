@@ -611,6 +611,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
         const playbook=ensureOnPremCommunicationPlaybook(track,now);
         const step=(playbook.steps||[]).find(row=>row.id===stepId);
         if(!step||!step.draft)return send(res,409,{error:'Generate the selected customer email draft first.'});
+        if(step.status==='Completed')return send(res,409,{error:'This communication step is already completed; its sent record cannot be overwritten.'});
         const subject=String(payload.subject||'').trim(),draftBody=String(payload.body||'').trim();
         if(!subject||!draftBody)return send(res,400,{error:'Email subject and body are required.'});
         step.draft.subject=subject.slice(0,300);
@@ -631,6 +632,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
         const playbook=ensureOnPremCommunicationPlaybook(track,now);
         const step=(playbook.steps||[]).find(row=>row.id===stepId);
         if(!step)return send(res,400,{error:'Select a valid customer communication step.'});
+        if(step.status==='Completed')return send(res,409,{error:'This communication step is already completed; create a new case update rather than replacing its sent record.'});
         if(payload.fixedVersion!==undefined)track.fixedVersion=String(payload.fixedVersion).trim().slice(0,200);
         if(payload.fixedComponentVersion!==undefined)track.fixedComponentVersion=String(payload.fixedComponentVersion).trim().slice(0,200);
         if(payload.affectedVersions!==undefined)track.affectedVersions=String(payload.affectedVersions).trim().slice(0,1000);
