@@ -2156,7 +2156,7 @@ function CriticalAdvisoryPage({ user }) {
   const [error,setError]=useState('');
   const [notice,setNotice]=useState('');
   const [details,setDetails]=useState({});
-  const [form,setForm]=useState({cve:'',component:'',cvss:'9.0',epss:'',kev:false,vendorExploited:false,publicExploit:false,deployment:'Unknown',onPremComponentType:'unknown',teamId:'',assignedTo:''});
+  const [form,setForm]=useState({cve:'',component:'',cvss:'',epss:'',kev:false,vendorExploited:false,publicExploit:false,deployment:'Unknown',onPremComponentType:'unknown',teamId:'',assignedTo:''});
   const [publicationStatus,setPublicationStatus]=useState('Under Investigation');
   const [publicationDraft,setPublicationDraft]=useState({deploymentScope:'Both',shortenedDescription:'',explanation:'',affectedProductsVersions:'',fixedVersion:'',customerAction:'',workaround:'',impactSummary:''});
   const [emailDraft,setEmailDraft]=useState({affectedVersions:'',fixedVersion:'',impactSummary:'',upgradeSteps:'',downloadLink:'',restartVerification:'',workaround:'',advisoryUrl:'',bccRecipients:''});
@@ -2205,7 +2205,7 @@ function CriticalAdvisoryPage({ user }) {
     setDiscovering(true);setError('');setNotice('');
     try {
       const result=await api('/api/critical-advisories/discover',{method:'POST',body:{}});
-      setNotice('Scanned '+result.scanned+' qualifying feed advisory record(s): '+result.created+' new matched case(s), '+(result.updated||0)+' refreshed, '+result.existing+' already tracked, '+(result.unmatched||0)+' without an inventory match.');
+      setNotice('Scanned '+result.scanned+' feed advisory record(s): '+result.created+' new matched case(s), '+(result.updated||0)+' refreshed, '+result.existing+' already tracked, '+(result.unmatched||0)+' without an inventory match.');
       await load();
     } catch(requestError) { setError(shortError(requestError)); }
     finally { setDiscovering(false); }
@@ -2218,7 +2218,7 @@ function CriticalAdvisoryPage({ user }) {
       const result=await api('/api/critical-advisories',{method:'POST',body:payload});
       setShowForm(false);setSelectedId(result.item.id);
       setNotice('Critical advisory case created.');
-      setForm({cve:'',component:'',cvss:'9.0',epss:'',kev:false,vendorExploited:false,publicExploit:false,deployment:'Unknown',onPremComponentType:'unknown',teamId:'',assignedTo:''});
+      setForm({cve:'',component:'',cvss:'',epss:'',kev:false,vendorExploited:false,publicExploit:false,deployment:'Unknown',onPremComponentType:'unknown',teamId:'',assignedTo:''});
       await load();
     } catch(requestError) { setError(shortError(requestError)); }
     finally { setBusy(false); }
@@ -2340,7 +2340,7 @@ function CriticalAdvisoryPage({ user }) {
 
   return <section className="module-page critical-advisory-page">
     <PageHeading eyebrow="SECURITY RESPONSE" title="Critical Advisory Management"
-      description="Manage advisories automatically matched to SaaS and On-premise product inventory."
+      description="Manage security advisories matched to SaaS and On-premise inventory. CVSS score does not determine inclusion."
       actions={<button type="button" className="primary-button" onClick={discover} disabled={discovering}>{discovering?'Scanning…':'Discover critical advisories'}</button>} />
     <ModuleError error={error} retry={load}/>
     {notice&&<div className="success-banner" role="status">{notice}</div>}
@@ -2367,11 +2367,12 @@ function CriticalAdvisoryPage({ user }) {
         columns={[
           {key:'cve',label:'CVE / Advisory',render:item=><button type="button" className="critical-case-link" onClick={()=>setSelectedId(item.id)}>{item.cve}</button>},
           {key:'component',label:'Component'},
-          {key:'cvss',label:'CVSS',render:item=><strong>{Number(item.cvss).toFixed(1)}</strong>},
+          {key:'reportedAt',label:'Reported date',render:item=>dateLabel(item.reportedAt||item.t0At||item.createdAt).split(',')[0]},
+          {key:'cvss',label:'CVSS',render:item=>item.cvss==null?'—':<strong>{Number(item.cvss).toFixed(1)}</strong>},
           {key:'epss',label:'EPSS',render:item=>item.epss==null?'—':(Number(item.epss)*100).toFixed(1)+'%'},
           {key:'highExploitability',label:'Exploitability',render:item=><StatusTag value={item.highExploitability?'High':'Low'}/>},
-          {key:'teamId',label:'Team',render:item=>teamName(item.teamId)},
-          {key:'assignedTo',label:'Assigned SPOC',render:item=>item.assignedToName||'Unassigned'},
+          {key:'teamId',label:'Team',render:item=>(item.teamIds||[]).map(teamName).join(', ')||teamName(item.teamId)},
+          {key:'assignedTo',label:'Assigned SPOC',render:item=>(item.deploymentTracks||[]).map(track=>{const person=users.find(row=>String(row.id)===String(track.assignedTo));return person?.displayName||person?.username||'';}).filter(Boolean).join(', ')||'Unassigned'},
           {key:'deployment',label:'Deployment'},
           {key:'cloudStatus',label:'SaaS status',render:item=>item.saasStatus||item.cloudStatus||'Not in scope'},
           {key:'onPremStatus',label:'On-premise status',render:item=>item.onPremStatus||'Not in scope'},
