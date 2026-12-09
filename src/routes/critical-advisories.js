@@ -363,6 +363,20 @@ function refreshCriticalCase(existing,advisory,{db,crypto,timeZone='Asia/Kolkata
   existing.assignedTo=currentSpocs[0]||'';
   if((existing.deployment||'Unknown')!==previousDeployment)changed=true;
   if(!wasHigh&&nowHigh){existing.responsePath=matches.length||existing.products?.length?'Full critical response':'High exploitability - impact unclear';changed=true;}
+  if(!existing.publicAdvisoryId){
+    const year=localParts(new Date(now),timeZone).year;
+    const sequence=db.criticalAdvisorySettings?.lastIssuedNumberByYear;
+    if(sequence&&Object.prototype.hasOwnProperty.call(sequence,year)){
+      existing.publicAdvisoryId=nextPublicAdvisoryId(db,new Date(now),timeZone);
+      changed=true;
+    }
+  }
+  if(!existing.playbookAdvisoryDraft){
+    existing.playbookAdvisoryDraft=buildPublicAdvisoryStage({item:existing,tracks:existing.deploymentTracks||[],now,timeZone,contact:process.env.PUBLIC_ADVISORY_CONTACT||'security-advisories@42gears.com'});
+    existing.playbookAdvisoryDraft.draftedBy='System';
+    existing.publicationStage=existing.playbookAdvisoryDraft.status;
+    changed=true;
+  }
   if(changed){existing.updatedAt=now;existing.events=existing.events||[];existing.events.unshift({id:crypto.randomUUID(),type:'Feed intelligence refreshed',message:'EPSS, KEV, exploitability or inventory matching was refreshed from threat feed data.',createdAt:now,actor:'System'});}
   return changed;
 }
