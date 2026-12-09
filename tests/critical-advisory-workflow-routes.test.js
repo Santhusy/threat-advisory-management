@@ -172,4 +172,8 @@ test('three-step On-premises communication API gates each draft and records each
  const finalDraft=await harness({db,path:'/api/critical-advisories/case-playbook/workflow/email-draft',method:'POST',payload:{stepId:'final-resolution',deployment:'On-premise',teamId:'team-a',productName:'Device Manager'}});
  assert.equal(finalDraft.status,200);
  assert.match(finalDraft.data.track.communicationPlaybook.steps[2].draft.body,/QA-123 validated/);
+ const sentFinal=await harness({db,path:'/api/critical-advisories/case-playbook/workflow/communication',method:'POST',payload:{stepId:'final-resolution',deployment:'On-premise',teamId:'team-a',manualSendConfirmed:true,evidence:'Mail ticket 102'}});
+ assert.equal(sentFinal.status,200);
+ assert.equal(sentFinal.data.track.communicationStatus,'Completed');
+ assert.equal(sentFinal.data.track.communicationPlaybook.steps.every(step=>step.status==='Completed'),true);
 });
