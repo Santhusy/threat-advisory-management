@@ -299,7 +299,7 @@ function InventoryPage({ user }) {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [editing, setEditing] = useState(null);
-  const [form, setForm] = useState({ productId: "", component: "", version: "", usedFor: "", environment: "", deployment: "SaaS" });
+  const [form, setForm] = useState({ productId: "", component: "", version: "", usedFor: "", environment: "", deployment: "" });
   const [upload, setUpload] = useState({ productId: "", file: null });
   const [uploadBusy, setUploadBusy] = useState(false);
   const [uploadKey, setUploadKey] = useState(0);
@@ -356,7 +356,7 @@ function InventoryPage({ user }) {
   function startEdit(item = null) {
     setEditing(item?.id || "new");
     const product = item?.productId || data.products.find(p => p.name === item?.product)?.id || "";
-    const deployment = item?.deployment || (item?.scope === "onprem" || /on.?prem/i.test(item?.environment || "") ? "On-premise" : "SaaS");
+    const deployment = item ? (item.deployment || (item.scope === "onprem" || /on.?prem/i.test(item.environment || "") ? "On-premise" : "SaaS")) : "";
     setForm({ productId: product, component: item?.component || "", version: item?.version || "", usedFor: item?.usedFor || "", environment: item?.environment || "", deployment });
     setError(""); setNotice("");
   }
@@ -446,7 +446,7 @@ function InventoryPage({ user }) {
           <Field label="Version"><input value={form.version} onChange={e => setForm({ ...form, version: e.target.value })} /></Field>
           <Field label="Used for"><input value={form.usedFor} onChange={e => setForm({ ...form, usedFor: e.target.value })} /></Field>
           <Field label="Environment"><input placeholder="Production, UAT, Development…" value={form.environment} onChange={e => setForm({ ...form, environment: e.target.value })} /></Field>
-          <Field label="Deployment type"><select required value={form.deployment} onChange={e => setForm({ ...form, deployment: e.target.value })}><option value="SaaS">SaaS</option><option value="On-premise">On-premise</option><option value="Both">Both</option></select></Field>
+          <Field label="Deployment type"><select required value={form.deployment} onChange={e => setForm({ ...form, deployment: e.target.value })}><option value="">Select deployment</option><option value="SaaS">SaaS</option><option value="On-premise">On-premise</option><option value="Both">Both</option></select></Field>
           <div className="field-wide"><FormActions busy={busy} onCancel={() => setEditing(null)} /></div>
         </form>
       </Card>}
