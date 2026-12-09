@@ -2259,7 +2259,7 @@ function CriticalAdvisoryPage({ user }) {
           {key:'highExploitability',label:'Exploitability',render:item=><StatusTag value={item.highExploitability?'High':'Low'}/>},
           {key:'teamId',label:'Team',render:item=>teamName(item.teamId)},
           {key:'status',label:'Status',render:item=><StatusTag value={item.status}/>},
-          {key:'t0At',label:'T0',render:item=>dateLabel(item.clockStartAt)},
+          {key:'t0At',label:'T0',render:item=>dateLabel(item.t0At)},
           {key:'next',label:'Next milestone',render:item=>{const step=nextMilestone(item);return step?<span>{step.label}<small className="critical-due-label">{formatDuration(step.dueAt)}</small></span>:'All timed milestones complete';}}
         ]} rows={items}/>}
     </Card>
