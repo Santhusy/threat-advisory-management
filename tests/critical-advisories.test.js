@@ -75,10 +75,12 @@ test('low-exploitability and on-premise scenarios receive their own milestones',
  assert.ok(low.some(step=>step.id==='low-exploitability-fix'&&step.dueAt==='2026-12-23T02:30:00.000Z'));
  assert.ok(low.some(step=>step.id==='kev-weekly-recheck'));
  const bundled=buildMilestones(start,false,{deployment:'On-premise',highExploitability:true,onPremComponentType:'bundled'});
- assert.ok(bundled.some(step=>step.id==='onprem-patch-ready'));
+ assert.equal(bundled.find(step=>step.id==='onprem-patch-ready').dueAt,'2026-12-16T02:30:00.000Z');
  const managed=buildMilestones(start,false,{deployment:'On-premise',highExploitability:true,onPremComponentType:'customer-managed'});
- assert.ok(managed.some(step=>step.id==='customer-managed-compatibility'));
+ assert.equal(managed.find(step=>step.id==='customer-managed-compatibility').dueAt,'2026-12-09T05:30:00.000Z');
  assert.ok(!managed.some(step=>step.id==='onprem-patch-ready'));
+ const unknown=buildMilestones(start,false,{deployment:'On-premise',highExploitability:true,onPremComponentType:'unknown'});
+ assert.ok(unknown.some(step=>step.id==='classify-onprem-component'));
 });
 
 test('weekly KEV review is scheduled for the next Monday at 09:00 local time',()=>{
