@@ -105,10 +105,10 @@ test('public advisory template excludes internal notes and approval requires bot
 });
 
 test('public advisory IDs increment within the year',()=>{
- const db={criticalAdvisories:[{publicAdvisoryId:'42G-2026-004'},{publicAdvisoryId:'42G-2025-099'}]};
+ const db={criticalAdvisories:[{publicAdvisoryId:'42G-2026-004'},{publicAdvisoryId:'42G-2025-099'}],criticalAdvisorySettings:{lastIssuedNumberByYear:{2026:0}}};
  assert.equal(nextPublicAdvisoryId(db,new Date('2026-12-09T00:00:00.000Z')),'42G-2026-005');
- assert.equal(nextPublicAdvisoryId({criticalAdvisories:[]},new Date('2027-01-01T00:00:00.000Z')),'42G-2027-001');
- assert.equal(nextPublicAdvisoryId({criticalAdvisories:[]},new Date('2026-12-31T20:00:00.000Z'),'Asia/Kolkata'),'42G-2027-001');
+ assert.equal(nextPublicAdvisoryId({criticalAdvisories:[],criticalAdvisorySettings:{lastIssuedNumberByYear:{2027:0}}},new Date('2027-01-01T00:00:00.000Z')),'42G-2027-001');
+ assert.equal(nextPublicAdvisoryId({criticalAdvisories:[],criticalAdvisorySettings:{lastIssuedNumberByYear:{2027:0}}},new Date('2026-12-31T20:00:00.000Z'),'Asia/Kolkata'),'42G-2027-001');
 });
 
 test('low-exploitability cases defer public page stages while preserving the 14-day fix',()=>{
@@ -162,4 +162,8 @@ test('public advisory sequence honors the administrator-seeded last issued numbe
  assert.equal(nextPublicAdvisoryId(db,new Date('2026-12-09T00:00:00.000Z')),'42G-2026-004');
  assert.equal(db.criticalAdvisorySettings.lastIssuedNumberByYear[2026],4);
  assert.equal(nextPublicAdvisoryId(db,new Date('2026-12-09T00:00:00.000Z')),'42G-2026-005');
+});
+
+test('public advisory IDs cannot be allocated before Admin confirms the annual sequence',()=>{
+ assert.throws(()=>nextPublicAdvisoryId({criticalAdvisories:[]},new Date('2026-12-09T00:00:00.000Z')),/Admin must confirm/);
 });
