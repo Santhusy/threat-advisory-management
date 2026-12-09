@@ -66,7 +66,7 @@ function buildOnPremEmailDraft({ item, track, payload = {}, now, advisoryContact
     '',
     'Full advisory: ' + (advisoryUrl || clean(item.publicAdvisoryId || 'To be published')),
     'Questions: ' + advisoryContact + ' or your product support contact.','',
-    'Regards,','Security Advisory Team'
+    'Regards,','42Gears Security Team'
   ].join('\n');
   return {
     subject, body, product, affectedVersions: versions, fixedVersion: fixed, fixedComponentVersion: fixedComponent, from: advisoryContact,
