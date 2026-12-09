@@ -71,7 +71,12 @@ function buildOnPremEmailDraft({ item, track, payload = {}, now, advisoryContact
   return {
     subject, body, product, affectedVersions: versions, fixedVersion: fixed, fixedComponentVersion: fixedComponent, from: advisoryContact,
     downloadLink: download, impactSummary, workaround, restartVerification: restart,
-    advisoryUrl, from: advisoryContact, toGuidance: 'On-premises customer security and administrator contacts', bccGuidance: 'Use Bcc for customer recipients', draftedAt: now, draftedBy: '', status: 'Draft Prepared',
+    advisoryUrl, toGuidance: 'On-premises customer security and administrator contacts', bccGuidance: 'Use Bcc for customer recipients', draftedAt: now, draftedBy: '', status: 'Draft Prepared',
+    playbookSteps: [
+      { id: 'prepare-draft', label: 'Prepare and validate the customer draft', status: 'Completed', completedAt: now, completedBy: '' },
+      { id: 'send-manually', label: 'Copy the draft and send through the approved external channel', status: 'Pending', completedAt: null, completedBy: '' },
+      { id: 'record-evidence', label: 'Record send evidence and close communication tracking', status: 'Pending', completedAt: null, completedBy: '' }
+    ],
     sentAt: null, sentBy: '', evidence: '', comments: ''
   };
 }
@@ -80,10 +85,24 @@ function updateManualCommunication(track, payload, actor, now) {
   if (!track || track.deployment !== 'On-premise') throw new Error('Communication tracking is available only for On-premise tracks.');
   if (!track.communicationDraft) throw new Error('Generate the customer email draft before recording communication.');
   if (payload?.status !== 'Completed') throw new Error('Communication can only be marked Completed after it has been sent manually.');
+  if (payload?.manualSendConfirmed !== true) throw new Error('Confirm that the email was manually sent through the approved external channel.');
+  const evidence = clean(payload.evidence).slice(0,2000);
+  if (!evidence) throw new Error('A ticket, message reference, or other send evidence is required.');
+  track.communicationDraft.playbookSteps = Array.isArray(track.communicationDraft.playbookSteps) ? track.communicationDraft.playbookSteps : [
+    { id: 'prepare-draft', label: 'Prepare and validate the customer draft', status: 'Completed', completedAt: track.communicationDraft.draftedAt || now, completedBy: track.communicationDraft.draftedBy || '' },
+    { id: 'send-manually', label: 'Copy the draft and send through the approved external channel', status: 'Pending', completedAt: null, completedBy: '' },
+    { id: 'record-evidence', label: 'Record send evidence and close communication tracking', status: 'Pending', completedAt: null, completedBy: '' }
+  ];
+  track.communicationDraft.playbookSteps = track.communicationDraft.playbookSteps.map(step => ({
+    ...step,
+    status: 'Completed',
+    completedAt: now,
+    completedBy: actor
+  }));
   track.communicationDraft.status = 'Completed';
   track.communicationDraft.sentAt = now;
   track.communicationDraft.sentBy = actor;
-  track.communicationDraft.evidence = clean(payload.evidence).slice(0,2000);
+  track.communicationDraft.evidence = evidence;
   track.communicationDraft.comments = clean(payload.comments).slice(0,4000);
   track.communicationStatus = 'Completed';
   track.communicationCompletedAt = now;
