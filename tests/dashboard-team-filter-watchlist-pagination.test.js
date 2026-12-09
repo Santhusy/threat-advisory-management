@@ -80,7 +80,7 @@ test('dashboard impact KPIs and team summaries count unique components while ret
   assert.ok(server.includes('const uniqueComponentCount=rows=>new Set(rows.map(componentKey)).size'));
   assert.ok(server.includes("impacted:uniqueComponentCount(results.filter(row=>String(row.verdict||'').toUpperCase()==='IMPACTED'))"));
   assert.ok(server.includes("needsReview:uniqueComponentCount(results.filter(row=>['LIKELY IMPACTED','VERIFY MATCH'].includes(String(row.verdict||'').toUpperCase())))"));
-  assert.ok(server.includes('item.componentKeys.add(componentKey(row))'));
+  assert.ok(server.includes("item.componentKeys.add('inventory:'+inventoryId)"));
   assert.ok(server.includes("return component?'component:'+product+'|'+component"));
   assert.ok(server.includes('advisories:advisories.length'));
   assert.ok(server.includes('const recentResults=[...results]'));
