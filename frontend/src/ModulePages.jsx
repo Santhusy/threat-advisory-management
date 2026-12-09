@@ -422,7 +422,7 @@ function InventoryPage({ user }) {
         <form className="module-form" onSubmit={uploadCsv}>
           <Field label="Product"><select required value={upload.productId} onChange={e => setUpload({ ...upload, productId: e.target.value })}><option value="">Select product</option>{data.products.filter(item => item.status !== "Inactive").map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field>
           <Field label="CSV file"><input key={uploadKey} type="file" accept=".csv,text/csv" onChange={e => setUpload({ ...upload, file: e.target.files?.[0] || null })} /></Field>
-          <div className="field-wide inline-upload-actions"><span className="table-sub">Expected columns: Component, Version, UsedFor, Environment, Deployment (SaaS / On-premise / Both) · Maximum 10 MB per upload</span><div><button className="secondary-button" type="button" onClick={downloadTemplate}>Download CSV template</button><button className="primary-button" type="submit" disabled={uploadBusy}>{uploadBusy ? "Uploading…" : "Upload and analyze"}</button></div></div>
+          <div className="field-wide inline-upload-actions"><span className="table-sub">Expected columns: Component, Version, UsedFor, Environment, Deployment (SaaS / On-premise / Both / None) · Maximum 10 MB per upload</span><div><button className="secondary-button" type="button" onClick={downloadTemplate}>Download CSV template</button><button className="primary-button" type="submit" disabled={uploadBusy}>{uploadBusy ? "Uploading…" : "Upload and analyze"}</button></div></div>
         </form>
       </Card>}
       <Card title="Inventory records" description={data.total.toLocaleString() + " component(s) · database pagination · 50 per page"}
@@ -446,7 +446,7 @@ function InventoryPage({ user }) {
           <Field label="Version"><input value={form.version} onChange={e => setForm({ ...form, version: e.target.value })} /></Field>
           <Field label="Used for"><input value={form.usedFor} onChange={e => setForm({ ...form, usedFor: e.target.value })} /></Field>
           <Field label="Environment"><input placeholder="Production, UAT, Development…" value={form.environment} onChange={e => setForm({ ...form, environment: e.target.value })} /></Field>
-          <Field label="Deployment type"><select required value={form.deployment} onChange={e => setForm({ ...form, deployment: e.target.value })}><option value="">Select deployment</option><option value="SaaS">SaaS</option><option value="On-premise">On-premise</option><option value="Both">Both</option></select></Field>
+          <Field label="Deployment type"><select required value={form.deployment} onChange={e => setForm({ ...form, deployment: e.target.value })}><option value="">Select deployment</option><option value="SaaS">SaaS</option><option value="On-premise">On-premise</option><option value="Both">Both</option><option value="None">None</option></select></Field>
           {form.deployment === "Both" && <>
             <div className="field-wide"><strong>SaaS ownership</strong><div className="table-sub">Choose the team and SPOC responsible for the SaaS deployment.</div></div>
             <Field label="SaaS team"><select required value={form.saasTeamId} onChange={e => setForm({ ...form, saasTeamId: e.target.value, saasSpocId: "" })}><option value="">Select team</option>{data.teams.map(team => <option key={team.id} value={team.id}>{team.name}</option>)}</select></Field>
