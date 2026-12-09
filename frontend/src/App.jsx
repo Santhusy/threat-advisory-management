@@ -557,7 +557,15 @@ function DashboardPage({ user, onNavigate }) {
     byTeam.set(key, item);
   });
   const teamSummary = [...byTeam.values()].sort((a, b) => b.flagged - a.flagged);
-  const statusSummary = statusOptions.map(status => ({ status, count: rows.filter(row => row.status === status).reduce((sum, row) => sum + row.count, 0) })).filter(row => row.count > 0).sort((a, b) => b.count - a.count);
+  // Union inventory component IDs across verdict groups: each current inventory component
+  // contributes once per remediation status, matching the dashboard KPI counting rule.
+  const statusSummary = statusOptions.map(status => {
+    const componentKeys = new Set();
+    rows.filter(row => row.status === status).forEach(row =>
+      (row.componentKeys || []).forEach(key => componentKeys.add(key))
+    );
+    return { status, count: componentKeys.size };
+  }).filter(row => row.count > 0).sort((a, b) => b.count - a.count);
   const statusTotal = statusSummary.reduce((sum, row) => sum + row.count, 0);
   const impactByTeam = teamSummary.filter(row => row.impacted || row.patched).sort((a, b) => b.impacted + b.patched - a.impacted - a.patched);
   const impactedTotal = impactByTeam.reduce((sum, row) => sum + row.impacted, 0);
@@ -672,7 +680,7 @@ function DashboardPage({ user, onNavigate }) {
         </section>
 
         <div className="legacy-chart-grid">
-          <section className="legacy-panel"><h2>Remediation status distribution</h2><div className="legacy-chart-caption"><strong>{metric(rows.reduce((sum, row) => sum + row.count, 0))}</strong><span>findings by action status · Click a bar to filter</span></div>
+          <section className="legacy-panel"><h2>Remediation status distribution</h2><div className="legacy-chart-caption"><strong>{metric(statusTotal)}</strong><span>unique current inventory components by action status · Click a bar to filter</span></div>
             <div className="legacy-status-chart">{statusSummary.length ? statusSummary.map(row => <button type="button" key={row.status} className={"legacy-status-row" + (statusFilter === row.status ? " is-selected" : "")} aria-pressed={statusFilter === row.status} onClick={() => setStatusFilter(current => current === row.status ? "" : row.status)}>
               <span className="legacy-status-name">{row.status}</span><span className="legacy-status-track"><i style={{ width: (row.count / maxStatus * 100) + "%" }} /></span><span className="legacy-status-value">{metric(row.count)}</span><span className="legacy-status-percent">{statusTotal ? (row.count / statusTotal * 100).toFixed(1) : "0.0"}%</span>
             </button>) : <div className="legacy-empty">No findings match the selected filters.</div>}</div>
