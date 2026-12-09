@@ -630,6 +630,13 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
         const playbook=ensureOnPremCommunicationPlaybook(track,now);
         const step=(playbook.steps||[]).find(row=>row.id===stepId);
         if(!step)return send(res,400,{error:'Select a valid customer communication step.'});
+        if(payload.fixedVersion!==undefined)track.fixedVersion=String(payload.fixedVersion).trim().slice(0,200);
+        if(payload.fixedComponentVersion!==undefined)track.fixedComponentVersion=String(payload.fixedComponentVersion).trim().slice(0,200);
+        if(payload.affectedVersions!==undefined)track.affectedVersions=String(payload.affectedVersions).trim().slice(0,1000);
+        if(payload.impactSummary!==undefined)track.impactSummary=String(payload.impactSummary).trim().slice(0,2000);
+        if(payload.workaround!==undefined)track.workaround=String(payload.workaround).trim().slice(0,2000);
+        if(payload.downloadLink!==undefined)track.downloadLink=String(payload.downloadLink).trim().slice(0,1000);
+        if(payload.validationEvidence!==undefined)track.validationEvidence=String(payload.validationEvidence).trim().slice(0,4000);
         const draft=buildOnPremCommunicationDraft({stepId,item,track,payload:{...payload,productName},now,advisoryContact:process.env.PUBLIC_ADVISORY_CONTACT||'security-advisories@42gears.com'});
         draft.draftedBy=actor;step.draft=draft;step.status='Draft Ready';step.draftedAt=now;step.draftedBy=actor;playbook.updatedAt=now;
         if(stepId==='fix-availability'){track.communicationDraft={...draft,status:'Draft Prepared'};track.communicationStatus='Draft Prepared';}
