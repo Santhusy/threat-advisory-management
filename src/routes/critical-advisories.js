@@ -521,7 +521,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
    if(req.method==='POST'&&action==='onprem-email/draft'){
     if(!requireRole(a,res,['admin','superadmin','analyst']))return true;
     if(!['On-premise','Both'].includes(item.deployment))return send(res,409,{error:'This case does not include an On-premise deployment.'});
-    if(!['Fix Available (On-premise)','Customer action required (On-premise)'].includes(String(item.onPremStatus||item.status||'')))return send(res,409,{error:'The On-premise track must reach Fix Available before generating the customer email draft.'});
+    if(!['Fix Available (On-premise)','Customer action required (On-premise)','Fix available','Customer action required'].includes(String(item.onPremStatus||item.status||''))&&!((item.deploymentTracks||[]).some(track=>track.deployment==='On-premise'&&['Fix available','Fix Available (On-premise)','Customer action required'].includes(String(track.status||'')))))return send(res,409,{error:'The On-premise track must reach Fix Available before generating the customer email draft.'});
     const onPremTrack=(item.deploymentTracks||[]).find(track=>track.deployment==='On-premise');
     const payload=await body(req),fixed=text(payload.fixedVersion||onPremTrack?.fixedVersion||item.fixedVersionOnPrem),downloadLink=text(payload.downloadLink);
     if(!fixed)return send(res,400,{error:'A tested fixed On-premise version is required.'});
