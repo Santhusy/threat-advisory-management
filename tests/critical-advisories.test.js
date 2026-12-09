@@ -2,7 +2,7 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const crypto=require('node:crypto');
-const {createCriticalCase,normalizeClockStart,resolveT0,exploitabilitySignals,buildMilestones}=require('../src/routes/critical-advisories');
+const {createCriticalCase,discoverCriticalCases,normalizeClockStart,resolveT0,exploitabilitySignals,buildMilestones}=require('../src/routes/critical-advisories');
 
 test('critical case creation enforces CVSS 9.0 threshold and matches inventory',()=>{
  const db={inventory:[{id:'inv-1',product:'Console',component:'Node.js',version:'20.1',teamId:'team-a',spocId:'user-a'}],onPremInventory:[],criticalAdvisories:[]};
@@ -44,4 +44,18 @@ test('critical clock milestones are calculated from normalized T0',()=>{
  assert.equal(milestones[0].dueAt,'2026-12-09T08:30:00.000Z');
  assert.equal(milestones[2].dueAt,'2026-12-09T09:00:00.000Z');
  assert.equal(milestones[7].dueAt,'2026-12-12T08:00:00.000Z');
+});
+
+test('automatic discovery creates only qualifying CVSS cases and remains idempotent',()=>{
+ const db={advisories:[
+  {id:'adv-1',cve:'CVE-2026-10',component:'OpenSSL',cvss:9.2,epss:0.2},
+  {id:'adv-2',cve:'CVE-2026-11',component:'NGINX',cvss:8.9,epss:0.9}
+ ],inventory:[],onPremInventory:[],criticalAdvisories:[]};
+ const first=discoverCriticalCases({db,crypto});
+ assert.equal(first.scanned,1);
+ assert.equal(first.created,1);
+ const second=discoverCriticalCases({db,crypto});
+ assert.equal(second.created,0);
+ assert.equal(second.existing,1);
+ assert.equal(db.criticalAdvisories.length,1);
 });
