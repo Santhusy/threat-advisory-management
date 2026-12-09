@@ -2137,6 +2137,7 @@ function AdministrationPage({ user, initialTab = "users" }) {
 function CriticalAdvisoryPage({ user }) {
   const [items,setItems]=useState([]);
   const [teams,setTeams]=useState([]);
+  const [users,setUsers]=useState([]);
   const [selectedId,setSelectedId]=useState('');
   const [loading,setLoading]=useState(true);
   const [busy,setBusy]=useState(false);
@@ -2145,14 +2146,18 @@ function CriticalAdvisoryPage({ user }) {
   const [error,setError]=useState('');
   const [notice,setNotice]=useState('');
   const [details,setDetails]=useState({});
-  const [form,setForm]=useState({cve:'',component:'',cvss:'9.0',epss:'',kev:false,vendorExploited:false,publicExploit:false,deployment:'Unknown',teamId:''});
+  const [form,setForm]=useState({cve:'',component:'',cvss:'9.0',epss:'',kev:false,vendorExploited:false,publicExploit:false,deployment:'Unknown',onPremComponentType:'bundled',teamId:''});
+  const [publicationStatus,setPublicationStatus]=useState('Under Investigation');
+  const [publicationDraft,setPublicationDraft]=useState({shortenedDescription:'',explanation:'',affectedProductsVersions:'',fixedVersion:'',customerAction:'',workaround:'',impactSummary:''});
+  const [emailDraft,setEmailDraft]=useState({affectedVersions:'',fixedVersion:'',impactSummary:'',upgradeSteps:'',downloadLink:'',restartVerification:'',workaround:'',advisoryUrl:''});
 
   const load=useCallback(async()=>{
     setLoading(true);setError('');
     try {
-      const [caseData,teamData]=await Promise.all([api('/api/critical-advisories'),api('/api/teams')]);
+      const [caseData,teamData,userData]=await Promise.all([api('/api/critical-advisories'),api('/api/teams'),['admin','superadmin'].includes(String(user?.role||'').toLowerCase())?api('/api/users').catch(()=>({users:[]})):Promise.resolve({users:[]})]);
       setItems(Array.isArray(caseData.items)?caseData.items:[]);
       setTeams(Array.isArray(teamData.teams)?teamData.teams:[]);
+      setUsers(Array.isArray(userData.users)?userData.users:[]);
     } catch(requestError) { setError(shortError(requestError)); }
     finally { setLoading(false); }
   },[]);
@@ -2181,7 +2186,7 @@ function CriticalAdvisoryPage({ user }) {
       const result=await api('/api/critical-advisories',{method:'POST',body:payload});
       setShowForm(false);setSelectedId(result.item.id);
       setNotice('Critical advisory case created.');
-      setForm({cve:'',component:'',cvss:'9.0',epss:'',kev:false,vendorExploited:false,publicExploit:false,deployment:'Unknown',teamId:''});
+      setForm({cve:'',component:'',cvss:'9.0',epss:'',kev:false,vendorExploited:false,publicExploit:false,deployment:'Unknown',onPremComponentType:'bundled',teamId:''});
       await load();
     } catch(requestError) { setError(shortError(requestError)); }
     finally { setBusy(false); }
@@ -2208,6 +2213,51 @@ function CriticalAdvisoryPage({ user }) {
     } catch(requestError) { setError(shortError(requestError)); }
     finally { setBusy(false); }
   }
+
+
+  async function caseAction(path,body={},method='POST') {
+    if(!selected)return;
+    setBusy(true);setError('');setNotice('');
+    try {
+      const result=await api('/api/critical-advisories/'+encodeURIComponent(selected.id)+'/'+path,{method,body});
+      setItems(current=>current.map(item=>item.id===result.item.id?result.item:item));
+      setNotice('Critical advisory workflow updated.');
+    } catch(requestError) { setError(shortError(requestError)); }
+    finally { setBusy(false); }
+  }
+  async function saveApproverAssignments(event) {
+    event.preventDefault();
+    const assignments=Object.fromEntries(['productOwner','marketing','engineeringSPOCHead','productHead','legal'].map(role=>[role,details[selected.id+'-approver-'+role]??selected.approvalAssignments?.[role]??'']).filter(([,value])=>value));
+    await caseAction('approver-assignments',{assignments},'PUT');
+  }
+  async function createPublicationDraft(event) {
+    event.preventDefault();
+    await caseAction('advisory-draft',{status:publicationStatus,...publicationDraft});
+  }
+  async function createOnPremEmailDraft(event) {
+    event.preventDefault();
+    await caseAction('onprem-email/draft',emailDraft);
+  }
+  async function approveDocument(documentType,reviewerRole,decision) {
+    await caseAction('approvals',{documentType,reviewerRole,decision,comments:''});
+  }
+  async function publishAdvisory() { await caseAction('advisory/publish',{}); }
+  async function markEmailSent() {
+    if(!window.confirm('Confirm that the approved customer email has already been sent to the on-premise customer contacts?'))return;
+    await caseAction('onprem-email/mark-sent',{confirmSent:true});
+  }
+  const reviewerLabels={productOwner:'Product Owner',marketing:'Marketing',engineeringSPOCHead:'Engineering SPOC head',productHead:'Product head',legal:'Legal'};
+  const assignedReviewer=role=>users.find(person=>person.id===(selected?.approvalAssignments||{})[role]);
+  const approvalButton=(type,role)=> {
+    const doc=type==='advisory'?selected?.publication:selected?.onPremEmail;
+    const approval=doc?.approvals?.[role];
+    const assigned=(selected?.approvalAssignments||{})[role];
+    if(!assigned)return <span className="critical-approval-pending">Not assigned</span>;
+    if(approval?.decision==='Approved')return <StatusTag value="Approved"/>;
+    if(approval?.decision==='Rejected')return <StatusTag value="Rejected"/>;
+    if(assigned!==user?.id&&user?.role!=='superadmin')return <span className="critical-approval-pending">Awaiting {assignedReviewer(role)?.displayName||'assigned reviewer'}</span>;
+    return <span className="critical-approval-actions"><button type="button" className="secondary-button" disabled={busy} onClick={()=>approveDocument(type,role,'Approved')}>Approve</button><button type="button" className="secondary-button" disabled={busy} onClick={()=>approveDocument(type,role,'Rejected')}>Reject</button></span>;
+  };
 
   const nextMilestone=item=>(item.milestones||[]).filter(step=>!['Completed','Not applicable'].includes(step.status)).sort((a,b)=>new Date(a.dueAt)-new Date(b.dueAt))[0];
   const teamName=id=>teams.find(team=>String(team.id)===String(id))?.name||'Unassigned';
@@ -2239,6 +2289,7 @@ function CriticalAdvisoryPage({ user }) {
         <Field label="CVSS score"><input required type="number" min="9" max="10" step="0.1" value={form.cvss} onChange={e=>setForm({...form,cvss:e.target.value})}/></Field>
         <Field label="EPSS score (0–1)"><input type="number" min="0" max="1" step="0.001" value={form.epss} onChange={e=>setForm({...form,epss:e.target.value})} placeholder="0.10 = 10%"/></Field>
         <Field label="Deployment"><select value={form.deployment} onChange={e=>setForm({...form,deployment:e.target.value})}><option>Unknown</option><option>Cloud</option><option>On-premise</option><option>Both</option></select></Field>
+        <Field label="On-premise component type"><select value={form.onPremComponentType} onChange={e=>setForm({...form,onPremComponentType:e.target.value})}><option value="bundled">Bundled with installer</option><option value="customer-managed">Customer-managed</option></select></Field>
         <Field label="Team"><select value={form.teamId} onChange={e=>setForm({...form,teamId:e.target.value})}><option value="">Unassigned</option>{teams.map(team=><option key={team.id} value={team.id}>{team.name}</option>)}</select></Field>
         <div className="field-wide critical-signal-options">
           <label className="inline-check"><input type="checkbox" checked={form.kev} onChange={e=>setForm({...form,kev:e.target.checked})}/> Listed in CISA KEV</label>
@@ -2291,7 +2342,64 @@ function CriticalAdvisoryPage({ user }) {
           <div className="critical-milestone-action">{['Completed','Not applicable'].includes(step.status)?<StatusTag value={step.status}/>:<><span className={new Date(step.dueAt)<new Date()?'critical-overdue':''}>{formatDuration(step.dueAt)}</span><button type="button" className="secondary-button" disabled={busy||!canEdit(user)} onClick={()=>completeMilestone(step)}>Mark complete</button></>}</div>
         </div>)}</div>
       </Card>
-      <Card title="Engineering assessment" description="Keep internal investigation details here; do not copy them into public advisory content.">
+
+      <Card title="Public advisory page" description="Draft the customer-facing advisory using the playbook template. Internal engineering notes are never copied into this draft.">
+        <div className="critical-detail-grid"><div><span>Advisory ID</span><strong>{selected.publicAdvisoryId||'—'}</strong></div><div><span>Publication status</span><strong>{selected.publication?.published?'Published':'Draft / not published'}</strong></div><div><span>Issue date</span><strong>{dateLabel(selected.publication?.issueDate||selected.createdAt)}</strong></div><div><span>Updated on</span><strong>{dateLabel(selected.publication?.updatedOn||selected.updatedAt)}</strong></div></div>
+        <form className="module-form" onSubmit={createPublicationDraft}>
+          <Field label="Advisory status"><select value={publicationStatus} onChange={e=>setPublicationStatus(e.target.value)}>{['Under Investigation','Affected','Not Affected','Resolved (Cloud)','Fix Available (On-premise)','Customer action required (On-premise)'].map(status=><option key={status}>{status}</option>)}</select></Field>
+          <Field label="Affected products and versions"><input value={publicationDraft.affectedProductsVersions||selected.affectedVersions||''} onChange={e=>setPublicationDraft({...publicationDraft,affectedProductsVersions:e.target.value})} /></Field>
+          <Field label="Shortened description"><input value={publicationDraft.shortenedDescription} onChange={e=>setPublicationDraft({...publicationDraft,shortenedDescription:e.target.value})} placeholder="Component: type of flaw"/></Field>
+          <Field label="Fixed version"><input value={publicationDraft.fixedVersion} onChange={e=>setPublicationDraft({...publicationDraft,fixedVersion:e.target.value})}/></Field>
+          <Field label="Impact summary (plain language)"><input value={publicationDraft.impactSummary} onChange={e=>setPublicationDraft({...publicationDraft,impactSummary:e.target.value})}/></Field>
+          <Field label="Customer action"><input value={publicationDraft.customerAction} onChange={e=>setPublicationDraft({...publicationDraft,customerAction:e.target.value})}/></Field>
+          <Field label="Workaround"><input value={publicationDraft.workaround||selected.workaround||''} onChange={e=>setPublicationDraft({...publicationDraft,workaround:e.target.value})}/></Field>
+          <Field label="Public explanation" wide><textarea rows="4" value={publicationDraft.explanation} onChange={e=>setPublicationDraft({...publicationDraft,explanation:e.target.value})} placeholder="Generated from the selected status when left blank."/></Field>
+          <div className="field-wide"><p className="critical-public-warning">Do not include exploit details, internal analysis, internal notes or confidential engineering information in public advisory content.</p></div>
+          <div className="field-wide module-form-actions"><button type="submit" className="primary-button" disabled={busy||!canEdit(user)}>Generate / update advisory draft</button></div>
+        </form>
+        {selected.publication&&<div className="critical-document-preview">
+          <div className="critical-document-heading"><strong>{selected.publication.advisoryId} · {selected.publication.status}</strong><StatusTag value={selected.publication.published?'Published':'Draft'}/></div>
+          <p><strong>{selected.publication.shortenedDescription}</strong></p><p>{selected.publication.explanation}</p>
+          <p><strong>Severity:</strong> {selected.publication.severity} · <strong>Products:</strong> {selected.publication.products}</p>
+          <p><strong>Affected versions:</strong> {selected.publication.affectedProductsVersions}</p>
+          <p><strong>Fixed version:</strong> {selected.publication.fixedVersion||'Not yet available'} · <strong>Customer action:</strong> {selected.publication.customerAction}</p>
+          <p><strong>Workaround:</strong> {selected.publication.workaround}</p><p><strong>Reference:</strong> {selected.publication.reference}</p><p><strong>Contact:</strong> {selected.publication.contact}</p>
+          <div className="critical-approval-list">{['productOwner','marketing'].map(role=><div key={role}><span>{reviewerLabels[role]} · {assignedReviewer(role)?.displayName||'Reviewer not assigned'}</span>{approvalButton('advisory',role)}</div>)}</div>
+          <button type="button" className="primary-button" disabled={busy||!canEdit(user)||selected.publication.published||!['productOwner','marketing'].every(role=>selected.publication.approvals?.[role]?.decision==='Approved')} onClick={publishAdvisory}>Publish advisory after approvals</button>
+          {selected.publication.publishedAt&&<small>Published {dateLabel(selected.publication.publishedAt)}</small>}
+        </div>}
+      </Card>
+
+      {['On-premise','Both'].includes(selected.deployment)&&<Card title="On-premise customer email" description="Generate the email from the playbook template. The four required reviewers must approve it before the team records it as sent.">
+        <form className="module-form" onSubmit={createOnPremEmailDraft}>
+          <Field label="Affected On-premise versions"><input value={emailDraft.affectedVersions||selected.affectedVersions||''} onChange={e=>setEmailDraft({...emailDraft,affectedVersions:e.target.value})}/></Field>
+          <Field label="Fixed component / product version"><input required value={emailDraft.fixedVersion||selected.fixedVersionOnPrem||''} onChange={e=>setEmailDraft({...emailDraft,fixedVersion:e.target.value})}/></Field>
+          <Field label="Download link"><input required type="url" value={emailDraft.downloadLink} onChange={e=>setEmailDraft({...emailDraft,downloadLink:e.target.value})} placeholder="https://…"/></Field>
+          <Field label="Impact summary"><input value={emailDraft.impactSummary} onChange={e=>setEmailDraft({...emailDraft,impactSummary:e.target.value})}/></Field>
+          <Field label="Upgrade steps" wide><textarea rows="3" value={emailDraft.upgradeSteps} onChange={e=>setEmailDraft({...emailDraft,upgradeSteps:e.target.value})} placeholder="Leave blank to generate default steps."/></Field>
+          <Field label="Restart / verification step"><input value={emailDraft.restartVerification} onChange={e=>setEmailDraft({...emailDraft,restartVerification:e.target.value})}/></Field>
+          <Field label="Workaround"><input value={emailDraft.workaround||selected.workaround||''} onChange={e=>setEmailDraft({...emailDraft,workaround:e.target.value})}/></Field>
+          <Field label="Advisory URL"><input value={emailDraft.advisoryUrl} onChange={e=>setEmailDraft({...emailDraft,advisoryUrl:e.target.value})}/></Field>
+          <div className="field-wide module-form-actions"><button type="submit" className="primary-button" disabled={busy||!canEdit(user)}>Generate customer email draft</button></div>
+        </form>
+        {selected.onPremEmail&&<div className="critical-document-preview">
+          <div className="critical-document-heading"><strong>{selected.onPremEmail.subject}</strong><StatusTag value={selected.onPremEmail.sentAt?'Sent':'Draft'}/></div>
+          <p><strong>To / Bcc:</strong> {selected.onPremEmail.to} · <strong>From:</strong> {selected.onPremEmail.from}</p>
+          <pre className="critical-email-body">{selected.onPremEmail.body}</pre>
+          <div className="critical-approval-list">{['engineeringSPOCHead','productHead','marketing','legal'].map(role=><div key={role}><span>{reviewerLabels[role]} · {assignedReviewer(role)?.displayName||'Reviewer not assigned'}</span>{approvalButton('onprem-email',role)}</div>)}</div>
+          <button type="button" className="primary-button" disabled={busy||!canEdit(user)||selected.onPremEmail.sentAt||!['engineeringSPOCHead','productHead','marketing','legal'].every(role=>selected.onPremEmail.approvals?.[role]?.decision==='Approved')} onClick={markEmailSent}>Confirm customer email sent</button>
+          {selected.onPremEmail.sentAt&&<small>Recorded as sent {dateLabel(selected.onPremEmail.sentAt)} by {selected.onPremEmail.sentBy}</small>}
+        </div>}
+      </Card>}
+
+      {['admin','superadmin'].includes(String(user?.role||'').toLowerCase())&&<Card title="Approval owners" description="Assign named users. Only the assigned user can approve; Super Admin can act as a recovery administrator.">
+        <form className="module-form" onSubmit={saveApproverAssignments}>
+          {['productOwner','marketing','engineeringSPOCHead','productHead','legal'].map(role=><Field key={role} label={reviewerLabels[role]}><select value={details[selected.id+'-approver-'+role]??selected.approvalAssignments?.[role]??''} onChange={e=>setDetails(current=>({...current,[selected.id+'-approver-'+role]:e.target.value}))}><option value="">Not assigned</option>{users.map(person=><option key={person.id} value={person.id}>{person.displayName||person.username} ({person.role})</option>)}</select></Field>)}
+          <div className="field-wide module-form-actions"><button type="submit" className="primary-button" disabled={busy}>Save approval assignments</button></div>
+        </form>
+      </Card>}
+
+            <Card title="Engineering assessment" description="Keep internal investigation details here; do not copy them into public advisory content.">
         <Field label="Assessment notes" wide><textarea rows="4" value={details[selected.id]??selected.engineeringAssessment??''} onChange={e=>setDetails(current=>({...current,[selected.id]:e.target.value}))} disabled={!canEdit(user)}/></Field>
         <div className="module-form-actions"><button type="button" className="primary-button" disabled={!canEdit(user)||busy} onClick={()=>updateCase({engineeringAssessment:details[selected.id]??selected.engineeringAssessment??'',eventMessage:'Engineering assessment updated.'})}>Save assessment</button></div>
       </Card>
