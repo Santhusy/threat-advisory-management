@@ -364,6 +364,24 @@ function refreshCriticalCase(existing,advisory,{db,crypto,timeZone='Asia/Kolkata
   existing.assignedTo=currentSpocs[0]||'';
   if((existing.deployment||'Unknown')!==previousDeployment)changed=true;
   if(!wasHigh&&nowHigh){existing.responsePath=matches.length||existing.products?.length?'Full critical response':'High exploitability - impact unclear';changed=true;}
+  // Reconcile TAT milestones when feed intelligence changes exploitability or inventory scope,
+  // preserving completion history for milestones that remain applicable.
+  const milestoneTimeZone=existing.clockTimeZone||timeZone||'Asia/Kolkata';
+  const milestoneStart=existing.clockStartAt||normalizeClockStart(existing.t0At||existing.createdAt||now,milestoneTimeZone);
+  existing.clockStartAt=milestoneStart;existing.clockTimeZone=milestoneTimeZone;
+  const nextMilestones=buildMilestones(milestoneStart,existing.deploymentTracks.some(track=>track.deployment==='SaaS'),{highExploitability:nowHigh,deployment:existing.deployment,onPremComponentType:existing.onPremComponentType||'unknown',timeZone:milestoneTimeZone});
+  const previousMilestones=Array.isArray(existing.milestones)?existing.milestones:[];
+  const previousMilestoneMap=new Map(previousMilestones.map(step=>[step.id,step]));
+  const nextMilestoneIds=new Set(nextMilestones.map(step=>step.id));
+  const reconciledMilestones=nextMilestones.map(step=>{
+    const previous=previousMilestoneMap.get(step.id);
+    return previous?{...step,status:previous.status||step.status,completedAt:previous.completedAt||null,completedBy:previous.completedBy||'',notes:previous.notes||''}:step;
+  });
+  for(const previous of previousMilestones){
+    if(nextMilestoneIds.has(previous.id))continue;
+    reconciledMilestones.push({...previous,status:previous.status==='Completed'?'Completed':'Not applicable',notes:previous.notes||'No longer applicable after threat intelligence or inventory scope refresh.'});
+  }
+  if(JSON.stringify(previousMilestones)!==JSON.stringify(reconciledMilestones)){existing.milestones=reconciledMilestones;changed=true;}
   if(!existing.publicAdvisoryId){
     const year=localParts(new Date(now),timeZone).year;
     const sequence=db.criticalAdvisorySettings?.lastIssuedNumberByYear;
