@@ -2326,6 +2326,8 @@ function CriticalAdvisoryPage({ user }) {
         <p><strong>Advisory ID:</strong> {selectedCase.playbookAdvisoryDraft.advisoryId}</p>
         <p><strong>Description:</strong> {selectedCase.playbookAdvisoryDraft.shortenedDescription}</p>
         <p><strong>Severity:</strong> {selectedCase.playbookAdvisoryDraft.severity}</p>
+        <p><strong>Issue date:</strong> {selectedCase.playbookAdvisoryDraft.issueDate}</p>
+        <p><strong>Updated on:</strong> {selectedCase.playbookAdvisoryDraft.updatedOn}</p>
         <p><strong>Explanation:</strong> {selectedCase.playbookAdvisoryDraft.explanation}</p>
         <p><strong>Affected products and versions:</strong> {selectedCase.playbookAdvisoryDraft.affectedProductsVersions}</p>
         <p><strong>Fixed version:</strong> {selectedCase.playbookAdvisoryDraft.fixedVersion}</p>
