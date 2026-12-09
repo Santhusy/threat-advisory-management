@@ -61,16 +61,31 @@ function resolveT0({ publishedAt, firstSeenAt, reportedAt, now, timeZone }) {
   return { t0At:t0.toISOString(), clockStartAt:normalizeClockStart(t0, timeZone) };
 }
 
-function buildMilestones(clockStartAt, includeSaas=true) {
-  const start = new Date(clockStartAt).getTime();
-  return MILESTONES.map(item => ({
+function nextMondayAtNine(clockStartAt,timeZone='Asia/Kolkata') {
+  const parts=localParts(new Date(clockStartAt),timeZone);
+  const localDate=new Date(Date.UTC(parts.year,parts.month-1,parts.day));
+  const days=((8-localDate.getUTCDay())%7)||7;
+  localDate.setUTCDate(localDate.getUTCDate()+days);
+  return localDateTimeToUtc(localDate.getUTCFullYear(),localDate.getUTCMonth()+1,localDate.getUTCDate(),9,0,0,timeZone).toISOString();
+}
+function buildMilestones(clockStartAt,includeSaas=true,options={}) {
+  const start=new Date(clockStartAt).getTime(),timeZone=options.timeZone||'Asia/Kolkata';
+  const base=MILESTONES.map(item=>({
     ...item,
-    dueAt:new Date(start + item.offsetMs).toISOString(),
+    label:item.id==='start-response'&&!options.highExploitability?'Start standard response (P2 priority; no war room)':item.label,
+    dueAt:new Date(start+item.offsetMs).toISOString(),
     status:item.deployment==='Cloud'&&!includeSaas?'Not applicable':'Pending',
-    completedAt:null,
-    completedBy:'',
-    notes:''
+    completedAt:null,completedBy:'',notes:''
   }));
+  if(!options.highExploitability){
+    base.push({id:'low-exploitability-fix',label:'Fix in next hotfix / maintenance release',owner:'Product Engineering',dueAt:new Date(start+14*24*60*60*1000).toISOString(),status:'Pending',completedAt:null,completedBy:'',notes:''});
+    base.push({id:'kev-weekly-recheck',label:'Re-check CISA KEV listing (weekly Monday review)',owner:'ART duty officer',dueAt:nextMondayAtNine(clockStartAt,timeZone),status:'Pending',completedAt:null,completedBy:'',notes:''});
+  }
+  if(options.deployment==='On-premise'||options.deployment==='Both'){
+    if(options.onPremComponentType==='customer-managed')base.push({id:'customer-managed-compatibility',label:'Confirm supported and tested customer-managed component version',owner:'Engineering SPOC',dueAt:new Date(start+3*60*60*1000).toISOString(),status:'Pending',completedAt:null,completedBy:'',notes:''});
+    else base.push({id:'onprem-patch-ready',label:'Prepare and verify patched On-premise build',owner:'Engineering / On-prem team',dueAt:new Date(start+7*24*60*60*1000).toISOString(),status:'Pending',completedAt:null,completedBy:'',notes:''});
+  }
+  return base;
 }
 
 function exploitabilitySignals(advisory={}) {
@@ -123,6 +138,7 @@ function createCriticalCase({ advisory={}, db={}, user={}, crypto, timeZone='Asi
     impactStatus:'Suspected'
   }));
   const derivedDeployment=advisory.deployment&&['Cloud','On-premise','Both','Unknown'].includes(advisory.deployment)?advisory.deployment:(productEntries.some(entry=>entry.deployment==='Cloud')&&productEntries.some(entry=>entry.deployment==='On-premise')?'Both':productEntries.some(entry=>entry.deployment==='Cloud')?'Cloud':productEntries.some(entry=>entry.deployment==='On-premise')?'On-premise':'Unknown');
+  const onPremComponentType=['bundled','customer-managed'].includes(advisory.onPremComponentType)?advisory.onPremComponentType:'bundled';
   const item = {
     id:crypto.randomUUID(),
     cve,
@@ -144,7 +160,7 @@ function createCriticalCase({ advisory={}, db={}, user={}, crypto, timeZone='Asi
     clockTimeZone:timeZone,
     status:matches.length?'Impact assessment required':'Impact assessment required',
     impactStatus:matches.length?'Suspected':'Unknown',
-    responsePath:signals.high?(matches.length?'Full critical path':'High exploitability - impact unclear'):'Critical CVSS / low exploitability',
+    responsePath:signals.high?(matches.length?'Full critical response':'High exploitability - impact unclear'):'Standard response (P2 priority; no war room)',
     deployment:derivedDeployment,
     teamIds,
     teamId:teamIds.length===1?teamIds[0]:'',
@@ -152,7 +168,7 @@ function createCriticalCase({ advisory={}, db={}, user={}, crypto, timeZone='Asi
     products:productEntries,
     cloudStatus:derivedDeployment==='Cloud'||derivedDeployment==='Both'?'Under Investigation':'Not in scope',
     onPremStatus:derivedDeployment==='On-premise'||derivedDeployment==='Both'?'Under Investigation':'Not in scope',
-    onPremComponentType:'bundled', approvalAssignments:{}, publication:null, onPremEmail:null,
+    onPremComponentType, approvalAssignments:{}, publication:null, onPremEmail:null,
     engineeringAssessment:'',
     affectedVersions:'',
     reachable:'',
@@ -161,7 +177,7 @@ function createCriticalCase({ advisory={}, db={}, user={}, crypto, timeZone='Asi
     fixedVersionCloud:'',
     fixedVersionOnPrem:'',
     internalNotes:'',
-    milestones:buildMilestones(t0.clockStartAt,derivedDeployment==='Cloud'||derivedDeployment==='Both'),
+    milestones:buildMilestones(t0.clockStartAt,derivedDeployment==='Cloud'||derivedDeployment==='Both',{deployment:derivedDeployment,highExploitability:signals.high,onPremComponentType,timeZone}),
     events:[{id:crypto.randomUUID(),type:'Created',message:'Critical advisory case created.',createdAt:now,actor:user.displayName||user.username||'System'}],
     createdAt:now,
     updatedAt:now,
@@ -234,7 +250,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
     const advisory={
       cve:payload.cve,component:payload.component,title:payload.title,cvss:payload.cvss,epss:payload.epss,
       kev:payload.kev===true,vendorExploited:payload.vendorExploited===true,publicExploit:payload.publicExploit===true,
-      deployment:payload.deployment,publishedAt:payload.publishedAt,reportedAt:payload.reportedAt
+      deployment:payload.deployment,onPremComponentType:payload.onPremComponentType,publishedAt:payload.publishedAt,reportedAt:payload.reportedAt
     };
     try {
       const result=createCriticalCase({advisory,db,user:a.user,crypto,timeZone:process.env.CRITICAL_ADVISORY_TIME_ZONE||'Asia/Kolkata'});
@@ -392,6 +408,6 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
 }
 
 module.exports = {
-  CRITICAL_CVSS, MILESTONES, normalizeClockStart, resolveT0, buildMilestones,
-  exploitabilitySignals, inventoryMatches, createCriticalCase, discoverCriticalCases, handleCriticalAdvisoryRoutes
+  CRITICAL_CVSS, MILESTONES, normalizeClockStart, resolveT0, buildMilestones, nextMondayAtNine,
+  exploitabilitySignals, inventoryMatches, createCriticalCase, discoverCriticalCases, makeAdvisoryDraft, approvalIsApproved, allApprovalsApproved, handleCriticalAdvisoryRoutes
 };
