@@ -331,3 +331,23 @@ test('On-premise approvals are sequential from Engineering SPOC head through Leg
  assert.equal(priorApprovalsComplete(item,'onprem-email','marketing'),true);
  assert.equal(priorApprovalsComplete(item,'advisory','marketing'),true);
 });
+
+test('Critical Advisory access requires explicit team-level entitlement',()=>{
+ const {criticalAdvisoryTeamEntitled,visibleToUser}=require('../src/routes/critical-advisories');
+ const teams=[{id:'team-enabled',criticalAdvisoryAccess:true},{id:'team-disabled',criticalAdvisoryAccess:false}];
+ assert.equal(criticalAdvisoryTeamEntitled('team-enabled',teams),true);assert.equal(criticalAdvisoryTeamEntitled('team-disabled',teams),false);
+ const db={inventory:[{id:'eligible-item',component:'OpenSSL',deployment:'SaaS',teamId:'team-enabled'}]};const item={products:[{source:'inventory',inventoryItemId:'eligible-item',teamId:'team-enabled'}]};
+ assert.equal(visibleToUser(item,{teamIds:['team-enabled']},()=>false,user=>new Set(user.teamIds),teams,db),true);
+ assert.equal(visibleToUser(item,{teamIds:['team-disabled']},()=>false,user=>new Set(user.teamIds),teams,db),false);
+});
+
+test('inventory-owned track team and SPOC cannot be changed through track updates',()=>{
+ const {trackOwnershipMutation}=require('../src/routes/critical-advisories');const track={teamId:'team-a',assignedTo:'spoc-a'};
+ assert.equal(trackOwnershipMutation({teamId:'team-b'},track),'team');assert.equal(trackOwnershipMutation({assignedTo:'spoc-b'},track),'spoc');assert.equal(trackOwnershipMutation({teamId:'team-a',assignedTo:'spoc-a'},track),'');
+});
+
+test('inventory refresh synchronizes a changed SPOC within the same owning team',()=>{
+ const db={inventory:[{id:'inv-spoc-sync',component:'OpenSSL',deployment:'SaaS',teamId:'team-a',spocId:'spoc-old'}],onPremInventory:[],criticalAdvisories:[],advisories:[]};const advisory={cve:'CVE-2026-SPOC-SYNC',component:'OpenSSL'};
+ const created=createCriticalCase({advisory,db,crypto});db.inventory[0].spocId='spoc-new';db.advisories=[advisory];const refreshed=discoverCriticalCases({db,crypto});
+ assert.equal(refreshed.updated,1);assert.equal(created.item.deploymentTracks[0].assignedTo,'spoc-new');assert.equal(created.item.deploymentTracks[0].products[0].spocId,'spoc-new');
+});
