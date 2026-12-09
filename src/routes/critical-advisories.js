@@ -459,7 +459,7 @@ function syncParentStatus(item){
  else if(states.some(status=>['Affected','Fix in progress','Mitigation in progress'].includes(status))&&states.some(status=>['Resolved','Not Affected'].includes(status)))item.status='Partially Affected';
  else if(states.some(status=>['Resolved','Not Affected'].includes(status)))item.status='Partially Resolved';
  else if(states.some(status=>['Affected','Fix in progress','Mitigation in progress'].includes(status)))item.status='Affected';else item.status='Under Investigation';
- const aggregateScope=scope=>{const values=tracks.filter(track=>track.deployment===scope).map(track=>track.status||'Under Investigation');if(!values.length)return 'Not in scope';if(values.every(value=>value===values[0]))return values[0];if(values.some(value=>['Affected','Fix in progress','Mitigation in progress'].includes(value)))return 'Affected';if(values.every(value=>['Resolved','Not Affected'].includes(value)))return values.every(value=>value==='Not Affected')?'Not Affected':'Resolved';return 'Under Investigation';};
+ const aggregateScope=scope=>{const values=tracks.filter(track=>track.deployment===scope).map(track=>track.status||'Under Investigation');if(!values.length)return 'Not in scope';if(values.every(value=>value===values[0]))return values[0];if(values.some(value=>['Affected','Fix in progress','Mitigation in progress'].includes(value)))return 'Affected';if(values.every(value=>['Resolved','Resolved (Cloud)','Resolved (SaaS)','Not Affected'].includes(value)))return values.every(value=>value==='Not Affected')?'Not Affected':'Resolved';return 'Under Investigation';};
  if(tracks.some(track=>track.deployment==='SaaS'))item.saasStatus=aggregateScope('SaaS');
  if(tracks.some(track=>track.deployment==='On-premise'))item.onPremStatus=aggregateScope('On-premise');
 }
@@ -545,7 +545,8 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
         if(track.deployment!=='On-premise')return send(res,409,{error:'Customer email drafts are not generated for SaaS.'});
         const products=normalizeCriticalProducts(db.criticalAdvisorySettings?.products||[]).filter(row=>row.active);
         const productName=String(payload.productName||'').trim();
-        if(productName&&!products.some(row=>row.name.toLowerCase()===productName.toLowerCase()))return send(res,400,{error:'Select a product from Critical Advisory Product Management.'});
+        if(!productName)return send(res,400,{error:'Select a product from Critical Advisory Product Management.'});
+        if(!products.some(row=>row.name.toLowerCase()===productName.toLowerCase()))return send(res,400,{error:'Select a product from Critical Advisory Product Management.'});
         const draft=buildOnPremEmailDraft({item,track,payload:{...payload,productName},now,advisoryContact:process.env.PUBLIC_ADVISORY_CONTACT||'security-advisories@example.com'});
         draft.draftedBy=actor;track.communicationDraft=draft;track.communicationStatus='Draft Prepared';
         item.events.unshift({id:crypto.randomUUID(),type:'On-premise customer email draft generated',message:'Draft prepared for '+(draft.product||'the affected product')+'. No email was sent.',teamId:track.teamId,createdAt:now,actor});
