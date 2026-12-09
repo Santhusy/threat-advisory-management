@@ -61,6 +61,27 @@ test('TAT milestone endpoint records completion actor, timestamp and notes',asyn
  assert.ok(milestone.completedAt);
  assert.equal(milestone.notes,'Engineering confirmed impact');
 });
+test('deployment-specific TAT milestones cannot be updated from another deployment track',async()=>{
+ const track={id:'On-premise::team-a',deployment:'On-premise',teamId:'team-a',status:'Affected'};
+ const milestone={id:'saas-fix',label:'SaaS fix deployed and verified',deployment:'Cloud',status:'Pending',dueAt:'2026-12-12T08:00:00.000Z'};
+ const item={id:'case-tat-scope',cve:'CVE-2026-77888',deploymentTracks:[track],milestones:[milestone],events:[]};
+ const db={criticalAdvisories:[item]};
+ const result=await harness({db,path:'/api/critical-advisories/case-tat-scope/workflow/milestone',method:'POST',payload:{deployment:'On-premise',teamId:'team-a',milestoneId:'saas-fix',status:'Completed'}});
+ assert.equal(result.status,403);
+});
+
+test('Admin advisory ID settings expose existing sequence and prevent counter rollback',async()=>{
+ const db={criticalAdvisories:[{publicAdvisoryId:'42G-2026-006'}],criticalAdvisorySettings:{lastIssuedNumberByYear:{}}};
+ const preview=await harness({db,path:'/api/critical-advisory-settings'});
+ assert.equal(preview.status,200);
+ assert.equal(preview.data.lastIssuedNumber,6);
+ assert.equal(preview.data.sequenceConfirmed,false);
+ const rollback=await harness({db,path:'/api/critical-advisory-settings',method:'PUT',payload:{lastIssuedNumber:5}});
+ assert.equal(rollback.status,409);
+ const saved=await harness({db,path:'/api/critical-advisory-settings',method:'PUT',payload:{lastIssuedNumber:6}});
+ assert.equal(saved.status,200);
+ assert.equal(saved.data.nextAdvisoryId,'42G-2026-007');
+});
 test('SaaS deployment cannot generate customer email drafts',async()=>{
  const track={id:'SaaS::team-a',deployment:'SaaS',teamId:'team-a',impactStatus:'Affected',status:'Affected',fixedVersion:'2.0'};
  const item={id:'case-2',cve:'CVE-2026-54321',component:'OpenSSL',cvss:9.5,deploymentTracks:[track],events:[]};
