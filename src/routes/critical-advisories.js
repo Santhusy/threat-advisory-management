@@ -122,7 +122,7 @@ function inventoryMatches(db, advisory) {
   const inventory = [...(db.inventory || []), ...(db.onPremInventory || [])];
   return inventory.filter(item => {
     const names = [item.component, ...(Array.isArray(item.componentAliases) ? item.componentAliases : [])].map(normalized).filter(Boolean);
-    return names.includes(component) || names.some(name => name.length >= 4 && (name.includes(component) || component.includes(name)));
+    return names.includes(component);
   });
 }
 
