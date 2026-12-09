@@ -252,6 +252,10 @@ async function handleFeedRoutes(context = {}) {
         try {
           feedRefreshState.setPhase('Fetching CISA KEV, CVE Program, NVD, EUVD and configured feeds');
           result = await runAllFeeds(true);
+          if (result?.partial) {
+            throw Error('Threat-feed collection was incomplete. Failed core sources: ' +
+              (result.failedCoreSources || []).join(', '));
+          }
           feedRefreshState.setPhase('Updating EPSS scores');
           try {
             result.epss = await syncEpssScores(false);
