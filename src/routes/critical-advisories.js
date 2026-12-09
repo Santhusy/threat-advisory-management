@@ -384,8 +384,9 @@ function syncParentStatus(item){
  if(states.every(status=>['Resolved','Not Affected'].includes(status)))item.status=states.every(status=>status==='Not Affected')?'Not Affected':'Resolved';
  else if(states.some(status=>['Resolved','Not Affected'].includes(status)))item.status='Partially Resolved';
  else if(states.some(status=>status==='Affected'))item.status='Affected';else item.status='Under Investigation';
- if(tracks.some(track=>track.deployment==='SaaS'))item.saasStatus=tracks.find(track=>track.deployment==='SaaS')?.status||'Under Investigation';
- if(tracks.some(track=>track.deployment==='On-premise'))item.onPremStatus=tracks.find(track=>track.deployment==='On-premise')?.status||'Under Investigation';
+ const aggregateScope=scope=>{const values=tracks.filter(track=>track.deployment===scope).map(track=>track.status||'Under Investigation');if(!values.length)return 'Not in scope';if(values.every(value=>value===values[0]))return values[0];if(values.some(value=>['Affected','Fix in progress','Mitigation in progress'].includes(value)))return 'Affected';if(values.every(value=>['Resolved','Not Affected'].includes(value)))return values.every(value=>value==='Not Affected')?'Not Affected':'Resolved';return 'Under Investigation';};
+ if(tracks.some(track=>track.deployment==='SaaS'))item.saasStatus=aggregateScope('SaaS');
+ if(tracks.some(track=>track.deployment==='On-premise'))item.onPremStatus=aggregateScope('On-premise');
 }
 function approvalIsApproved(item,type,role){const a=type==='advisory'?item.publication?.approvals:item.onPremEmail?.approvals;return a?.[role]?.decision==='Approved'}
 function allApprovalsApproved(item,type){const roles=type==='advisory'?ADVISORY_REVIEWERS:EMAIL_REVIEWERS;return roles.every(role=>approvalIsApproved(item,type,role))}
