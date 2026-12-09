@@ -2237,6 +2237,13 @@ function CriticalAdvisoryPage({ user }) {
 
   useEffect(()=>{void load();},[load]);
 
+  function criticalAdvisorySourceUrl(item){
+    const candidates=[item?.url,item?.sourceUrl,item?.advisoryUrl,...(Array.isArray(item?.references)?item.references.map(reference=>reference?.url):[])];
+    const source=candidates.find(value=>typeof value==='string'&&/^https?:\\/\\//i.test(value));
+    if(source)return source;
+    const cve=String(item?.cve||item?.advisoryId||'').trim();
+    return /^CVE-\\d{4}-\\d{4,}$/i.test(cve)?'https://www.cve.org/CVERecord?id='+encodeURIComponent(cve):'';
+  }
   const selected=items.find(item=>item.id===selectedId)||null;
   // One dashboard row per component: retain the CVE with the highest numeric CVSS.
   // When scores tie, prefer the most recently reported record for a deterministic representative.
@@ -2406,7 +2413,7 @@ function CriticalAdvisoryPage({ user }) {
     {inventoryStatus&&!inventoryStatus.ready&&<div className="module-empty" role="status">No eligible inventory components found. Add a component with deployment type SaaS, On-premise or Both to enable Critical Advisory Management. Components marked None remain in Product Inventory but are excluded here.</div>}
     {inventoryStatus&&inventoryStatus.ready&&items.length===0&&<div className="module-empty" role="status">{inventoryStatus.feedAdvisoryCount===0?'Eligible inventory is present, but the normal threat-feed collection currently contains no advisory records. Check the Threat Intelligence feed refresh status.':'Found '+inventoryStatus.eligibleInventoryCount+' eligible inventory component(s) and '+inventoryStatus.feedAdvisoryCount+' feed advisory record(s), but no matching critical cases are available. Check component names / aliases against the normal threat-feed records, then use Discover critical advisories to compare them.'}</div>}
 
-    <Card title="Critical cases" description="One row per component, showing its highest-CVSS CVE. Deployment assessments remain visible according to eligible inventory ownership.">
+    <Card title="Critical Component Impact" description="Impacted components matched to eligible SaaS and On-premise inventory. One row per component, showing its highest-CVSS CVE.">
       <div className="critical-case-filters">
         <Field label="Search CVE / component / product"><input value={searchTerm} onChange={e=>setSearchTerm(e.target.value)} placeholder="Search critical cases"/></Field>
         <Field label="Team"><select value={filterTeamId} onChange={e=>setFilterTeamId(e.target.value)}><option value="">All teams</option>{teams.map(team=><option key={team.id} value={team.id}>{team.name}</option>)}</select></Field>
@@ -2418,7 +2425,8 @@ function CriticalAdvisoryPage({ user }) {
       </div>
       {loading?<ModuleLoading label="Loading critical advisory cases…"/>:<DataTable empty={items.length?"No critical cases match these filters.":inventoryStatus&&!inventoryStatus.ready?"No eligible inventory components are configured.":"Eligible inventory exists, but no feed advisory currently matches it."}
         columns={[
-          {key:'cve',label:'CVE / Advisory',render:item=><button type="button" className="critical-case-link" onClick={()=>setSelectedId(item.id)}>{item.cve}</button>},
+          {key:'cve',label:'CVE / Advisory',render:item=>{const sourceUrl=criticalAdvisorySourceUrl(item);return sourceUrl?<a className="critical-case-link" href={sourceUrl} target="_blank" rel="noopener noreferrer" title={'Open source advisory for '+item.cve}>{item.cve}</a>:<span>{item.cve}</span>;}},
+          {key:'caseDetails',label:'Case details',render:item=><button type="button" className="text-button" onClick={()=>setSelectedId(item.id)}>View details</button>},
           {key:'component',label:'Component'},
           {key:'reportedAt',label:'Reported date',render:item=>dateLabel(item.reportedAt||item.t0At||item.createdAt).split(',')[0]},
           {key:'cvss',label:'CVSS',render:item=>item.cvss==null?'—':<strong>{Number(item.cvss).toFixed(1)}</strong>},
