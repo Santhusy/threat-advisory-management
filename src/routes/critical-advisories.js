@@ -212,7 +212,7 @@ function createCriticalCase({ advisory={}, db={}, user={}, crypto, timeZone='Asi
     id:crypto.randomUUID(),
     cve,
     advisoryId:text(advisory.id || advisory.advisoryId || cve),
-    publicAdvisoryId:'',
+    publicAdvisoryId:(()=>{const year=localParts(new Date(now),timeZone).year;const sequence=db.criticalAdvisorySettings?.lastIssuedNumberByYear;if(!sequence||!Object.prototype.hasOwnProperty.call(sequence,year))return '';return nextPublicAdvisoryId(db,new Date(now),timeZone);})(),
     title:text(advisory.title || advisory.description || advisory.shortDescription || cve),
     component:text(advisory.component || advisory.packageName || advisory.product || ''),
     vendor:text(advisory.vendor || ''),
@@ -261,6 +261,9 @@ function createCriticalCase({ advisory={}, db={}, user={}, crypto, timeZone='Asi
     createdBy:user.id || ''
   };
   syncParentStatus(item);
+  item.playbookAdvisoryDraft=buildPublicAdvisoryStage({item,tracks:item.deploymentTracks||[],now,timeZone,contact:process.env.PUBLIC_ADVISORY_CONTACT||'security-advisories@42gears.com'});
+  item.playbookAdvisoryDraft.draftedBy=user.displayName||user.username||'System';
+  item.publicationStage=item.playbookAdvisoryDraft.status;
   db.criticalAdvisories = Array.isArray(db.criticalAdvisories) ? db.criticalAdvisories : [];
   db.criticalAdvisories.unshift(item);
   return { item, created:true };
