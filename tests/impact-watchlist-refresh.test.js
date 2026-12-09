@@ -26,3 +26,12 @@ test('manual React scanning uses the server-side scan workflow and durable statu
   assert.ok(server.includes('impactScanScheduler'));
   assert.ok(server.includes('queueImpactScan'));
 });
+
+test('dashboard watchlist supports reported-date filtering and sorting', () => {
+  const app = readFrontendSource();
+  const server = readServerSource();
+  assert.ok(app.includes('watchDateFrom') && app.includes('watchDateTo'));
+  assert.ok(app.includes('published_date-desc') && app.includes('published_date-asc'));
+  assert.ok(app.includes('Reported date'));
+  assert.ok(server.includes('publishedDate:row.publishedDate||row.reportedDate||'));
+});
