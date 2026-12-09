@@ -26,6 +26,15 @@ const MILESTONES = [
 const text = value => String(value ?? '').trim();
 const numberOrNull = value => value === '' || value === null || value === undefined || !Number.isFinite(Number(value)) ? null : Number(value);
 const normalized = value => text(value).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+function severityFromCvss(score,fallback='') {
+  if(score===null||score===undefined||!Number.isFinite(Number(score)))return text(fallback)||'Unrated';
+  const value=Number(score);
+  if(value>=9)return 'Critical';
+  if(value>=7)return 'High';
+  if(value>=4)return 'Medium';
+  if(value>0)return 'Low';
+  return 'None';
+}
 
 function localParts(date, timeZone) {
   const parts = new Intl.DateTimeFormat('en-GB', {
@@ -189,7 +198,7 @@ function createCriticalCase({ advisory={}, db={}, user={}, crypto, timeZone='Asi
     component:text(advisory.component || advisory.packageName || advisory.product || ''),
     vendor:text(advisory.vendor || ''),
     cvss,
-    severity:'Critical',
+    severity:severityFromCvss(cvss,advisory.severity),
     epss:signals.epss,
     kev:signals.kev,
     vendorExploited:signals.vendorExploited,
