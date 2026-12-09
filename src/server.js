@@ -22,6 +22,7 @@ const { createFeedIngestionService } = require('./services/feed-ingestion');
 const { createFeedRefreshScheduler } = require('./services/feed-refresh-scheduler');
 const { handleFeedRoutes } = require('./routes/feeds');
 const { handleSbomRoutes } = require('./routes/sbom');
+const { handleCriticalAdvisoryRoutes } = require('./routes/critical-advisories');
 const { resolvePublicDirectory } = require('./http/public-directory');
 const { createPostgresStateStore } = require('./storage/postgres-state-store');
 const PORT=Number(process.env.PORT||3000),HOST=process.env.HOST||'0.0.0.0',ROOT=path.resolve(__dirname,'..'),PUBLIC=resolvePublicDirectory(ROOT,__dirname),DATA=process.env.DATA_DIR||path.join(ROOT,'data');
@@ -97,7 +98,7 @@ async function completeGoogleLogin(req,res,u){const state=String(u.searchParams.
 function promoteFirstSuperAdmin(){if(users.some(u=>u.role==='superadmin'))return;const first=users.filter(u=>u.role==='admin').sort((a,b)=>String(a.createdAt||'').localeCompare(String(b.createdAt||'')))[0];if(first){first.role='superadmin';write(USERS,users);console.log('Promoted the earliest existing administrator to Super Admin.')}}
 let db=read(DB,{advisories:[],inventory:[],onPremInventory:[],results:[],feedLog:[],auditLog:[],notificationQueue:[],updatedAt:null});
 db.auditLog=db.auditLog||[]; db.onPremInventory=db.onPremInventory||[]; db.notificationQueue=db.notificationQueue||[]; db.notificationDismissals=Array.isArray(db.notificationDismissals)?db.notificationDismissals:[];
-db.inventory=db.inventory||[];db.inventoryTabs=db.inventoryTabs||[];db.products=db.products||[];
+db.inventory=db.inventory||[];db.inventoryTabs=db.inventoryTabs||[];db.products=db.products||[];db.criticalAdvisories=Array.isArray(db.criticalAdvisories)?db.criticalAdvisories:[];
 // v3.9 starts with an empty product inventory. Teams assign ownership when components are imported.
 
 let users=read(USERS,[]),teams=read(TEAMS,[]);
@@ -396,6 +397,7 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
   }
   const a=await requireAuth(req,res);if(!a)return;
   if(req.method==='POST'&&u.pathname==='/api/session/activity'){const refreshed=await refreshSessionActivity(a.sessionKey,a.user.id);if(!refreshed)return send(res,401,{error:'Please sign in again.'});return send(res,200,{ok:true,idleTimeoutMs:SESSION_IDLE_TIMEOUT_MS})}
+  if(await handleCriticalAdvisoryRoutes({req,res,u,a,body,send,requireRole,db,teams,crypto,saveDb,isCrossTeamUser,userTeamSet}))return;
   if(await handleReportsRoute({req,res,u,a,requireRole,recordReportSnapshot,db,send}))return;
   if(handleAdvisoryRoute({req,res,u,db,settings,send}))return;
   if(handleInventoryTemplateRoute({req,res,u,download,csvBuffer}))return;
