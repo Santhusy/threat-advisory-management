@@ -474,6 +474,8 @@ function DashboardPage({ user, onNavigate }) {
   const [watchPageSize, setWatchPageSize] = useState(10);
   const [watchPage, setWatchPage] = useState(0);
   const [watchSort, setWatchSort] = useState("epss-desc");
+  const [watchDateFrom, setWatchDateFrom] = useState("");
+  const [watchDateTo, setWatchDateTo] = useState("");
   const [expandedFindingId, setExpandedFindingId] = useState("");
   const [historyByFinding, setHistoryByFinding] = useState({});
   const [historyLoadingId, setHistoryLoadingId] = useState("");
@@ -572,9 +574,17 @@ function DashboardPage({ user, onNavigate }) {
   const verifiedTotal = impactByTeam.reduce((sum, row) => sum + row.patched, 0);
   const maxStatus = Math.max(1, ...statusSummary.map(row => row.count));
   const maxTeamValue = Math.max(1, ...impactByTeam.flatMap(row => [row.impacted, row.patched]));
-  const pageCount = Math.max(1, Math.ceil(watchRows.length / watchPageSize));
+  const filteredWatchRows = watchRows.filter(row => {
+    const reported = String(row.publishedDate || "").slice(0, 10);
+    return (!watchDateFrom || (reported && reported >= watchDateFrom)) && (!watchDateTo || (reported && reported <= watchDateTo));
+  });
+  const pageCount = Math.max(1, Math.ceil(filteredWatchRows.length / watchPageSize));
   const safePage = Math.min(watchPage, pageCount - 1);
-  const sortedWatchRows = [...watchRows].sort((a, b) => {
+  const sortedWatchRows = [...filteredWatchRows].sort((a, b) => {
+    if (watchSort.startsWith("published_date")) {
+      const comparison = String(a.publishedDate || "").localeCompare(String(b.publishedDate || ""));
+      return watchSort.endsWith("asc") ? comparison : -comparison;
+    }
     const metric = watchSort.startsWith("cvss") ? "cvss" : "epss";
     const av = Number(a[metric]), bv = Number(b[metric]);
     const aValid = a[metric] !== undefined && a[metric] !== null && a[metric] !== "" && Number.isFinite(av);
@@ -609,8 +619,8 @@ function DashboardPage({ user, onNavigate }) {
   });
   const metric = value => Number(value || 0).toLocaleString();
   const teamName = id => teams.find(team => String(team.id) === String(id || ""))?.name || "Unassigned";
-  const watchFrom = watchRows.length ? safePage * watchPageSize + 1 : 0;
-  const watchTo = Math.min(watchRows.length, (safePage + 1) * watchPageSize);
+  const watchFrom = filteredWatchRows.length ? safePage * watchPageSize + 1 : 0;
+  const watchTo = Math.min(filteredWatchRows.length, (safePage + 1) * watchPageSize);
 
   return (
     <section className="dashboard-page legacy-dashboard">
@@ -645,14 +655,14 @@ function DashboardPage({ user, onNavigate }) {
             <div><span>High EPSS</span><strong>{metric(watchCounts.highEpss)}</strong></div>
           </div>
           <p className="legacy-watchlist-note">Only Critical / High CVSS, CISA KEV (known exploited), or High EPSS entries are listed. High EPSS means the score meets the configured Risk Prioritization threshold; EPSS is a probability signal, not proof of exploitation.</p>
-          <div className="legacy-watchlist-tools"><label>Sort by <select value={watchSort} onChange={event => { setWatchSort(event.target.value); setWatchPage(0); }}><option value="epss-desc">EPSS: High to low</option><option value="epss-asc">EPSS: Low to high</option><option value="cvss-desc">CVSS: High to low</option><option value="cvss-asc">CVSS: Low to high</option></select></label></div>
-          {visibleWatchRows.length ? <div className="table-scroll"><table className="legacy-table"><thead><tr><th>CVE</th><th>Component</th><th>Product / inventory</th><th>CVSS</th><th>EPSS</th><th>Exploitation signal</th><th>Priority</th><th>Inventory status</th></tr></thead><tbody>
+          <div className="legacy-watchlist-tools"><label>Reported from <input type="date" value={watchDateFrom} max={watchDateTo || undefined} onChange={event => { setWatchDateFrom(event.target.value); setWatchPage(0); }} /></label><label>Reported to <input type="date" value={watchDateTo} min={watchDateFrom || undefined} onChange={event => { setWatchDateTo(event.target.value); setWatchPage(0); }} /></label><label>Sort by <select value={watchSort} onChange={event => { setWatchSort(event.target.value); setWatchPage(0); }}><option value="published_date-desc">Reported date: Newest first</option><option value="published_date-asc">Reported date: Oldest first</option><option value="epss-desc">EPSS: High to low</option><option value="epss-asc">EPSS: Low to high</option><option value="cvss-desc">CVSS: High to low</option><option value="cvss-asc">CVSS: Low to high</option></select></label></div>
+          {visibleWatchRows.length ? <div className="table-scroll"><table className="legacy-table"><thead><tr><th>CVE</th><th>Reported date</th><th>Component</th><th>Product / inventory</th><th>CVSS</th><th>EPSS</th><th>Exploitation signal</th><th>Priority</th><th>Inventory status</th></tr></thead><tbody>
             {visibleWatchRows.map((row, index) => {
               const kev = row.kev === true || ["yes", "true", "1"].includes(String(row.kev || "").toLowerCase());
               const epss = row.epss !== undefined && row.epss !== null && row.epss !== "";
               return <tr key={(row.cve || row.advisoryId || index) + "|" + (row.component || "") + "|" + (row.product || "")}>
                 <td><button className="legacy-link-button" type="button" onClick={() => onNavigate("results")}>{row.cve || row.advisoryId || "—"}</button></td>
-                <td>{row.component || "—"}</td><td>{row.product && row.product !== "—" ? row.product : "No inventory match"}</td>
+                <td>{row.publishedDate ? dateLabel(row.publishedDate).split(",")[0] : "—"}</td><td>{row.component || "—"}</td><td>{row.product && row.product !== "—" ? row.product : "No inventory match"}</td>
                 <td>{row.cvss !== undefined && row.cvss !== null && row.cvss !== "" ? Number(row.cvss).toFixed(1) : "—"}</td>
                 <td>{epss ? (Number(row.epss) * 100).toFixed(2) + "%" : "—"}</td>
                 <td>{kev ? "Exploited (CISA KEV)" : epss ? "EPSS score available" : "EPSS unavailable"}</td>
@@ -661,7 +671,7 @@ function DashboardPage({ user, onNavigate }) {
               </tr>;
             })}
           </tbody></table></div> : <div className="legacy-empty">No Critical / High CVEs or CISA KEV entries currently meet the configured watchlist rules.</div>}
-          {watchRows.length > 0 && <div className="legacy-pagination"><span>Showing {watchFrom}–{watchTo} of {Number(data.watchlistTotal || watchRows.length).toLocaleString()} entries · Page {safePage + 1} of {pageCount}</span>
+          {watchRows.length > 0 && <div className="legacy-pagination"><span>Showing {watchFrom}–{watchTo} of {filteredWatchRows.length.toLocaleString()} entries · Page {safePage + 1} of {pageCount}</span>
             <div><button className="legacy-button" type="button" disabled={safePage <= 0} onClick={() => setWatchPage(value => Math.max(0, value - 1))}>Previous</button>
               <button className="legacy-button" type="button" disabled={safePage >= pageCount - 1} onClick={() => setWatchPage(value => Math.min(pageCount - 1, value + 1))}>Next</button></div></div>}
         </section>
