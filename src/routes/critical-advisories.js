@@ -541,6 +541,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
         if(stage==='Fix Available (On-premise)'&&!String(payload.fixedVersion||track.fixedVersion||'').trim())return send(res,409,{error:'Record the tested On-premises fixed version first.'});
         track.status=stage;track.impactStatus=stage==='Not Affected'?'Not Affected':stage==='Affected'?'Affected':track.impactStatus;
         if(payload.fixedVersion!==undefined)track.fixedVersion=String(payload.fixedVersion).slice(0,200);
+        if(payload.fixedComponentVersion!==undefined)track.fixedComponentVersion=String(payload.fixedComponentVersion).slice(0,200);
         if(payload.affectedVersions!==undefined)track.affectedVersions=String(payload.affectedVersions).slice(0,1000);
         if(payload.workaround!==undefined)track.workaround=String(payload.workaround).slice(0,2000);
         track.updatedAt=now;item.publicationStage=stage;
