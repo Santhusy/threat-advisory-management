@@ -89,7 +89,7 @@ test('automatic discovery creates inventory-matched cases regardless of CVSS and
   {id:'adv-1',cve:'CVE-2026-10',component:'OpenSSL',cvss:9.2,epss:0.2},
   {id:'adv-2',cve:'CVE-2026-11',component:'NGINX',cvss:9.4,epss:0.9},
   {id:'adv-3',cve:'CVE-2026-12',component:'Node.js',cvss:8.9,epss:0.9}
- ],inventory:[{id:'inv-1',product:'Console',component:'OpenSSL',version:'3.0',teamId:'team-a',spocId:'user-a'}],onPremInventory:[],criticalAdvisories:[]};
+ ],inventory:[{id:'inv-1',product:'Console',component:'OpenSSL',version:'3.0',deployment:'SaaS',teamId:'team-a',spocId:'user-a'}],onPremInventory:[],criticalAdvisories:[]};
  db.inventory[0].deployment='SaaS';
  const first=discoverCriticalCases({db,crypto});
  assert.equal(first.scanned,3);
