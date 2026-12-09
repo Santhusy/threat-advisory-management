@@ -68,7 +68,7 @@ function nextMondayAtNine(clockStartAt,timeZone='Asia/Kolkata') {
   localDate.setUTCDate(localDate.getUTCDate()+days);
   return localDateTimeToUtc(localDate.getUTCFullYear(),localDate.getUTCMonth()+1,localDate.getUTCDate(),9,0,0,timeZone).toISOString();
 }
-function buildMilestones(clockStartAt,includeSaas=true,options={}) {
+function buildMilestones(clockStartAt,includeSaas=true,options={highExploitability:true}) {
   const start=new Date(clockStartAt).getTime(),timeZone=options.timeZone||'Asia/Kolkata';
   const base=MILESTONES.map(item=>({
     ...item,
@@ -386,9 +386,10 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
         item[key]=typeof value==='string'?value.slice(0,key==='internalNotes'?10000:4000):value;
       }
       if (payload.onPremComponentType!==undefined && !['bundled','customer-managed'].includes(payload.onPremComponentType)) return send(res,400,{error:'On-premise component type must be bundled or customer-managed.'});
-      if (payload.deployment!==undefined && ['Cloud','On-premise','Both','Unknown'].includes(payload.deployment)) {
-        const includeSaas=payload.deployment==='Cloud'||payload.deployment==='Both';
-        for (const step of item.milestones||[]) if (step.deployment==='Cloud') step.status=includeSaas?(step.status==='Not applicable'?'Pending':step.status):'Not applicable';
+      if (payload.deployment!==undefined || payload.onPremComponentType!==undefined) {
+        const regenerated=buildMilestones(item.clockStartAt,item.deployment==='Cloud'||item.deployment==='Both',{deployment:item.deployment,highExploitability:item.highExploitability,onPremComponentType:item.onPremComponentType,timeZone:item.clockTimeZone});
+        const prior=new Map((item.milestones||[]).map(step=>[step.id,step]));
+        item.milestones=regenerated.map(step=>prior.has(step.id)?{...step,...prior.get(step.id)}:step);
       }
       if (item.status==='Under Investigation' && !['Confirmed used','Affected'].includes(item.impactStatus)) return send(res,409,{error:'Confirm component usage before moving the advisory to Under Investigation.'});
       if (item.status==='Affected' && !(item.milestones||[]).some(step=>step.id==='under-investigation'&&step.status==='Completed')) return send(res,409,{error:'Complete the Under Investigation milestone before publishing Affected status.'});
