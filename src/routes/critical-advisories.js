@@ -129,6 +129,11 @@ function inventoryDeploymentScopes(item, source='inventory') {
   return [];
 }
 
+function inventoryOwnersForScope(item, scope) {
+  const teamId=text(scope==='SaaS'?(item.saasTeamId||item.teamId):(item.onPremTeamId||item.teamId));
+  const spocId=text(scope==='SaaS'?(item.saasSpocId||item.spocId):(item.onPremSpocId||item.spocId));
+  return {teamId,spocId};
+}
 function inventoryMatches(db, advisory) {
   const component = normalized(advisory.component || advisory.packageName || advisory.product || advisory.vendorProduct);
   if (!component) return [];
@@ -136,18 +141,27 @@ function inventoryMatches(db, advisory) {
     ...(db.inventory || []).map(item=>({item,source:'inventory'})),
     ...(db.onPremInventory || []).map(item=>({item,source:'onPremInventory'}))
   ];
-  return inventory.filter(({item,source}) => {
-    const scopes=inventoryDeploymentScopes(item,source);
-    if(!scopes.length||!text(item.teamId))return false;
-    const names = [item.component, ...(Array.isArray(item.componentAliases) ? item.componentAliases : [])].map(normalized).filter(Boolean);
-    return names.includes(component);
-  }).map(({item,source})=>({...item,criticalDeploymentScopes:inventoryDeploymentScopes(item,source)}));
+  const matches=[];
+  for(const {item,source} of inventory){
+    const names=[item.component,...(Array.isArray(item.componentAliases)?item.componentAliases:[])].map(normalized).filter(Boolean);
+    if(!names.includes(component))continue;
+    for(const scope of inventoryDeploymentScopes(item,source)){
+      const owner=inventoryOwnersForScope(item,scope);
+      if(!owner.teamId)continue;
+      matches.push({...item,...owner,criticalDeploymentScopes:[scope],criticalSource:source});
+    }
+  }
+  return matches;
 }
 
 function eligibleInventoryTeamIds(db={}) {
   const ids=new Set();
-  for(const item of db.inventory||[])if(text(item.teamId)&&inventoryDeploymentScopes(item,'inventory').length)ids.add(String(item.teamId));
-  for(const item of db.onPremInventory||[])if(text(item.teamId)&&inventoryDeploymentScopes(item,'onPremInventory').length)ids.add(String(item.teamId));
+  for(const [items,source] of [[db.inventory||[],'inventory'],[db.onPremInventory||[],'onPremInventory']]){
+    for(const item of items)for(const scope of inventoryDeploymentScopes(item,source)){
+      const owner=inventoryOwnersForScope(item,scope);
+      if(owner.teamId)ids.add(owner.teamId);
+    }
+  }
   return ids;
 }
 
