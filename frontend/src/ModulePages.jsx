@@ -145,7 +145,7 @@ function SystemHealthPage() {
 
   return <section className="legacy-module-page">
     <PageHeading eyebrow="PLATFORM OPERATIONS" title="System Health" description="Operational status for the application, database, feeds and background processing."
-      actions={<button className="primary-button" type="button" onClick={() => load(true)} disabled={refreshing}>{refreshing ? "Refreshing…" : "Refresh now"}</button></>} />
+      actions={<button className="primary-button" type="button" onClick={() => load(true)} disabled={refreshing}>{refreshing ? "Refreshing…" : "Refresh now"}</button>} />
     <ModuleError error={error} retry={() => load(false)} />
     {loading && !health ? <ModuleLoading label="Checking platform health…" /> : <>
       {health && <div className="legacy-kpi-grid">
@@ -2290,7 +2290,7 @@ function CriticalAdvisoryPage({ user }) {
     <ModuleError error={error} retry={load}/>
     {notice&&<div className="success-banner" role="status">{notice}</div>}
     {showConfiguration&&elevated(user)&&<Card title="Critical Advisory Configuration · Product Management" description="Maintain product names used in advisory and customer communication drafts. This catalogue is separate from Product Inventory.">
-      <form className="module-form" onSubmit={saveCatalogProduct}><Field label="Product name"><input value={catalogName} onChange={event=>setCatalogName(event.target.value)} placeholder="Enter product name" maxLength={160} required/></Field><div className="field-wide"><button className="primary-button" type="submit" disabled={catalogBusy||!catalogName.trim()}>{catalogBusy?'Saving…':'Add product'}</button></div></form>
+      <form className="module-form" onSubmit={saveCatalogProduct}><Field label="Product name"><input value={catalogName} onChange={event=>setCatalogName(event.target.value)} placeholder="Enter product name" maxLength={160} required/></Field><div className="field-wide"><button className="primary-button" type="submit" disabled={catalogBusy||!catalogName.trim()}>{catalogBusy?'Saving…':editingCatalogId?'Save product':'Add product'}</button></div></form>
       <DataTable empty="No Critical Advisory products configured." columns={[{key:'name',label:'Product name'},{key:'actions',label:'Actions',render:product=><><button type="button" className="text-button" onClick={()=>{setEditingCatalogId(product.id);setCatalogName(product.name);}}>Edit</button><button type="button" className="text-button danger-text" onClick={()=>deactivateCatalogProduct(product)}>Deactivate</button></>}]} rows={catalogProducts}/>
     </Card>}
     {selectedCase&&workflowTrack&&<Card title={'Advisory workflow · '+selectedCase.cve} description="SaaS remediation and On-premises customer communication are managed independently.">
