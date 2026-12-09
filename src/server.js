@@ -22,6 +22,8 @@ const { createFeedIngestionService } = require('./services/feed-ingestion');
 const { createFeedRefreshScheduler } = require('./services/feed-refresh-scheduler');
 const { handleFeedRoutes } = require('./routes/feeds');
 const { handleSbomRoutes } = require('./routes/sbom');
+const { handleCriticalAdvisoryRoutes, discoverCriticalCases } = require('./routes/critical-advisories');
+const { queueCriticalAdvisoryReminders } = require('./services/critical-advisory-reminders');
 const { resolvePublicDirectory } = require('./http/public-directory');
 const { createPostgresStateStore } = require('./storage/postgres-state-store');
 const PORT=Number(process.env.PORT||3000),HOST=process.env.HOST||'0.0.0.0',ROOT=path.resolve(__dirname,'..'),PUBLIC=resolvePublicDirectory(ROOT,__dirname),DATA=process.env.DATA_DIR||path.join(ROOT,'data');
@@ -87,7 +89,7 @@ function authSetting(key){if(Object.prototype.hasOwnProperty.call(authSettings,k
 function authSettingSaved(key){return !!authSetting(key)}
 function saveAuthSettings(values){const keys=['SMTP_HOST','SMTP_PORT','SMTP_SECURE','SMTP_USER','SMTP_PASS','SMTP_FROM','GOOGLE_SSO_ENABLED','GOOGLE_CLIENT_ID','GOOGLE_CLIENT_SECRET','GOOGLE_REDIRECT_URI','GOOGLE_ALLOWED_DOMAINS'];for(const key of keys){if(values[key]!==undefined&&String(values[key])!=='')authSettings[key]=encryptAuthSetting(values[key]);if(values['clear'+key]===true)delete authSettings[key]}write(AUTH_SETTINGS_FILE,authSettings)}
 function smtpIsConfigured(){return !!(authSetting('SMTP_HOST')&&authSetting('SMTP_FROM'))}
-async function sendApplicationEmail(to,subject,text){if(!smtpIsConfigured())throw Error('SMTP host and sender email must be configured.');const nodemailer=require('nodemailer'),port=Number(authSetting('SMTP_PORT'))||587,options={host:authSetting('SMTP_HOST'),port,secure:String(authSetting('SMTP_SECURE')||'').toLowerCase()==='true'||port===465};if(authSetting('SMTP_USER'))options.auth={user:authSetting('SMTP_USER'),pass:authSetting('SMTP_PASS')||''};return nodemailer.createTransport(options).sendMail({from:authSetting('SMTP_FROM'),to,subject,text})}
+async function sendApplicationEmail(to,subject,text,mailOptions={}){if(!smtpIsConfigured())throw Error('SMTP host and sender email must be configured.');const nodemailer=require('nodemailer'),port=Number(authSetting('SMTP_PORT'))||587,options={host:authSetting('SMTP_HOST'),port,secure:String(authSetting('SMTP_SECURE')||'').toLowerCase()==='true'||port===465};if(authSetting('SMTP_USER'))options.auth={user:authSetting('SMTP_USER'),pass:authSetting('SMTP_PASS')||''};return nodemailer.createTransport(options).sendMail({from:mailOptions.from||authSetting('SMTP_FROM'),to,bcc:Array.isArray(mailOptions.bcc)?mailOptions.bcc:undefined,subject,text})}
 function allowedGoogleDomains(){return String(authSetting('GOOGLE_ALLOWED_DOMAINS')||'').split(',').map(value=>value.trim().toLowerCase()).filter(Boolean)}
 function googleRedirectUri(){let base=String(process.env.PUBLIC_BASE_URL||'');while(base.endsWith('/'))base=base.slice(0,-1);return String(authSetting('GOOGLE_REDIRECT_URI')||(base+'/auth/google/callback')).trim()}
 function googleSsoIsConfigured(){try{const target=new URL(googleRedirectUri()),localhost=target.protocol==='http:'&&['localhost','127.0.0.1'].includes(target.hostname),enabled=authSetting('GOOGLE_SSO_ENABLED');return (enabled==='true'||(!enabled&&!!authSetting('GOOGLE_CLIENT_ID')))&&!!(authSetting('GOOGLE_CLIENT_ID')&&authSetting('GOOGLE_CLIENT_SECRET')&&(target.protocol==='https:'||localhost)&&allowedGoogleDomains().length)}catch{return false}}
@@ -97,7 +99,7 @@ async function completeGoogleLogin(req,res,u){const state=String(u.searchParams.
 function promoteFirstSuperAdmin(){if(users.some(u=>u.role==='superadmin'))return;const first=users.filter(u=>u.role==='admin').sort((a,b)=>String(a.createdAt||'').localeCompare(String(b.createdAt||'')))[0];if(first){first.role='superadmin';write(USERS,users);console.log('Promoted the earliest existing administrator to Super Admin.')}}
 let db=read(DB,{advisories:[],inventory:[],onPremInventory:[],results:[],feedLog:[],auditLog:[],notificationQueue:[],updatedAt:null});
 db.auditLog=db.auditLog||[]; db.onPremInventory=db.onPremInventory||[]; db.notificationQueue=db.notificationQueue||[]; db.notificationDismissals=Array.isArray(db.notificationDismissals)?db.notificationDismissals:[];
-db.inventory=db.inventory||[];db.inventoryTabs=db.inventoryTabs||[];db.products=db.products||[];
+db.inventory=db.inventory||[];db.inventoryTabs=db.inventoryTabs||[];db.products=db.products||[];db.criticalAdvisories=Array.isArray(db.criticalAdvisories)?db.criticalAdvisories:[];
 // v3.9 starts with an empty product inventory. Teams assign ownership when components are imported.
 
 let users=read(USERS,[]),teams=read(TEAMS,[]);
@@ -394,8 +396,26 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
     if(timeoutHandle)clearTimeout(timeoutHandle);
    }
   }
+  if(req.method==='GET'&&u.pathname==='/api/public/critical-advisories'){
+   const items=(db.criticalAdvisories||[]).filter(item=>item.publication?.published).map(item=>({
+    advisoryId:item.publication.advisoryId,cve:item.publication.cve,shortenedDescription:item.publication.shortenedDescription,
+    status:item.publication.status,severity:item.publication.severity,products:item.publication.products,
+    issueDate:item.publication.issueDate,updatedOn:item.publication.updatedOn,explanation:item.publication.explanation,
+    affectedProductsVersions:item.publication.affectedProductsVersions,fixedVersion:item.publication.fixedVersion,
+    customerAction:item.publication.customerAction,workaround:item.publication.workaround,reference:item.publication.reference,contact:item.publication.contact
+   }));
+   return send(res,200,{items});
+  }
+  if(req.method==='GET'&&u.pathname.startsWith('/api/public/critical-advisories/')){
+   const id=decodeURIComponent(u.pathname.split('/').pop());
+   const item=(db.criticalAdvisories||[]).find(row=>row.publication?.published&&row.publication.advisoryId===id);
+   if(!item)return send(res,404,{error:'Published advisory not found.'});
+   const p=item.publication;
+   return send(res,200,{item:{advisoryId:p.advisoryId,cve:p.cve,shortenedDescription:p.shortenedDescription,status:p.status,severity:p.severity,products:p.products,issueDate:p.issueDate,updatedOn:p.updatedOn,explanation:p.explanation,affectedProductsVersions:p.affectedProductsVersions,fixedVersion:p.fixedVersion,customerAction:p.customerAction,workaround:p.workaround,reference:p.reference,contact:p.contact}});
+  }
   const a=await requireAuth(req,res);if(!a)return;
   if(req.method==='POST'&&u.pathname==='/api/session/activity'){const refreshed=await refreshSessionActivity(a.sessionKey,a.user.id);if(!refreshed)return send(res,401,{error:'Please sign in again.'});return send(res,200,{ok:true,idleTimeoutMs:SESSION_IDLE_TIMEOUT_MS})}
+  if(await handleCriticalAdvisoryRoutes({req,res,u,a,body,send,requireRole,db,teams,users,crypto,saveDb,isCrossTeamUser,userTeamSet,sendApplicationEmail,smtpIsConfigured}))return;
   if(await handleReportsRoute({req,res,u,a,requireRole,recordReportSnapshot,db,send}))return;
   if(handleAdvisoryRoute({req,res,u,db,settings,send}))return;
   if(handleInventoryTemplateRoute({req,res,u,download,csvBuffer}))return;
@@ -973,6 +993,12 @@ r.remediationUpdatedBy=String((typeof a!=='undefined'&&a&&a.user&&(a.user.displa
 async function startServer(){
  await initializeStorage();
  getImpactNotificationSettings();
+ const criticalAdvisoryDiscovery=()=>{try{const result=discoverCriticalCases({db,crypto,timeZone:process.env.CRITICAL_ADVISORY_TIME_ZONE||'Asia/Kolkata'});if(result.created||result.updated){saveDb();console.log('Critical advisory discovery: '+result.created+' created, '+result.updated+' updated.')}}catch(error){console.error('Automatic critical advisory discovery failed:',error.message||error)}};
+ const criticalAdvisoryReminderSweep=()=>{try{if(!getImpactNotificationSettings().enabled)return;const result=queueCriticalAdvisoryReminders({db,users,queueEmail:queueImpactEmailForUser,now:new Date()});if(result.queued){saveDb();console.log('Critical advisory reminders: '+result.queued+' queued across '+result.cases+' case(s).')}}catch(error){console.error('Critical advisory reminder sweep failed:',error.message||error)}};
+ criticalAdvisoryDiscovery();
+ setInterval(criticalAdvisoryDiscovery,60000).unref?.();
+ criticalAdvisoryReminderSweep();
+ setInterval(criticalAdvisoryReminderSweep,60000).unref?.();
  setInterval(()=>processImpactEmailOutbox().catch(()=>{}),15000).unref?.();
  if(postgresStateStore.enabled){
   let lastFlushError='';

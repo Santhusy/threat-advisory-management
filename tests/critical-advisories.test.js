@@ -1,0 +1,224 @@
+'use strict';
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const crypto=require('node:crypto');
+const {createCriticalCase,discoverCriticalCases,normalizeClockStart,resolveT0,normalizeEpss,exploitabilitySignals,buildMilestones,nextMondayAtNine,nextPublicAdvisoryId,makeAdvisoryDraft,allApprovalsApproved,priorApprovalsComplete,distinctEmailApprovers,onPremEmailReadyToSend,cloudFixMilestoneComplete,inventoryMatches,DEFAULT_SUBSCRIPTIONS}=require('../src/routes/critical-advisories');
+
+test('critical case creation enforces CVSS 9.0 threshold and matches inventory',()=>{
+ const db={inventory:[{id:'inv-1',product:'Console',component:'Node.js',version:'20.1',teamId:'team-a',spocId:'user-a'}],onPremInventory:[],criticalAdvisories:[]};
+ assert.throws(()=>createCriticalCase({advisory:{cve:'CVE-2026-1',cvss:8.9},db,crypto}),/CVSS 9.0 or higher/);
+ const result=createCriticalCase({advisory:{cve:'CVE-2026-2',component:'Node.js',cvss:9.8,epss:0.45,kev:true},db,user:{id:'admin'},crypto});
+ assert.equal(result.created,true);
+ assert.equal(result.item.products.length,1);
+ assert.equal(result.item.teamId,'team-a');
+ assert.equal(result.item.assignedTo,'user-a');
+ assert.equal(result.item.highExploitability,true);
+ assert.equal(result.item.warRoomStatus,'Required');
+ assert.equal(result.item.milestones.length,8);
+});
+
+test('critical case creation is idempotent by CVE',()=>{
+ const db={inventory:[],onPremInventory:[],criticalAdvisories:[]};
+ const advisory={cve:'CVE-2026-3',component:'OpenSSL',cvss:9.1};
+ assert.equal(createCriticalCase({advisory,db,crypto}).created,true);
+ assert.equal(createCriticalCase({advisory,db,crypto}).created,false);
+ assert.equal(db.criticalAdvisories.length,1);
+});
+
+test('high exploitability is true when any playbook signal is present',()=>{
+ assert.equal(exploitabilitySignals({epss:0.1}).high,true);
+ assert.equal(exploitabilitySignals({kev:true}).high,true);
+ assert.equal(exploitabilitySignals({vendorExploited:true}).high,true);
+ assert.equal(exploitabilitySignals({publicExploit:true}).high,true);
+ assert.equal(exploitabilitySignals({epss:0.099,kev:false}).high,false);
+});
+
+test('overnight T0 starts at 08:00 in the configured timezone',()=>{
+ const result=normalizeClockStart('2026-12-09T01:00:00.000Z','Asia/Kolkata');
+ const local=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(result));
+ assert.equal(local,'08:00');
+});
+
+test('critical clock milestones are calculated from normalized T0',()=>{
+ const start='2026-12-09T08:00:00.000Z';
+ const milestones=buildMilestones(start);
+ assert.equal(milestones[0].dueAt,'2026-12-09T08:30:00.000Z');
+ assert.equal(milestones[2].dueAt,'2026-12-09T09:00:00.000Z');
+ assert.equal(milestones[7].dueAt,'2026-12-12T08:00:00.000Z');
+});
+
+test('automatic discovery creates only qualifying CVSS cases and remains idempotent',()=>{
+ const db={advisories:[
+  {id:'adv-1',cve:'CVE-2026-10',component:'OpenSSL',cvss:9.2,epss:0.2},
+  {id:'adv-2',cve:'CVE-2026-11',component:'NGINX',cvss:8.9,epss:0.9}
+ ],inventory:[],onPremInventory:[],criticalAdvisories:[]};
+ const first=discoverCriticalCases({db,crypto});
+ assert.equal(first.scanned,1);
+ assert.equal(first.created,1);
+ const second=discoverCriticalCases({db,crypto});
+ assert.equal(second.created,0);
+ assert.equal(second.existing,1);
+ assert.equal(db.criticalAdvisories.length,1);
+});
+
+test('EPSS accepts decimal and percentage formats',()=>{
+ assert.equal(normalizeEpss(0.45),0.45);
+ assert.equal(normalizeEpss('45%'),0.45);
+ assert.equal(normalizeEpss(45),0.45);
+ assert.equal(normalizeEpss('2%'),0.02);
+ assert.equal(normalizeEpss('unknown'),null);
+ assert.equal(exploitabilitySignals({epss:'10%'}).high,true);
+});
+
+test('low-exploitability and on-premise scenarios receive their own milestones',()=>{
+ const start='2026-12-09T02:30:00.000Z';
+ const low=buildMilestones(start,false,{deployment:'Cloud',highExploitability:false,timeZone:'Asia/Kolkata'});
+ assert.ok(low.some(step=>step.id==='low-exploitability-fix'&&step.dueAt==='2026-12-23T02:30:00.000Z'));
+ assert.ok(low.some(step=>step.id==='kev-weekly-recheck'));
+ const bundled=buildMilestones(start,false,{deployment:'On-premise',highExploitability:true,onPremComponentType:'bundled'});
+ assert.equal(bundled.find(step=>step.id==='onprem-patch-ready').dueAt,'2026-12-16T02:30:00.000Z');
+ const managed=buildMilestones(start,false,{deployment:'On-premise',highExploitability:true,onPremComponentType:'customer-managed'});
+ assert.equal(managed.find(step=>step.id==='customer-managed-compatibility').dueAt,'2026-12-09T05:30:00.000Z');
+ assert.ok(!managed.some(step=>step.id==='onprem-patch-ready'));
+ const unknown=buildMilestones(start,false,{deployment:'On-premise',highExploitability:true,onPremComponentType:'unknown'});
+ assert.ok(unknown.some(step=>step.id==='classify-onprem-component'));
+});
+
+test('weekly KEV review is scheduled for the next Monday at 09:00 local time',()=>{
+ const due=nextMondayAtNine('2026-12-09T02:30:00.000Z','Asia/Kolkata');
+ const parts=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',weekday:'long',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(due));
+ assert.equal(parts,'Monday 09:00');
+});
+
+test('public advisory template excludes internal notes and approval requires both reviewers',()=>{
+ const item={publicAdvisoryId:'42G-2026-004',cve:'CVE-2026-1234',component:'OpenSSL',cvss:9.8,createdAt:'2026-12-09T00:00:00.000Z',products:[{product:'SureMDM',version:'20',deployment:'Cloud'}],internalNotes:'SECRET INTERNAL EXPLOIT DETAILS',workaround:'Restrict access'};
+ const draft=makeAdvisoryDraft(item,'Under Investigation',{deploymentScope:'Cloud'},'2026-12-09T01:00:00.000Z');
+ assert.equal(draft.advisoryId,'42G-2026-004');
+ assert.equal(draft.status,'Under Investigation');
+ assert.equal(draft.issueDate,'12/09/2026');
+ assert.equal(draft.updatedOn,'12/09/2026');
+ assert.equal(draft.explanation.includes('SECRET'),false);
+ const caseItem={publication:{approvals:{productOwner:{decision:'Approved'},marketing:{decision:'Approved'}}}};
+ assert.equal(allApprovalsApproved(caseItem,'advisory'),true);
+ caseItem.publication.approvals.marketing.decision='Rejected';
+ assert.equal(allApprovalsApproved(caseItem,'advisory'),false);
+});
+
+test('public advisory IDs increment within the year',()=>{
+ const db={criticalAdvisories:[{publicAdvisoryId:'42G-2026-004'},{publicAdvisoryId:'42G-2025-099'}],criticalAdvisorySettings:{lastIssuedNumberByYear:{2026:0}}};
+ assert.equal(nextPublicAdvisoryId(db,new Date('2026-12-09T00:00:00.000Z')),'42G-2026-005');
+ assert.equal(nextPublicAdvisoryId({criticalAdvisories:[],criticalAdvisorySettings:{lastIssuedNumberByYear:{2027:0}}},new Date('2027-01-01T00:00:00.000Z')),'42G-2027-001');
+ assert.equal(nextPublicAdvisoryId({criticalAdvisories:[],criticalAdvisorySettings:{lastIssuedNumberByYear:{2027:0}}},new Date('2026-12-31T20:00:00.000Z'),'Asia/Kolkata'),'42G-2027-001');
+});
+
+test('low-exploitability cases defer public page stages while preserving the 14-day fix',()=>{
+ const steps=buildMilestones('2026-12-09T02:30:00.000Z',true,{deployment:'Cloud',highExploitability:false,timeZone:'Asia/Kolkata'});
+ for(const id of ['under-investigation','impact-status','saas-mitigation','saas-fix'])assert.equal(steps.find(step=>step.id===id).status,'Not applicable');
+ assert.equal(steps.find(step=>step.id==='low-exploitability-fix').dueAt,'2026-12-23T02:30:00.000Z');
+});
+
+test('public advisory products are scoped to the deployment being published',()=>{
+ const item={publicAdvisoryId:'42G-2026-001',cve:'CVE-2026-5555',component:'Node.js',cvss:9.8,createdAt:'2026-12-09T00:00:00.000Z',products:[{product:'SureMDM Cloud',version:'1',deployment:'Cloud'},{product:'SureMDM On-premise',version:'2',deployment:'On-premise'}]};
+ const draft=makeAdvisoryDraft(item,'Affected',{deploymentScope:'Cloud'},'2026-12-09T01:00:00.000Z');
+ assert.equal(draft.products,'SureMDM Cloud 1 Cloud');
+ assert.equal(draft.customerAction,'No customer action required at this time.');
+});
+
+test('on-premise email approval requires all four reviewers',()=>{
+ const item={onPremEmail:{approvals:{engineeringSPOCHead:{decision:'Approved'},productHead:{decision:'Approved'},marketing:{decision:'Approved'},legal:{decision:'Rejected'}}}};
+ assert.equal(allApprovalsApproved(item,'onprem-email'),false);
+ item.onPremEmail.approvals.legal.decision='Approved';
+ assert.equal(allApprovalsApproved(item,'onprem-email'),true);
+});
+
+test('playbook source subscriptions are listed but not falsely marked as already subscribed',()=>{
+ assert.deepEqual(DEFAULT_SUBSCRIPTIONS.map(item=>item.source),['CISA','CERT-In','Component vendors','OS vendors','Cloud providers','Code dependencies']);
+ assert.ok(DEFAULT_SUBSCRIPTIONS.every(item=>item.enabled===false));
+});
+
+test('automatic discovery refreshes existing EPSS and KEV data and upgrades the response path',()=>{
+ const db={inventory:[{id:'inv-cloud',product:'SureMDM',component:'Node.js',version:'20.1',teamId:'team-cloud'}],onPremInventory:[],criticalAdvisories:[],advisories:[]};
+ const initial={cve:'CVE-2026-9000',component:'Node.js',cvss:9.8,epss:0.02,kev:false,deployment:'Cloud'};
+ const created=createCriticalCase({advisory:initial,db,crypto});
+ assert.equal(created.item.highExploitability,false);
+ assert.equal(created.item.responsePath,'Standard response (P2 priority; no war room)');
+ assert.equal(created.item.warRoomStatus,'Not required');
+ db.advisories=[{...initial,epss:'45%',kev:true}];
+ db.inventory.push({id:'inv-onprem',product:'SureMDM On-premise',component:'Node.js',version:'20.1',scope:'onprem',teamId:'team-onprem'});
+ const refreshed=discoverCriticalCases({db,crypto});
+ assert.equal(refreshed.updated,1);
+ assert.equal(created.item.epss,0.45);
+ assert.equal(created.item.kev,true);
+ assert.equal(created.item.highExploitability,true);
+ assert.equal(created.item.responsePath,'Full critical response');
+ assert.equal(created.item.warRoomStatus,'Required');
+ assert.equal(created.item.deployment,'Both');
+ assert.ok(created.item.products.some(product=>product.inventoryItemId==='inv-onprem'));
+ assert.equal(created.item.milestones.find(step=>step.id==='low-exploitability-fix').status,'Not applicable');
+});
+
+test('public advisory sequence honors the administrator-seeded last issued number',()=>{
+ const db={criticalAdvisories:[],criticalAdvisorySettings:{lastIssuedNumberByYear:{2026:3}}};
+ assert.equal(nextPublicAdvisoryId(db,new Date('2026-12-09T00:00:00.000Z')),'42G-2026-004');
+ assert.equal(db.criticalAdvisorySettings.lastIssuedNumberByYear[2026],4);
+ assert.equal(nextPublicAdvisoryId(db,new Date('2026-12-09T00:00:00.000Z')),'42G-2026-005');
+});
+
+test('public advisory IDs cannot be allocated before Admin confirms the annual sequence',()=>{
+ assert.throws(()=>nextPublicAdvisoryId({criticalAdvisories:[]},new Date('2026-12-09T00:00:00.000Z')),/Admin must confirm/);
+});
+
+
+test('four On-premise approval roles require four distinct assigned users',()=>{
+ const {distinctEmailApprovers,onPremEmailReadyToSend}=require('../src/routes/critical-advisories');
+ const assignments={engineeringSPOCHead:'u1',productHead:'u2',marketing:'u3',legal:'u4'};
+ assert.equal(distinctEmailApprovers(assignments),true);
+ assert.equal(distinctEmailApprovers({...assignments,legal:'u3'}),false);
+ assert.equal(distinctEmailApprovers({...assignments,legal:''}),true);
+ const item={approvalAssignments:assignments,onPremEmail:{artCheckedAt:'2026-12-09T10:00:00.000Z',approvals:{engineeringSPOCHead:{decision:'Approved'},productHead:{decision:'Approved'},marketing:{decision:'Approved'},legal:{decision:'Approved'}}}};
+ assert.equal(onPremEmailReadyToSend(item),true);
+ item.onPremEmail.artCheckedAt=null;
+ assert.equal(onPremEmailReadyToSend(item),false);
+});
+
+test('On-premise advisory draft uses the resolved fixed version in customer action text',()=>{
+ const item={publicAdvisoryId:'42G-2026-009',cve:'CVE-2026-9999',component:'OpenSSL',cvss:9.8,createdAt:'2026-12-09T00:00:00.000Z',t0At:'2026-12-09T00:00:00.000Z',products:[{product:'SureMDM On-premise',version:'5.0',deployment:'On-premise'}],fixedVersionOnPrem:'5.0.2'};
+ const draft=makeAdvisoryDraft(item,'Fix Available (On-premise)',{deploymentScope:'On-premise'},'2026-12-09T01:00:00.000Z');
+ assert.equal(draft.fixedVersion,'5.0.2');
+ assert.match(draft.customerAction,/5\.0\.2/);
+});
+
+test('On-premise customer email requires four distinct reviewers and ART review',()=>{
+ const approvals={engineeringSPOCHead:{decision:'Approved'},productHead:{decision:'Approved'},marketing:{decision:'Approved'},legal:{decision:'Approved'}};
+ const assignments={engineeringSPOCHead:'u1',productHead:'u2',marketing:'u3',legal:'u4'};
+ assert.equal(distinctEmailApprovers(assignments),true);
+ assert.equal(onPremEmailReadyToSend({onPremEmail:{artCheckedAt:'2026-12-09T00:00:00Z',approvals},approvalAssignments:assignments}),true);
+ assert.equal(distinctEmailApprovers({...assignments,legal:'u3'}),false);
+ assert.equal(onPremEmailReadyToSend({onPremEmail:{approvals},approvalAssignments:assignments}),false);
+});
+
+test('Cloud resolution uses the matching high- or low-exploitability fix milestone',()=>{
+ assert.equal(cloudFixMilestoneComplete({responsePath:'Standard response (P2 priority; no war room)',milestones:[{id:'low-exploitability-fix',status:'Completed'}]}),true);
+ assert.equal(cloudFixMilestoneComplete({responsePath:'Full critical response',milestones:[{id:'low-exploitability-fix',status:'Completed'}]}),false);
+ assert.equal(cloudFixMilestoneComplete({responsePath:'Full critical response',milestones:[{id:'saas-fix',status:'Completed'}]}),true);
+});
+
+
+test('critical advisory inventory mapping uses exact component names and exact aliases',()=>{
+ const db={inventory:[{id:'exact',component:'Node.js',componentAliases:['Node runtime']},{id:'partial',component:'Node.js runtime'}],onPremInventory:[]};
+ assert.deepEqual(inventoryMatches(db,{component:'Node.js'}).map(item=>item.id),['exact']);
+ assert.deepEqual(inventoryMatches(db,{component:'Node runtime'}).map(item=>item.id),['exact']);
+});
+
+
+test('On-premise approvals are sequential from Engineering SPOC head through Legal',()=>{
+ const item={onPremEmail:{approvals:{engineeringSPOCHead:{decision:'Approved'},productHead:{decision:'Approved'},marketing:{decision:'Approved'},legal:{decision:'Approved'}}}};
+ assert.equal(priorApprovalsComplete(item,'onprem-email','engineeringSPOCHead'),true);
+ assert.equal(priorApprovalsComplete(item,'onprem-email','productHead'),true);
+ delete item.onPremEmail.approvals.productHead;
+ assert.equal(priorApprovalsComplete(item,'onprem-email','marketing'),false);
+ assert.equal(priorApprovalsComplete(item,'onprem-email','legal'),false);
+ item.onPremEmail.approvals.productHead={decision:'Approved'};
+ assert.equal(priorApprovalsComplete(item,'onprem-email','marketing'),true);
+ assert.equal(priorApprovalsComplete(item,'advisory','marketing'),true);
+});
