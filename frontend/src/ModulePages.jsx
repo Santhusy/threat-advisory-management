@@ -2080,7 +2080,6 @@ function AdministrationPage({ user, initialTab = "users" }) {
         {loading ? <ModuleLoading /> : <DataTable columns={[
           { key: "name", label: "Team", render: row => <strong>{row.name}</strong> },
           { key: "description", label: "Description" },
-          { key: "criticalAdvisoryAccess", label: "Critical Advisory", render: row => <StatusTag value={row.criticalAdvisoryAccess === true ? "Enabled" : "Disabled"} /> },
           { key: "members", label: "Members", render: row => users.filter(item => (item.teamIds || []).includes(row.id)).length },
           { key: "actions", label: "Actions", render: row => <div className="table-actions"><button className="text-button" type="button" onClick={() => editTeam(row)}>Edit</button><button className="text-button danger-text" type="button" onClick={() => removeTeam(row)}>Remove</button></div> }
         ]} rows={teams} empty="No teams found." />}
@@ -2130,7 +2129,6 @@ function AdministrationPage({ user, initialTab = "users" }) {
         <form className="module-form" onSubmit={saveTeam}>
           <Field label="Team name"><input required value={teamForm.name} onChange={e => setTeamForm({ ...teamForm, name: e.target.value })} /></Field>
           <Field label="Description"><input value={teamForm.description || ""} onChange={e => setTeamForm({ ...teamForm, description: e.target.value })} /></Field>
-          <div className="field-wide"><label className="inline-check"><input type="checkbox" checked={!!teamForm.criticalAdvisoryAccess} onChange={e => setTeamForm({ ...teamForm, criticalAdvisoryAccess: e.target.checked })} /> Enable Critical Advisory Management for this team</label><small className="field-hint">Team members can access only Critical Advisory cases assigned to their team.</small></div>
           <div className="field-wide"><FormActions busy={busy} onCancel={() => setTeamForm(null)} /></div>
         </form>
       </Card>}
@@ -2148,6 +2146,9 @@ function CriticalAdvisoryPage({ user }) {
   const [searchTerm,setSearchTerm]=useState('');
   const [filterTeamId,setFilterTeamId]=useState('');
   const [filterStatus,setFilterStatus]=useState('All');
+  const [reportedFrom,setReportedFrom]=useState('');
+  const [reportedTo,setReportedTo]=useState('');
+  const [reportedSort,setReportedSort]=useState('reported-desc');
   const [loading,setLoading]=useState(true);
   const [busy,setBusy]=useState(false);
   const [discovering,setDiscovering]=useState(false);
@@ -2190,7 +2191,7 @@ function CriticalAdvisoryPage({ user }) {
   useEffect(()=>{void load();},[load]);
 
   const selected=items.find(item=>item.id===selectedId)||null;
-  const visibleItems=items.filter(item=>{const q=searchTerm.trim().toLowerCase();const matchesSearch=!q||[item.cve,item.component,item.title,...(item.products||[]).map(product=>product.product)].some(value=>String(value||'').toLowerCase().includes(q));const matchesTeam=!filterTeamId||(item.teamIds||[]).includes(filterTeamId)||String(item.teamId||'')===filterTeamId;const matchesStatus=filterStatus==='All'||item.status===filterStatus;return matchesSearch&&matchesTeam&&matchesStatus;});
+  const visibleItems=items.filter(item=>{const q=searchTerm.trim().toLowerCase();const matchesSearch=!q||[item.cve,item.component,item.title,...(item.products||[]).map(product=>product.product)].some(value=>String(value||'').toLowerCase().includes(q));const matchesTeam=!filterTeamId||(item.teamIds||[]).map(String).includes(String(filterTeamId))||String(item.teamId||'')===String(filterTeamId);const matchesStatus=filterStatus==='All'||item.status===filterStatus;const reported=new Date(item.reportedAt||item.t0At||item.createdAt||0);const day=Number.isNaN(reported.getTime())?'':reported.toISOString().slice(0,10);const matchesFrom=!reportedFrom||day>=reportedFrom;const matchesTo=!reportedTo||day<=reportedTo;return matchesSearch&&matchesTeam&&matchesStatus&&matchesFrom&&matchesTo;}).sort((a,b)=>{const da=new Date(a.reportedAt||a.t0At||a.createdAt||0).getTime()||0;const db=new Date(b.reportedAt||b.t0At||b.createdAt||0).getTime()||0;return reportedSort==='reported-asc'?da-db:db-da;});
   useEffect(()=>{
     if(!selected)return;
     setPublicationStatus(selected.publication?.status||'Under Investigation');
@@ -2339,7 +2340,7 @@ function CriticalAdvisoryPage({ user }) {
 
   return <section className="module-page critical-advisory-page">
     <PageHeading eyebrow="SECURITY RESPONSE" title="Critical Advisory Management"
-      description="Manage CVSS 9.0+ vulnerabilities from detection through investigation, mitigation and closure."
+      description="Manage advisories automatically matched to SaaS and On-premise product inventory."
       actions={<button type="button" className="primary-button" onClick={discover} disabled={discovering}>{discovering?'Scanning…':'Discover critical advisories'}</button>} />
     <ModuleError error={error} retry={load}/>
     {notice&&<div className="success-banner" role="status">{notice}</div>}
@@ -2350,13 +2351,17 @@ function CriticalAdvisoryPage({ user }) {
       <div className="critical-summary-card"><span>Resolved / closed</span><strong>{resolved}</strong></div>
     </div>
 
-    <p className="module-description">Cases are created automatically from CVSS 9.0+ feed advisories when a component matches Product Inventory. Team and SPOC assignments are inherited from the matching inventory records.</p>
+    <p className="module-description">Cases are created automatically when a threat-feed advisory matches a component explicitly marked SaaS or On-premise in Product Inventory. CVSS does not control eligibility; team and SPOC ownership comes from inventory.</p>
 
     <Card title="Critical cases" description="Cases are visible according to the user's team access.">
       <div className="critical-case-filters">
         <Field label="Search CVE / component / product"><input value={searchTerm} onChange={e=>setSearchTerm(e.target.value)} placeholder="Search critical cases"/></Field>
         <Field label="Team"><select value={filterTeamId} onChange={e=>setFilterTeamId(e.target.value)}><option value="">All teams</option>{teams.map(team=><option key={team.id} value={team.id}>{team.name}</option>)}</select></Field>
         <Field label="Case status"><select value={filterStatus} onChange={e=>setFilterStatus(e.target.value)}><option>All</option>{['Impact assessment required','Open','Under Investigation','Affected','Not Affected','Partially Resolved','Resolved','Resolved (SaaS)','Fix Available (On-premise)','Customer action required (On-premise)','Not Applicable','Closed'].map(status=><option key={status}>{status}</option>)}</select></Field>
+        <Field label="Reported from"><input type="date" value={reportedFrom} max={reportedTo||undefined} onChange={e=>setReportedFrom(e.target.value)}/></Field>
+        <Field label="Reported to"><input type="date" value={reportedTo} min={reportedFrom||undefined} onChange={e=>setReportedTo(e.target.value)}/></Field>
+        <Field label="Sort by reported date"><select value={reportedSort} onChange={e=>setReportedSort(e.target.value)}><option value="reported-desc">Newest first</option><option value="reported-asc">Oldest first</option></select></Field>
+        {(reportedFrom||reportedTo||reportedSort!=='reported-desc')&&<button type="button" className="text-button" onClick={()=>{setReportedFrom('');setReportedTo('');setReportedSort('reported-desc');}}>Clear date filters</button>}
       </div>
       {loading?<ModuleLoading label="Loading critical advisory cases…"/>:<DataTable empty={items.length?"No critical cases match these filters.":"No critical cases yet. Use Discover critical advisories to scan existing threat-feed records."}
         columns={[
