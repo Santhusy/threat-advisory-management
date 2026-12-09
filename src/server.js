@@ -56,6 +56,9 @@ function send(res,status,payload,headers){
   if(!res.headersSent&&!res.destroyed)sendHttp(res,503,{error:'Database persistence is temporarily unavailable. Please retry.'});
   else if(!res.destroyed)res.destroy();
  });
+ // The response is scheduled behind the persistence flush. Tell the route
+ // dispatcher this request is handled so it cannot fall through to the API 404.
+ return true;
 }
 const SESSION_TTL_MS=Math.max(1,Math.min(90,Number(process.env.SESSION_TTL_DAYS)||14))*86400000;
 const SESSION_IDLE_TIMEOUT_MS=Math.max(1000,Number(process.env.SESSION_IDLE_TIMEOUT_MS)||5*60*1000);
