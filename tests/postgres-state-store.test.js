@@ -451,6 +451,25 @@ test('a stalled health probe times out, closes its isolated client and leaves th
   assert.equal(clients[1].wasEnded(), true, 'the timed-out probe connection must be closed');
 });
 
+test('PostgreSQL backend-process crash code 57P02 is recovered before the operation is failed', async () => {
+  const client = createFakeClient();
+  const store = createPostgresStateStore({
+    connectionString: 'postgresql://test.invalid/threavise_test',
+    createClient: () => client
+  });
+
+  await store.initialize({ workspace: { results: [] } });
+  client.failNextQuery(Object.assign(
+    new Error('terminating connection because of crash of another server process'),
+    { code: '57P02' }
+  ));
+
+  const session = await store.getSession('missing-session');
+  assert.equal(session, null);
+  assert.equal(store.getStatus().reconnectCount, 1);
+  assert.equal(store.getStatus().lastError, '');
+});
+
 test('a transient PostgreSQL connection drop during a queued state flush retries the idempotent write', async () => {
   const client = createFakeClient();
   const store = createPostgresStateStore({

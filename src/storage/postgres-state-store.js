@@ -187,6 +187,7 @@ function createPostgresStateStore(options = {}) {
     activeOperations += 1;
     try {
       let attempt = 0;
+      const retryDelays = [500, 1500, 3000];
       while (true) {
         const startedAt = Date.now();
         try {
@@ -197,10 +198,16 @@ function createPostgresStateStore(options = {}) {
           return result;
         } catch (error) {
           lastError = error;
-          if (attempt >= 1 || !isTransientConnectionError(error)) throw error;
-          attempt += 1;
+          if (attempt >= retryDelays.length || !isTransientConnectionError(error)) {
+            throw error;
+          }
+          // PostgreSQL may terminate every client when a backend process crashes
+          // (57P02). Give the compute a short recovery window, then retry the
+          // idempotent query/transaction. Pending flush snapshots are restored
+          // by flush() if all retries fail, so a later flush can safely resume.
           reconnectCount += 1;
-          await delay(250 * attempt);
+          await delay(retryDelays[attempt]);
+          attempt += 1;
         }
       }
     } finally {
