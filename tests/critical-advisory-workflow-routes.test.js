@@ -41,13 +41,26 @@ test('On-premises workflow creates a draft and records manual communication with
  assert.equal(draft.data.track.communicationDraft.sentAt,null);
  assert.match(draft.data.track.communicationDraft.body,/Device Manager/);
  assert.doesNotMatch(draft.data.track.communicationDraft.body,/Cloud customers do not need/);
- const completed=await harness({db,path:'/api/critical-advisories/case-1/workflow/communication',method:'POST',payload:{deployment:'On-premise',teamId:'team-a',status:'Completed',evidence:'Ticket 123'}});
+ const completed=await harness({db,path:'/api/critical-advisories/case-1/workflow/communication',method:'POST',payload:{deployment:'On-premise',teamId:'team-a',status:'Completed',manualSendConfirmed:true,evidence:'Ticket 123'}});
  assert.equal(completed.status,200);
  assert.equal(completed.data.track.communicationStatus,'Completed');
  assert.equal(completed.data.track.communicationDraft.evidence,'Ticket 123');
  assert.equal(completed.data.track.communicationDraft.sentBy,'Admin');
 });
 
+
+test('TAT milestone endpoint records completion actor, timestamp and notes',async()=>{
+ const track={id:'On-premise::team-a',deployment:'On-premise',teamId:'team-a',status:'Affected'};
+ const milestone={id:'engineering-assessment',label:'Engineering impact assessment',owner:'Engineering SPOC',dueAt:'2026-12-09T03:00:00.000Z',status:'Pending',completedAt:null,completedBy:'',notes:''};
+ const item={id:'case-tat',cve:'CVE-2026-77777',deploymentTracks:[track],milestones:[milestone],events:[]};
+ const db={criticalAdvisories:[item]};
+ const result=await harness({db,path:'/api/critical-advisories/case-tat/workflow/milestone',method:'POST',payload:{deployment:'On-premise',teamId:'team-a',milestoneId:'engineering-assessment',status:'Completed',notes:'Engineering confirmed impact'}});
+ assert.equal(result.status,200);
+ assert.equal(milestone.status,'Completed');
+ assert.equal(milestone.completedBy,'Admin');
+ assert.ok(milestone.completedAt);
+ assert.equal(milestone.notes,'Engineering confirmed impact');
+});
 test('SaaS deployment cannot generate customer email drafts',async()=>{
  const track={id:'SaaS::team-a',deployment:'SaaS',teamId:'team-a',impactStatus:'Affected',status:'Affected',fixedVersion:'2.0'};
  const item={id:'case-2',cve:'CVE-2026-54321',component:'OpenSSL',cvss:9.5,deploymentTracks:[track],events:[]};
