@@ -67,6 +67,6 @@ test('SaaS resolution does not close a parent advisory while On-premises remains
  const result=await harness({db,path:'/api/critical-advisories/case-3/workflow/stage',method:'POST',payload:{deployment:'SaaS',teamId:'team-a',status:'Resolved (Cloud)',fixedVersion:'2.1'}});
  assert.equal(result.status,200);
  assert.equal(item.status,'Affected');
- assert.equal(item.saasStatus,'Resolved');
+ assert.equal(item.saasStatus,'Resolved (Cloud)');
  assert.equal(item.onPremStatus,'Affected');
 });
