@@ -1,6 +1,7 @@
 'use strict';
 
 const { impactIdentityKeys } = require('../services/impact-scanner');
+const { normalizeCriticalProducts, upsertCriticalProduct, buildOnPremEmailDraft, updateManualCommunication } = require('../services/critical-advisory-workflow');
 
 const CRITICAL_CVSS = 0; // Advisory eligibility is determined by matching SaaS / On-premise inventory, not CVSS.
 const PUBLICATION_STATUSES = ['Under Investigation','Affected','Not Affected','Resolved (SaaS)','Resolved (Cloud)','Fix Available (On-premise)','Customer action required (On-premise)'];
@@ -471,10 +472,92 @@ function onPremEmailReadyToSend(item){return Boolean(item.onPremEmail?.artChecke
 async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,db,teams,crypto,saveDb,isCrossTeamUser,userTeamSet, users=[],sendApplicationEmail,smtpIsConfigured }) {
   // Normalize a trailing slash so reverse proxies cannot turn the collection route into a false 404.
   const pathname=String(u.pathname||'/').replace(/\/+$/, '')||'/';
-  const criticalPath=pathname.startsWith('/api/critical-advisories')||pathname.startsWith('/api/critical-advisory-settings')||pathname.startsWith('/api/critical-advisory-risk-prioritization');
+  const criticalPath=pathname.startsWith('/api/critical-advisories')||pathname.startsWith('/api/critical-advisory-settings')||pathname.startsWith('/api/critical-advisory-risk-prioritization')||pathname.startsWith('/api/critical-advisory-products');
   const adminAccess=isCrossTeamUser(a.user);
   const userHasCriticalAccess=[...userTeamSet(a.user)].some(teamId=>criticalAdvisoryTeamEntitled(teamId,teams));
   if(criticalPath&&!adminAccess&&!userHasCriticalAccess)return send(res,403,{error:'Your team has not been granted Critical Advisory Management access. Contact an administrator.'});
+
+  if(pathname==='/api/critical-advisory-products'&&req.method==='GET'){
+    db.criticalAdvisorySettings=db.criticalAdvisorySettings||{};
+    const products=normalizeCriticalProducts(db.criticalAdvisorySettings.products||[]);
+    return send(res,200,{products:products.filter(row=>row.active)});
+  }
+  if(pathname==='/api/critical-advisory-products'&&req.method==='POST'){
+    if(!requireRole(a,res,['admin']))return true;
+    const payload=await body(req),now=new Date().toISOString();
+    db.criticalAdvisorySettings=db.criticalAdvisorySettings||{};
+    try{
+      const result=upsertCriticalProduct(db.criticalAdvisorySettings.products||[],payload,{now,crypto});
+      db.criticalAdvisorySettings.products=result.products;
+      db.auditLog=Array.isArray(db.auditLog)?db.auditLog:[];
+      db.auditLog.unshift({id:crypto.randomUUID(),type:'Critical advisory product '+(result.created?'created':'updated'),actor:a.user.displayName||a.user.username||a.user.id,createdAt:now,details:{productId:result.item.id,productName:result.item.name}});
+      saveDb();return send(res,result.created?201:200,{ok:true,item:result.item,products:result.products.filter(row=>row.active)});
+    }catch(error){return send(res,400,{error:error.message})}
+  }
+  const criticalProductMatch=pathname.match(/^\\/api\\/critical-advisory-products\\/([^/]+)$/);
+  if(criticalProductMatch&&req.method==='PUT'){
+    if(!requireRole(a,res,['admin']))return true;
+    const payload=await body(req),now=new Date().toISOString(),id=decodeURIComponent(criticalProductMatch[1]);
+    db.criticalAdvisorySettings=db.criticalAdvisorySettings||{};
+    try{
+      const result=upsertCriticalProduct(db.criticalAdvisorySettings.products||[],payload,{id,now,crypto});
+      db.criticalAdvisorySettings.products=result.products;saveDb();
+      return send(res,200,{ok:true,item:result.item,products:result.products.filter(row=>row.active)});
+    }catch(error){return send(res, error.message==='Product not found.'?404:400,{error:error.message})}
+  }
+  if(criticalProductMatch&&req.method==='DELETE'){
+    if(!requireRole(a,res,['admin']))return true;
+    const id=decodeURIComponent(criticalProductMatch[1]),rows=normalizeCriticalProducts(db.criticalAdvisorySettings?.products||[]),item=rows.find(row=>row.id===id);
+    if(!item)return send(res,404,{error:'Product not found.'});
+    item.active=false;item.updatedAt=new Date().toISOString();
+    db.criticalAdvisorySettings.products=rows;saveDb();
+    return send(res,200,{ok:true,item});
+  }
+
+  const workflowAction=pathname.match(/^\\/api\\/critical-advisories\\/([^/]+)\\/workflow\\/(stage|email-draft|communication)$/);
+  if(workflowAction){
+    const item=(db.criticalAdvisories||[]).find(row=>String(row.id)===decodeURIComponent(workflowAction[1]));
+    if(!item)return send(res,404,{error:'Critical advisory case not found.'});
+    if(!visibleToUser(item,a.user,isCrossTeamUser,userTeamSet,teams,db))return send(res,403,{error:'You do not have access to this critical advisory case.'});
+    if(!requireRole(a,res,['admin','analyst']))return true;
+    const payload=await body(req),actor=a.user.displayName||a.user.username||a.user.id,now=new Date().toISOString();
+    const scope=String(payload.deployment||'');
+    const teamId=String(payload.teamId||'');
+    const track=(item.deploymentTracks||[]).find(row=>row.deployment===scope&&(!teamId||String(row.teamId||'')===teamId));
+    if(!track)return send(res,404,{error:'The requested deployment track was not found.'});
+    if(!isCrossTeamUser(a.user)&&!userTeamSet(a.user).has(String(track.teamId||'')))return send(res,403,{error:'You can only update deployment tracks assigned to your team.'});
+    try{
+      if(workflowAction[2]==='stage'){
+        const stage=String(payload.status||'');
+        const allowed=['Under Investigation','Affected','Not Affected','Resolved (Cloud)','Fix Available (On-premise)'];
+        if(!allowed.includes(stage))return send(res,400,{error:'Select a valid advisory lifecycle stage.'});
+        if(stage==='Resolved (Cloud)'&&track.deployment!=='SaaS')return send(res,409,{error:'Cloud resolution applies only to the SaaS track.'});
+        if(stage==='Fix Available (On-premise)'&&track.deployment!=='On-premise')return send(res,409,{error:'On-premises fix availability applies only to the On-premises track.'});
+        if(stage==='Resolved (Cloud)'&&!String(payload.fixedVersion||track.fixedVersion||'').trim())return send(res,409,{error:'Record the verified SaaS fixed version first.'});
+        if(stage==='Fix Available (On-premise)'&&!String(payload.fixedVersion||track.fixedVersion||'').trim())return send(res,409,{error:'Record the tested On-premises fixed version first.'});
+        track.status=stage;track.impactStatus=stage==='Not Affected'?'Not Affected':stage==='Affected'?'Affected':track.impactStatus;
+        if(payload.fixedVersion!==undefined)track.fixedVersion=String(payload.fixedVersion).slice(0,200);
+        if(payload.affectedVersions!==undefined)track.affectedVersions=String(payload.affectedVersions).slice(0,1000);
+        if(payload.workaround!==undefined)track.workaround=String(payload.workaround).slice(0,2000);
+        track.updatedAt=now;item.publicationStage=stage;
+        item.events.unshift({id:crypto.randomUUID(),type:'Advisory lifecycle updated',message:scope+' · '+stage,teamId:track.teamId,createdAt:now,actor});
+      }else if(workflowAction[2]==='email-draft'){
+        if(track.deployment!=='On-premise')return send(res,409,{error:'Customer email drafts are not generated for SaaS.'});
+        const products=normalizeCriticalProducts(db.criticalAdvisorySettings?.products||[]).filter(row=>row.active);
+        const productName=String(payload.productName||'').trim();
+        if(productName&&!products.some(row=>row.name.toLowerCase()===productName.toLowerCase()))return send(res,400,{error:'Select a product from Critical Advisory Product Management.'});
+        const draft=buildOnPremEmailDraft({item,track,payload:{...payload,productName},now,advisoryContact:process.env.PUBLIC_ADVISORY_CONTACT||'security-advisories@example.com'});
+        draft.draftedBy=actor;track.communicationDraft=draft;track.communicationStatus='Draft Prepared';
+        item.events.unshift({id:crypto.randomUUID(),type:'On-premise customer email draft generated',message:'Draft prepared for '+(draft.product||'the affected product')+'. No email was sent.',teamId:track.teamId,createdAt:now,actor});
+      }else{
+        updateManualCommunication(track,payload,actor,now);
+        item.events.unshift({id:crypto.randomUUID(),type:'On-premise customer communication completed',message:'Customer communication was manually sent and marked complete.',teamId:track.teamId,createdAt:now,actor});
+      }
+      track.updatedAt=now;item.updatedAt=now;
+      syncParentStatus(item);saveDb();
+      return send(res,200,{ok:true,item,track});
+    }catch(error){return send(res,400,{error:error.message})}
+  }
 
   if(pathname==='/api/critical-advisory-settings'&&req.method==='GET'){
     const timeZone=process.env.CRITICAL_ADVISORY_TIME_ZONE||'Asia/Kolkata',year=localParts(new Date(),timeZone).year;
