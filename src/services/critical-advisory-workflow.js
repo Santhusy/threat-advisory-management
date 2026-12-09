@@ -37,7 +37,7 @@ function upsertCriticalProduct(products, payload, { id, now, crypto }) {
   return { products: rows, item, created: true };
 }
 
-function buildOnPremEmailDraft({ item, track, payload = {}, now, advisoryContact = 'security-advisories@example.com' }) {
+function buildOnPremEmailDraft({ item, track, payload = {}, now, advisoryContact = 'security-advisories@42gears.com' }) {
   if (!track || track.deployment !== 'On-premise') throw new Error('Customer email drafts are available only for an On-premise deployment track.');
   const impact = clean(track.impactStatus);
   if (!['Affected','Confirmed used'].includes(impact)) throw new Error('Confirm that the On-premise deployment is affected before drafting customer communication.');
@@ -102,8 +102,8 @@ function buildPublicAdvisoryStage({ item, tracks = [], productName = '', now, ti
   const onPrem = tracks.find(track => track.deployment === 'On-premise');
   const product = clean(productName || (onPrem?.products || saas?.products || []).map(row => row.product).find(Boolean) || 'the affected product');
   const saasResolved = Boolean(saas && ['Resolved','Resolved (Cloud)','Resolved (SaaS)'].includes(saas.status));
-  const onPremAffected = Boolean(onPrem && !['Not Affected','Not in scope','Resolved'].includes(onPrem.status));
-  const onPremFix = Boolean(onPrem && ['Fix Available (On-premise)','Fix available','Resolved'].includes(onPrem.status) && clean(onPrem.fixedVersion));
+  const onPremAffected = Boolean(onPrem && (onPrem.impactStatus === 'Affected' || ['Affected','Fix Available (On-premise)','Fix available','Fix in progress','Mitigation in progress'].includes(onPrem.status)));
+  const onPremFix = Boolean(onPrem && ['Fix Available (On-premise)','Fix available'].includes(onPrem.status) && clean(onPrem.fixedVersion));
   let status = 'Under Investigation';
   let explanation = 'A vulnerability has been reported in ' + clean(item.component || 'a component') + '. The security team is investigating whether ' + product + ' is affected. We will update this page when the impact is confirmed.';
   let affectedProductsVersions = 'Under investigation';
@@ -160,7 +160,7 @@ function parentWorkflowStatus(tracks = []) {
   const done = active.map(track => ['Resolved','Resolved (Cloud)','Resolved (SaaS)','Not Affected'].includes(track.status));
   if (done.every(Boolean)) return active.every(track => track.status === 'Not Affected') ? 'Not Affected' : 'Resolved';
   if (done.some(Boolean)) return 'Partially Resolved';
-  if (active.some(track => track.impactStatus === 'Affected' || track.status === 'Affected')) return 'Affected';
+  if (active.some(track => track.impactStatus === 'Affected' || ['Affected','Fix Available (On-premise)','Fix available','Fix in progress','Mitigation in progress'].includes(track.status))) return 'Affected';
   return 'Under Investigation';
 }
 
