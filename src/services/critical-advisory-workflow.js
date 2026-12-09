@@ -42,6 +42,7 @@ function buildOnPremEmailDraft({ item, track, payload = {}, now, advisoryContact
   const impact = clean(track.impactStatus);
   if (!['Affected','Confirmed used'].includes(impact)) throw new Error('Confirm that the On-premise deployment is affected before drafting customer communication.');
   const fixed = clean(payload.fixedVersion || track.fixedVersion || item.fixedVersionOnPrem);
+  const fixedComponent = clean(payload.fixedComponentVersion || track.fixedComponentVersion);
   if (!fixed) throw new Error('A tested fixed On-premise product version is required before drafting the customer email.');
   const product = clean(payload.productName || (track.products || []).map(row => row.product).find(Boolean) || item.productName || 'the affected product');
   const versions = clean(payload.affectedVersions || track.affectedVersions || item.affectedVersions || 'the affected versions');
@@ -57,8 +58,8 @@ function buildOnPremEmailDraft({ item, track, payload = {}, now, advisoryContact
     'A critical vulnerability, ' + clean(item.cve) + ' (CVSS ' + (item.cvss ?? 'not available') + '), has been reported in ' + clean(item.component || 'a component') + ', which is used by ' + product + ' On-premise versions ' + versions + '.','',
     'What this means for you', impactSummary,'',
     'What you need to do',
-    '1. Upgrade ' + clean(item.component || 'the affected component') + ' to tested version ' + fixed + '.',
-    '2. Apply the compatible On-premise product release' + (download ? ' available at ' + download : '') + '.',
+    ...(fixedComponent ? ['1. Upgrade ' + clean(item.component || 'the affected component') + ' to tested version ' + fixedComponent + '.'] : ['1. If the component is customer-managed, upgrade it to the compatible fixed component version specified by your support team.']),
+    '2. Upgrade ' + product + ' On-premise to fixed version ' + fixed + (download ? ' available at ' + download : '') + '.',
     '3. ' + restart,'',
     'Until you upgrade', workaround,
     ...(cloudConfirmedSafe ? ['', 'Cloud customers do not need to take any action.'] : []),
@@ -68,7 +69,7 @@ function buildOnPremEmailDraft({ item, track, payload = {}, now, advisoryContact
     'Regards,','Security Advisory Team'
   ].join('\n');
   return {
-    subject, body, product, affectedVersions: versions, fixedVersion: fixed,
+    subject, body, product, affectedVersions: versions, fixedVersion: fixed, fixedComponentVersion: fixedComponent, from: advisoryContact,
     downloadLink: download, impactSummary, workaround, restartVerification: restart,
     advisoryUrl, draftedAt: now, draftedBy: '', status: 'Draft Prepared',
     sentAt: null, sentBy: '', evidence: '', comments: ''
