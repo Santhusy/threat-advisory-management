@@ -86,7 +86,7 @@ export default function ModulePage({ pageId, user }) {
     case "priority": return admin ? <ThreatIntelligencePage user={user} section="priority" /> : <EmptyRows>Administrator access is required for Risk Prioritization.</EmptyRows>;
     case "news": return <ThreatIntelligenceNewsPage />;
     case "results": return <ImpactResultsPage user={user} />;
-    case "critical-advisories": return <CriticalAdvisoryPage user={user} />;
+    case "critical-advisories": return elevated(user) || user?.criticalAdvisoryTeamAccess === true ? <CriticalAdvisoryPage user={user} /> : <EmptyRows>Critical Advisory Management is not enabled for your team.</EmptyRows>;
     case "remediation": return <RemediationPage user={user} section="remediation" />;
     case "notifications": return admin ? <RemediationPage user={user} section="notifications" /> : <EmptyRows>Administrator access is required for Notifications &amp; Reminders.</EmptyRows>;
     case "teams": return admin ? <AdministrationPage user={user} initialTab="teams" /> : <EmptyRows>Administrator access is required for Team Management.</EmptyRows>;
