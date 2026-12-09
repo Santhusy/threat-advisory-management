@@ -2149,7 +2149,7 @@ function CriticalAdvisoryPage({ user }) {
   const [form,setForm]=useState({cve:'',component:'',cvss:'9.0',epss:'',kev:false,vendorExploited:false,publicExploit:false,deployment:'Unknown',onPremComponentType:'bundled',teamId:''});
   const [publicationStatus,setPublicationStatus]=useState('Under Investigation');
   const [publicationDraft,setPublicationDraft]=useState({deploymentScope:'Cloud',shortenedDescription:'',explanation:'',affectedProductsVersions:'',fixedVersion:'',customerAction:'',workaround:'',impactSummary:''});
-  const [emailDraft,setEmailDraft]=useState({affectedVersions:'',fixedVersion:'',impactSummary:'',upgradeSteps:'',downloadLink:'',restartVerification:'',workaround:'',advisoryUrl:''});
+  const [emailDraft,setEmailDraft]=useState({affectedVersions:'',fixedVersion:'',impactSummary:'',upgradeSteps:'',downloadLink:'',restartVerification:'',workaround:'',advisoryUrl:'',bccRecipients:''});
 
   const load=useCallback(async()=>{
     setLoading(true);setError('');
@@ -2169,7 +2169,7 @@ function CriticalAdvisoryPage({ user }) {
     if(!selected)return;
     setPublicationStatus(selected.publication?.status||'Under Investigation');
     setPublicationDraft({deploymentScope:selected.publication?.deploymentScope||((selected.deployment==='Both'||selected.deployment==='Cloud')?'Cloud':selected.deployment),shortenedDescription:selected.publication?.shortenedDescription||'',explanation:selected.publication?.explanation||'',affectedProductsVersions:selected.publication?.affectedProductsVersions||selected.affectedVersions||'',fixedVersion:selected.publication?.fixedVersion||'',customerAction:selected.publication?.customerAction||'',workaround:selected.publication?.workaround||selected.workaround||'',impactSummary:''});
-    setEmailDraft({affectedVersions:selected.onPremEmail?.affectedVersions||selected.affectedVersions||'',fixedVersion:selected.fixedVersionOnPrem||'',impactSummary:selected.onPremEmail?.impactSummary||'',upgradeSteps:selected.onPremEmail?.upgradeSteps||'',downloadLink:selected.onPremEmail?.downloadLink||'',restartVerification:'',workaround:selected.onPremEmail?.workaround||selected.workaround||'',advisoryUrl:selected.publication?.advisoryId||''});
+    setEmailDraft({affectedVersions:selected.onPremEmail?.affectedVersions||selected.affectedVersions||'',fixedVersion:selected.fixedVersionOnPrem||'',impactSummary:selected.onPremEmail?.impactSummary||'',upgradeSteps:selected.onPremEmail?.upgradeSteps||'',downloadLink:selected.onPremEmail?.downloadLink||'',restartVerification:'',workaround:selected.onPremEmail?.workaround||selected.workaround||'',advisoryUrl:selected.publication?.advisoryId||'',bccRecipients:''});
   },[selectedId]);
   const overdue=items.filter(item=>(item.milestones||[]).some(step=>!['Completed','Not applicable'].includes(step.status)&&new Date(step.dueAt).getTime()<Date.now())).length;
   const awaiting=items.filter(item=>['Impact assessment required','Under Investigation'].includes(item.status)).length;
@@ -2248,6 +2248,7 @@ function CriticalAdvisoryPage({ user }) {
     await caseAction('approvals',{documentType,reviewerRole,decision,comments:''});
   }
   async function publishAdvisory() { await caseAction('advisory/publish',{}); }
+  async function sendCustomerEmail() { await caseAction('onprem-email/send',{bccRecipients:emailDraft.bccRecipients}); }
   async function markEmailSent() {
     if(!window.confirm('Confirm that the approved customer email has already been sent to the on-premise customer contacts?'))return;
     await caseAction('onprem-email/mark-sent',{confirmSent:true});
@@ -2387,6 +2388,7 @@ function CriticalAdvisoryPage({ user }) {
           <Field label="Restart / verification step"><input value={emailDraft.restartVerification} onChange={e=>setEmailDraft({...emailDraft,restartVerification:e.target.value})}/></Field>
           <Field label="Workaround"><input value={emailDraft.workaround||selected.workaround||''} onChange={e=>setEmailDraft({...emailDraft,workaround:e.target.value})}/></Field>
           <Field label="Advisory URL"><input value={emailDraft.advisoryUrl} onChange={e=>setEmailDraft({...emailDraft,advisoryUrl:e.target.value})}/></Field>
+          <Field label="Customer Bcc addresses" wide><textarea rows="3" value={emailDraft.bccRecipients} onChange={e=>setEmailDraft({...emailDraft,bccRecipients:e.target.value})} placeholder="customer1@example.com, customer2@example.com"/></Field>
           <div className="field-wide module-form-actions"><button type="submit" className="primary-button" disabled={busy||!canEdit(user)}>Generate customer email draft</button></div>
         </form>
         {selected.onPremEmail&&<div className="critical-document-preview">
@@ -2394,7 +2396,8 @@ function CriticalAdvisoryPage({ user }) {
           <p><strong>To / Bcc:</strong> {selected.onPremEmail.to} · <strong>From:</strong> {selected.onPremEmail.from}</p>
           <pre className="critical-email-body">{selected.onPremEmail.body}</pre>
           <div className="critical-approval-list">{['engineeringSPOCHead','productHead','marketing','legal'].map(role=><div key={role}><span>{reviewerLabels[role]} · {assignedReviewer(role)?.displayName||'Reviewer not assigned'}</span>{approvalButton('onprem-email',role)}</div>)}</div>
-          <button type="button" className="primary-button" disabled={busy||!canEdit(user)||selected.onPremEmail.sentAt||!['engineeringSPOCHead','productHead','marketing','legal'].every(role=>selected.onPremEmail.approvals?.[role]?.decision==='Approved')} onClick={markEmailSent}>Confirm customer email sent</button>
+          <button type="button" className="primary-button" disabled={busy||!canEdit(user)||selected.onPremEmail.sentAt||!emailDraft.bccRecipients.trim()||!['engineeringSPOCHead','productHead','marketing','legal'].every(role=>selected.onPremEmail.approvals?.[role]?.decision==='Approved')} onClick={sendCustomerEmail}>Send approved email via SMTP</button>
+          <button type="button" className="secondary-button" disabled={busy||!canEdit(user)||selected.onPremEmail.sentAt||!['engineeringSPOCHead','productHead','marketing','legal'].every(role=>selected.onPremEmail.approvals?.[role]?.decision==='Approved')} onClick={markEmailSent}>Record manually sent email</button>
           {selected.onPremEmail.sentAt&&<small>Recorded as sent {dateLabel(selected.onPremEmail.sentAt)} by {selected.onPremEmail.sentBy}</small>}
         </div>}
       </Card>}
