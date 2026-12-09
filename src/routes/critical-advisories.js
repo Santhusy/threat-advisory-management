@@ -767,6 +767,8 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
    if(!item)return send(res,404,{error:'Critical advisory case not found.'});
    if(!visibleToUser(item,a.user,isCrossTeamUser,userTeamSet,teams,db))return send(res,403,{error:'You do not have access to this critical advisory case.'});
    const action=actionMatch[2];
+   const retiredActions=['approver-assignments','advisory-draft','onprem-email/draft','onprem-email/art-check','approvals','advisory/publish','onprem-email/mark-sent'];
+   if(retiredActions.includes(action))return send(res,410,{error:'The legacy approval and publication workflow has been retired. Use the Critical Advisory playbook draft and manual communication workflow instead.'});
    if(req.method==='PUT'&&action==='approver-assignments'){
     if(!requireRole(a,res,['admin']))return true;
     const payload=await body(req),assignments=payload.assignments||{},roles=[...ADVISORY_REVIEWERS,...EMAIL_REVIEWERS,...CASE_OPERATORS];
@@ -866,6 +868,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
     if (req.method==='PUT' && !match[2]) {
       if (!requireRole(a,res,['admin','superadmin','analyst'])) return true;
       const payload=await body(req);
+      if(payload.approvalTracking!==undefined||payload.communicationTracking!==undefined)return send(res,410,{error:'Legacy approval and case-level communication tracking are retired. Use the deployment playbook workflow.'});
       if((item.deploymentTracks||[]).filter(track=>track.deployment==='On-premise').length>1&&(payload.approvalTracking!==undefined||payload.communicationTracking!==undefined||payload.fixedVersionOnPrem!==undefined||payload.onPremStatus!==undefined))return send(res,409,{error:'Case-level On-premise approvals, communication and status are disabled while multiple teams own this deployment. Per-team workflow is required.'});
       const allowedFields=['status','impactStatus','engineeringAssessment','engineeringEta','affectedVersions','reachable','patchPath','workaround','fixedVersionCloud','fixedVersionOnPrem','internalNotes','cloudStatus','onPremStatus','onPremComponentType','approvalTracking','communicationTracking'];
       const updates={};
