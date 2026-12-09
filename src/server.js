@@ -557,8 +557,21 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
    if(!spoc)return send(res,400,{error:'The product must have an active SPOC belonging to its owning team.'});
    const existing=new Set(db.inventory.filter(i=>norm(i.product)===norm(product.name)).map(i=>norm(i.component)));
    const batch=new Set();
-   for(const x of items){const component=String(x.component||'').trim();if(!component)return send(res,400,{error:'Every component must have a name.'});if(!['SaaS','On-premise','Both'].includes(String(x.deployment||'')))return send(res,400,{error:'Select SaaS, On-premise or Both for every component.'});const k=norm(component);if(existing.has(k)||batch.has(k))return send(res,409,{error:`Duplicate component "${component}" for ${product.name}.`});batch.add(k);}
-   const added=items.map(x=>({id:crypto.randomUUID(),productId:product.id,product:product.name,component:String(x.component).trim(),version:String(x.version||'').trim(),usedFor:String(x.usedFor||'').trim(),environment:String(x.environment||'').trim(),deployment:['SaaS','On-premise','Both'].includes(String(x.deployment||''))?String(x.deployment):(x.scope==='onprem'||/on.?prem/i.test(String(x.environment||''))?'On-premise':'SaaS'),teamId:team.id,spocId:spoc.id}));
+   for(const x of items){
+    const component=String(x.component||'').trim(),deployment=String(x.deployment||'');
+    if(!component)return send(res,400,{error:'Every component must have a name.'});
+    if(!['SaaS','On-premise','Both'].includes(deployment))return send(res,400,{error:'Select SaaS, On-premise or Both for every component.'});
+    const k=norm(component);if(existing.has(k)||batch.has(k))return send(res,409,{error:`Duplicate component "${component}" for ${product.name}.`});batch.add(k);
+    for(const scope of deployment==='Both'?['SaaS','On-premise']:[deployment]){
+      const prefix=scope==='SaaS'?'saas':'onPrem',ownerTeamId=String(x[prefix+'TeamId']||team.id),ownerSpocId=String(x[prefix+'SpocId']||spoc.id);
+      const ownerTeam=teams.find(row=>String(row.id)===ownerTeamId),ownerSpoc=users.find(row=>String(row.id)===ownerSpocId&&row.active!==false&&(row.teamIds||[]).some(id=>String(id)===ownerTeamId));
+      if(!ownerTeam||!ownerSpoc)return send(res,400,{error:scope+' ownership requires a valid team and active SPOC belonging to that team.'});
+    }
+   }
+   const added=items.map(x=>{
+    const deployment=String(x.deployment),saasTeamId=String(x.saasTeamId||team.id),saasSpocId=String(x.saasSpocId||spoc.id),onPremTeamId=String(x.onPremTeamId||team.id),onPremSpocId=String(x.onPremSpocId||spoc.id);
+    return {id:crypto.randomUUID(),productId:product.id,product:product.name,component:String(x.component).trim(),version:String(x.version||'').trim(),usedFor:String(x.usedFor||'').trim(),environment:String(x.environment||'').trim(),deployment,teamId:deployment==='On-premise'?onPremTeamId:saasTeamId,spocId:deployment==='On-premise'?onPremSpocId:saasSpocId,saasTeamId,saasSpocId,onPremTeamId,onPremSpocId};
+   });
    db.inventory.push(...added);const analysisJobs=await persistInventoryAndQueueImpact(added,'inventory-add');
    const criticalAdvisorySync=discoverCriticalCases({db,crypto,user:{id:'system',displayName:'Inventory synchronization'},timeZone:process.env.CRITICAL_ADVISORY_TIME_ZONE||'Asia/Kolkata'});if(criticalAdvisorySync.created||criticalAdvisorySync.updated)saveDb();
    return send(res,201,{ok:true,imported:added.length,analysisQueued:true,analysisJobs,criticalAdvisorySync,items:added});
@@ -574,7 +587,13 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
    const component=String(b.component||'').trim();if(!component)return send(res,400,{error:'Component name is required.'});
    if(db.inventory.some(x=>x.id!==id&&norm(x.product)===norm(product.name)&&norm(x.component)===norm(component)))return send(res,409,{error:`Duplicate component "${component}" for ${product.name}.`});
    const deployment=String(b.deployment||item.deployment||'SaaS');if(!['SaaS','On-premise','Both'].includes(deployment))return send(res,400,{error:'Select SaaS, On-premise or Both for component deployment.'});
-   Object.assign(item,{productId:product.id,product:product.name,component,version:String(b.version||'').trim(),usedFor:String(b.usedFor||'').trim(),environment:String(b.environment||'').trim(),deployment,teamId:team.id,spocId:spoc.id});
+   const saasTeamId=String(b.saasTeamId||team.id),saasSpocId=String(b.saasSpocId||spoc.id),onPremTeamId=String(b.onPremTeamId||team.id),onPremSpocId=String(b.onPremSpocId||spoc.id);
+   for(const scope of deployment==='Both'?['SaaS','On-premise']:[deployment]){
+    const ownerTeamId=scope==='SaaS'?saasTeamId:onPremTeamId,ownerSpocId=scope==='SaaS'?saasSpocId:onPremSpocId;
+    const ownerTeam=teams.find(row=>String(row.id)===ownerTeamId),ownerSpoc=users.find(row=>String(row.id)===ownerSpocId&&row.active!==false&&(row.teamIds||[]).some(id=>String(id)===ownerTeamId));
+    if(!ownerTeam||!ownerSpoc)return send(res,400,{error:scope+' ownership requires a valid team and active SPOC belonging to that team.'});
+   }
+   Object.assign(item,{productId:product.id,product:product.name,component,version:String(b.version||'').trim(),usedFor:String(b.usedFor||'').trim(),environment:String(b.environment||'').trim(),deployment,teamId:deployment==='On-premise'?onPremTeamId:saasTeamId,spocId:deployment==='On-premise'?onPremSpocId:saasSpocId,saasTeamId,saasSpocId,onPremTeamId,onPremSpocId});
    const analysisJobs=await persistInventoryAndQueueImpact([item],'inventory-update');
    const criticalAdvisorySync=discoverCriticalCases({db,crypto,user:{id:'system',displayName:'Inventory synchronization'},timeZone:process.env.CRITICAL_ADVISORY_TIME_ZONE||'Asia/Kolkata'});if(criticalAdvisorySync.created||criticalAdvisorySync.updated)saveDb();
    return send(res,200,{ok:true,item,analysisQueued:true,analysisJobs,criticalAdvisorySync});
