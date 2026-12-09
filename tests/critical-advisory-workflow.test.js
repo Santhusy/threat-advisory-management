@@ -111,6 +111,7 @@ test('three-step On-premises communication drafts enforce prerequisites and use 
  const now='2026-12-09T00:00:00.000Z';
  ensureOnPremCommunicationPlaybook(track,now);
  const initial=buildOnPremCommunicationDraft({stepId:'initial-notification',item,track,payload:{},now});
+ track.communicationPlaybook.steps[0].draft=initial;track.communicationPlaybook.steps[0].status='Draft Ready';
  assert.match(initial.subject,/Initial|Security Advisory/);
  assert.match(initial.body,/notifying you about a security vulnerability/);
  assert.equal(initial.status,'Draft Ready');
@@ -120,6 +121,7 @@ test('three-step On-premises communication drafts enforce prerequisites and use 
  assert.equal(track.communicationPlaybook.steps[0].sentBy,'SPOC');
  track.fixedVersion='5.2';
  const fix=buildOnPremCommunicationDraft({stepId:'fix-availability',item,track,payload:{fixedVersion:'5.2'},now});
+ track.communicationPlaybook.steps[1].draft=fix;track.communicationPlaybook.steps[1].status='Draft Ready';
  assert.match(fix.subject,/Security Update Available/);
  assert.match(fix.body,/Fixed product version: 5.2/);
  assert.throws(()=>buildOnPremCommunicationDraft({stepId:'final-resolution',item,track,payload:{},now}),/Complete the fix-availability notification/);
@@ -128,6 +130,7 @@ test('three-step On-premises communication drafts enforce prerequisites and use 
  track.impactStatus='Resolved';
  track.validationEvidence='QA validation record QA-100';
  const final=buildOnPremCommunicationDraft({stepId:'final-resolution',item,track,payload:{},now});
+ track.communicationPlaybook.steps[2].draft=final;track.communicationPlaybook.steps[2].status='Draft Ready';
  assert.match(final.subject,/Resolution Confirmation/);
  assert.match(final.body,/QA validation record QA-100/);
  assert.equal(track.communicationPlaybook.steps[1].status,'Completed');
