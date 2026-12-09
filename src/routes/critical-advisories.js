@@ -453,7 +453,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
       if(key==='status'&&!['Under Investigation','Affected','Not Affected','Mitigation in progress','Mitigated','Fix in progress','Fix available','Resolved','Customer action required'].includes(String(value)))return send(res,400,{error:'Invalid deployment track status.'});
       if((key==='products'||key==='productAssignments')&&!Array.isArray(value))return send(res,400,{error:'Products must be supplied as a list.'});
       if(key==='products'||key==='productAssignments'){
-        const rows=value.map(row=>({product:text(row.product).slice(0,250),component:text(row.component).slice(0,250),version:text(row.version).slice(0,120),deployment:scope,teamId:track.teamId||'',spocId:track.assignedTo||'',impactStatus:'Suspected',source:row.source==='inventory'?'inventory':'manual'})).filter(row=>row.product||row.component);
+        const rows=value.map(row=>({product:text(row.product).slice(0,250),component:text(row.component).slice(0,250),version:text(row.version).slice(0,120),deployment:scope,teamId:track.teamId||'',spocId:track.assignedTo||'',impactStatus:'Suspected',source:row.source==='inventory'||row.inventoryItemId?'inventory':'manual'})).filter(row=>row.product||row.component);
         track.products=rows;track.productAssignments=rows;
       }else track[key]=typeof value==='string'?value.slice(0,4000):value;
       if(key==='teamId'&&value){
