@@ -473,6 +473,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
       if (!requireRole(a,res,['admin','superadmin','analyst'])) return true;
       const payload=await body(req);
       const allowedFields=['status','impactStatus','teamId','assignedTo','engineeringAssessment','engineeringEta','affectedVersions','reachable','patchPath','workaround','fixedVersionCloud','fixedVersionOnPrem','internalNotes','cloudStatus','onPremStatus','deployment','onPremComponentType'];
+      const updates={};
       for (const key of allowedFields) if (payload[key]!==undefined) {
         const value=payload[key];
         if (key==='status' && !ALLOWED_STATUSES.includes(String(value))) return send(res,400,{error:'Invalid critical advisory status.'});
@@ -483,26 +484,28 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
         if (key==='onPremStatus' && ['Fix Available (On-premise)','Customer action required (On-premise)'].includes(String(value)) && !item.onPremEmail?.sentAt) return send(res,409,{error:'The approved On-premise customer email must be sent before setting the final customer-facing status.'});
         if (key==='teamId' && value && !teams.some(team=>String(team.id)===String(value))) return send(res,400,{error:'Selected team does not exist.'});
         if (key==='deployment' && !['Cloud','On-premise','Both','Unknown'].includes(String(value))) return send(res,400,{error:'Invalid deployment scope.'});
-        if (key==='onPremComponentType' && !['bundled','customer-managed'].includes(String(value))) return send(res,400,{error:'Invalid On-premise component type.'});
-        item[key]=typeof value==='string'?value.slice(0,key==='internalNotes'?10000:4000):value;
+        if (key==='onPremComponentType' && !['bundled','customer-managed','unknown'].includes(String(value))) return send(res,400,{error:'On-premise component type must be bundled, customer-managed or not determined.'});
+        updates[key]=typeof value==='string'?value.slice(0,key==='internalNotes'?10000:4000):value;
       }
-      if (payload.onPremComponentType!==undefined && !['bundled','customer-managed','unknown'].includes(payload.onPremComponentType)) return send(res,400,{error:'On-premise component type must be bundled or customer-managed.'});
+      const nextItem={...item,...updates};
       if (payload.deployment!==undefined || payload.onPremComponentType!==undefined) {
-        const regenerated=buildMilestones(item.clockStartAt,item.deployment==='Cloud'||item.deployment==='Both',{deployment:item.deployment,highExploitability:item.highExploitability,onPremComponentType:item.onPremComponentType,timeZone:item.clockTimeZone});
+        const regenerated=buildMilestones(nextItem.clockStartAt,nextItem.deployment==='Cloud'||nextItem.deployment==='Both',{deployment:nextItem.deployment,highExploitability:nextItem.highExploitability,onPremComponentType:nextItem.onPremComponentType,timeZone:nextItem.clockTimeZone});
         const prior=new Map((item.milestones||[]).map(step=>[step.id,step]));
-        item.milestones=regenerated.map(step=>prior.has(step.id)?{...step,...prior.get(step.id)}:step);
+        nextItem.milestones=regenerated.map(step=>prior.has(step.id)?{...step,...prior.get(step.id)}:step);
       }
-      if (item.status==='Under Investigation' && !['Confirmed used','Affected'].includes(item.impactStatus)) return send(res,409,{error:'Confirm component usage before moving the advisory to Under Investigation.'});
-      if (item.status==='Affected' && !(item.milestones||[]).some(step=>step.id==='under-investigation'&&step.status==='Completed')) return send(res,409,{error:'Complete the Under Investigation milestone before publishing Affected status.'});
-      if (item.status==='Not Affected' && !['Not Affected','Not used'].includes(item.impactStatus)) return send(res,409,{error:'Record Engineering’s Not Affected / Not used assessment before updating this status.'});
-      if (item.status==='Resolved (Cloud)' && !(item.milestones||[]).some(step=>step.id==='saas-fix'&&step.status==='Completed')) return send(res,409,{error:'Complete the SaaS fix verification milestone before marking Cloud resolved.'});
-      if (item.status==='Not Applicable' && item.impactStatus!=='Not used') return send(res,409,{error:'Mark the component as Not used before closing the case as Not Applicable.'});
-      if (item.status==='Closed') {
-        const cloudDone=['Not in scope','Resolved (Cloud)'].includes(item.cloudStatus);
-        const onPremDone=['Not in scope','Fix Available (On-premise)','Customer action required (On-premise)'].includes(item.onPremStatus);
-        const cloudMilestonesDone=(item.milestones||[]).filter(step=>step.deployment==='Cloud').every(step=>step.status==='Completed'||step.status==='Not applicable');
-        if (!(item.impactStatus==='Not used') && (!cloudDone||!onPremDone||!cloudMilestonesDone)) return send(res,409,{error:'Complete the in-scope Cloud and On-premise response steps before closing this case.'});
+      if (nextItem.status==='Under Investigation' && !['Confirmed used','Affected'].includes(nextItem.impactStatus)) return send(res,409,{error:'Confirm component usage before moving the advisory to Under Investigation.'});
+      if (nextItem.status==='Affected' && !(nextItem.milestones||[]).some(step=>step.id==='under-investigation'&&step.status==='Completed')) return send(res,409,{error:'Complete the Under Investigation milestone before publishing Affected status.'});
+      if (nextItem.status==='Not Affected' && !['Not Affected','Not used'].includes(nextItem.impactStatus)) return send(res,409,{error:'Record Engineering’s Not Affected / Not used assessment before updating this status.'});
+      if (nextItem.status==='Resolved (Cloud)' && !(nextItem.milestones||[]).some(step=>step.id==='saas-fix'&&step.status==='Completed')) return send(res,409,{error:'Complete the SaaS fix verification milestone before marking Cloud resolved.'});
+      if (nextItem.status==='Not Applicable' && nextItem.impactStatus!=='Not used') return send(res,409,{error:'Mark the component as Not used before closing the case as Not Applicable.'});
+      if (nextItem.status==='Closed') {
+        const cloudDone=['Not in scope','Resolved (Cloud)'].includes(nextItem.cloudStatus);
+        const onPremDone=['Not in scope','Fix Available (On-premise)','Customer action required (On-premise)'].includes(nextItem.onPremStatus);
+        const cloudMilestonesDone=(nextItem.milestones||[]).filter(step=>step.deployment==='Cloud').every(step=>step.status==='Completed'||step.status==='Not applicable');
+        if (!(nextItem.impactStatus==='Not used') && (!cloudDone||!onPremDone||!cloudMilestonesDone)) return send(res,409,{error:'Complete the in-scope Cloud and On-premise response steps before closing this case.'});
       }
+      Object.assign(item,updates);
+      if (nextItem.milestones!==item.milestones) item.milestones=nextItem.milestones;
       if (payload.teamId!==undefined) item.teamIds=[...new Set([...(item.teamIds||[]).filter(id=>id!==item.teamId),text(item.teamId)].filter(Boolean))];
       const now=new Date().toISOString();
       item.updatedAt=now;
