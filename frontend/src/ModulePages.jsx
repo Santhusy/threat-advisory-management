@@ -2299,6 +2299,28 @@ function CriticalAdvisoryPage({ user }) {
 
 
   const teamName=id=>teams.find(team=>String(team.id)===String(id))?.name||'Unassigned';
+  const selectedPlaybookStep=(workflowTrack?.communicationPlaybook?.steps||[]).find(row=>row.id===selectedCommunicationStepId)||{};
+  const roleKey=String(user?.role||'').toLowerCase();
+  const isSuperAdmin=roleKey==='superadmin';
+  const isAdmin=roleKey==='admin'||isSuperAdmin;
+  const allTracks=items.flatMap(item=>(item.deploymentTracks||[]).map(track=>({...track,cve:item.cve,caseId:item.id})));
+  const activeCaseCount=items.filter(item=>!['Closed','Not Applicable','Resolved','Not Affected'].includes(item.status)).length;
+  const resolvedCaseCount=items.filter(item=>['Closed','Resolved','Not Affected'].includes(item.status)).length;
+  const unassignedTrackCount=allTracks.filter(track=>!track.assignedTo).length;
+  const pendingAssessmentCount=items.filter(item=>['Impact assessment required','Under Investigation'].includes(item.status)).length;
+  const onPremTracks=allTracks.filter(track=>track.deployment==='On-premise');
+  const saasTracks=allTracks.filter(track=>track.deployment==='SaaS');
+  const pendingCommunicationCount=onPremTracks.reduce((count,track)=>count+(track.communicationPlaybook?.steps||[]).filter(step=>step.status!=='Completed').length||((track.communicationStatus==='Completed')?0:1),0);
+  const currentTeamIds=(user?.teamIds||[]).map(String);
+  const myTracks=allTracks.filter(track=>String(track.assignedTo||'')===String(user?.id||'')||currentTeamIds.includes(String(track.teamId||'')));
+  const myCases=new Set(myTracks.map(track=>track.caseId));
+  const myOverdueMilestones=items.reduce((count,item)=>count+(item.milestones||[]).filter(step=>step.status==='Pending'&&step.dueAt&&Date.parse(step.dueAt)<Date.now()&&(!step.teamId||currentTeamIds.includes(String(step.teamId)))).length,0);
+  const actionRows=[
+    ...items.flatMap(item=>(item.milestones||[]).filter(step=>step.status==='Pending'&&step.dueAt&&Date.parse(step.dueAt)<Date.now()).map(step=>({id:item.id+'-'+step.id,cve:item.cve,action:step.label,owner:step.owner||'Unassigned',status:'Overdue'}))),
+    ...allTracks.filter(track=>!track.assignedTo).map(track=>({id:track.caseId+'-'+track.id,cve:track.cve,action:track.deployment+' track needs an SPOC',owner:teamName(track.teamId),status:'Unassigned'})),
+    ...onPremTracks.filter(track=>(track.communicationPlaybook?.steps||[]).some(step=>step.status!=='Completed')||(!track.communicationPlaybook&&track.communicationStatus!=='Completed')).map(track=>({id:track.caseId+'-communication-'+track.id,cve:track.cve,action:'Customer communication playbook pending',owner:teamName(track.teamId),status:'Pending'}))
+  ].slice(0,12);
+
 
   return <section className="module-page critical-advisory-page">
     <PageHeading eyebrow="SECURITY RESPONSE" title="Critical Advisory Management"
@@ -2363,8 +2385,8 @@ function CriticalAdvisoryPage({ user }) {
           <Field label="Email subject"><input value={emailDraft.subject||''} onChange={event=>setEmailDraft({...emailDraft,subject:event.target.value})}/></Field>
           <Field label="Email body"><textarea rows={13} value={emailDraft.body||''} onChange={event=>setEmailDraft({...emailDraft,body:event.target.value})}/></Field>
           <div className="table-actions"><button type="button" className="primary-button" onClick={saveEditedEmailDraft}>Save draft edits</button><button type="button" className="secondary-button" onClick={copyEmailDraft}>Copy email</button></div>
-          {step.status==='Completed'&&<div className="success-banner">Manually sent by {step.sentBy||'user'} on {dateLabel(step.sentAt)}. Evidence: {step.evidence||'—'}</div>}
-          {step.status!=='Completed'&&<div className="module-form"><Field label="Send evidence / ticket reference"><input value={workflowForm.evidence} onChange={event=>setWorkflowForm({...workflowForm,evidence:event.target.value})}/></Field><Field label="Communication notes"><input value={workflowForm.comments} onChange={event=>setWorkflowForm({...workflowForm,comments:event.target.value})}/></Field><label className="inline-check field-wide"><input type="checkbox" checked={manualSendConfirmed} onChange={event=>setManualSendConfirmed(event.target.checked)}/> I confirm that I manually sent this email using the approved external channel.</label><div className="field-wide"><button type="button" className="primary-button" onClick={markCommunicationComplete} disabled={!manualSendConfirmed||!workflowForm.evidence.trim()}>Mark this email as sent and completed</button></div></div>}
+          {selectedPlaybookStep.status==='Completed'&&<div className="success-banner">Manually sent by {selectedPlaybookStep.sentBy||'user'} on {dateLabel(selectedPlaybookStep.sentAt)}. Evidence: {selectedPlaybookStep.evidence||'—'}</div>}
+          {selectedPlaybookStep.status!=='Completed'&&<div className="module-form"><Field label="Send evidence / ticket reference"><input value={workflowForm.evidence} onChange={event=>setWorkflowForm({...workflowForm,evidence:event.target.value})}/></Field><Field label="Communication notes"><input value={workflowForm.comments} onChange={event=>setWorkflowForm({...workflowForm,comments:event.target.value})}/></Field><label className="inline-check field-wide"><input type="checkbox" checked={manualSendConfirmed} onChange={event=>setManualSendConfirmed(event.target.checked)}/> I confirm that I manually sent this email using the approved external channel.</label><div className="field-wide"><button type="button" className="primary-button" onClick={markCommunicationComplete} disabled={!manualSendConfirmed||!workflowForm.evidence.trim()}>Mark this email as sent and completed</button></div></div>}
         </div>}
         <p className="module-muted">No email is sent by Threavise. Each step has its own draft, status, sender, sent date and evidence. Later steps remain unavailable until their prerequisites are met.</p>
       </section>}
@@ -2404,17 +2426,50 @@ function CriticalAdvisoryPage({ user }) {
       </Card>
       <button type="button" className="text-button" onClick={()=>{setSelectedCase(null);setWorkflowTrack(null);setEmailDraft(null);}}>Close workflow</button>
     </Card>}
-    <div className="critical-summary-grid">
-      <div className="critical-summary-card"><span>Active components</span><strong>{activeComponents}</strong></div>
-      <div className="critical-summary-card"><span>Highly exploited components</span><strong>{highlyExploited}</strong></div>
-      <div className="critical-summary-card"><span>High CVSS components (≥ 9.0)</span><strong>{highCvss}</strong></div>
-      <div className="critical-summary-card"><span>Under investigation</span><strong>{awaiting}</strong></div>
-      <div className="critical-summary-card"><span>Resolved / closed</span><strong>{resolved}</strong></div>
-      <div className="critical-summary-card"><span>Affected deployments</span><strong>{affectedDeployments}</strong></div>
-      <div className="critical-summary-card"><span>On-premise emails pending</span><strong>{pendingEmails}</strong></div>
-      <div className="critical-summary-card"><span>TAT milestones overdue</span><strong>{overdueTAT}</strong></div>
-      <div className="critical-summary-card"><span>SaaS resolved tracks</span><strong>{resolvedSaas}</strong></div>
-    </div>
+    <section className="critical-role-dashboard">
+      <div className="critical-dashboard-intro"><div><span className="eyebrow">CRITICAL ADVISORY OPERATIONS</span><h2>{isSuperAdmin?'Organization-wide oversight':isAdmin?'Operational management':'My team workspace'}</h2><p>{isSuperAdmin?'Monitor all teams, deployment tracks, risk exposure and communication completion.':isAdmin?'Prioritize assessments, ownership, TAT deadlines and customer communication work.':'Work through the critical advisory cases and deployment tasks assigned to your team.'}</p></div><StatusTag value={isSuperAdmin?'Super Admin':isAdmin?'Admin':'Team user'}/></div>
+      <div className="critical-summary-grid">
+        {isSuperAdmin?<>
+          <div className="critical-summary-card"><span>Total advisory cases</span><strong>{items.length}</strong></div>
+          <div className="critical-summary-card"><span>Active cases</span><strong>{activeCaseCount}</strong></div>
+          <div className="critical-summary-card"><span>SaaS tracks</span><strong>{saasTracks.length}</strong></div>
+          <div className="critical-summary-card"><span>On-premises tracks</span><strong>{onPremTracks.length}</strong></div>
+          <div className="critical-summary-card"><span>TAT overdue</span><strong>{overdueTAT}</strong></div>
+          <div className="critical-summary-card"><span>Emails pending</span><strong>{pendingCommunicationCount}</strong></div>
+          <div className="critical-summary-card"><span>Resolved cases</span><strong>{resolvedCaseCount}</strong></div>
+          <div className="critical-summary-card"><span>Highly exploited components</span><strong>{highlyExploited}</strong></div>
+        </>:isAdmin?<>
+          <div className="critical-summary-card"><span>Active cases</span><strong>{activeCaseCount}</strong></div>
+          <div className="critical-summary-card"><span>Awaiting assessment</span><strong>{pendingAssessmentCount}</strong></div>
+          <div className="critical-summary-card"><span>Unassigned tracks</span><strong>{unassignedTrackCount}</strong></div>
+          <div className="critical-summary-card"><span>TAT overdue</span><strong>{overdueTAT}</strong></div>
+          <div className="critical-summary-card"><span>Customer emails pending</span><strong>{pendingCommunicationCount}</strong></div>
+          <div className="critical-summary-card"><span>Resolved cases</span><strong>{resolvedCaseCount}</strong></div>
+        </>:<>
+          <div className="critical-summary-card"><span>My assigned cases</span><strong>{myCases.size}</strong></div>
+          <div className="critical-summary-card"><span>My active tracks</span><strong>{myTracks.filter(track=>!['Resolved','Resolved (Cloud)','Resolved (SaaS)','Not Affected'].includes(track.status)).length}</strong></div>
+          <div className="critical-summary-card"><span>My overdue milestones</span><strong>{myOverdueMilestones}</strong></div>
+          <div className="critical-summary-card"><span>My On-premises tracks</span><strong>{myTracks.filter(track=>track.deployment==='On-premise').length}</strong></div>
+          <div className="critical-summary-card"><span>My pending communications</span><strong>{myTracks.filter(track=>track.deployment==='On-premise'&&track.communicationStatus!=='Completed').length}</strong></div>
+          <div className="critical-summary-card"><span>Resolved cases</span><strong>{resolvedCaseCount}</strong></div>
+        </>}
+      </div>
+      <div className="critical-dashboard-lower">
+        <Card title={isSuperAdmin?'Organization attention centre':isAdmin?'Operational action queue':'My pending actions'} description="Items that need ownership, an update or follow-up.">
+          <DataTable empty="No pending critical advisory actions." columns={[
+            {key:'cve',label:'Advisory'},
+            {key:'action',label:'Required action'},
+            {key:'owner',label:'Owner / team'},
+            {key:'status',label:'Status',render:row=><StatusTag value={row.status}/>}
+          ]} rows={actionRows}/>
+        </Card>
+        {isSuperAdmin||isAdmin?<Card title="Deployment and risk snapshot" description="Deployment track counts and risk indicators for this Critical Advisory workspace.">
+          <div className="critical-dashboard-snapshot"><div><span>SaaS affected / active</span><strong>{saasTracks.filter(track=>!['Resolved','Resolved (Cloud)','Resolved (SaaS)','Not Affected'].includes(track.status)).length}</strong></div><div><span>On-premises affected / active</span><strong>{onPremTracks.filter(track=>!['Resolved','Resolved (Cloud)','Resolved (SaaS)','Not Affected'].includes(track.status)).length}</strong></div><div><span>Highly exploited components</span><strong>{highlyExploited}</strong></div><div><span>High CVSS components (≥ 9.0)</span><strong>{highCvss}</strong></div></div>
+        </Card>:<Card title="My assigned cases" description="Cases visible to your assigned team.">
+          <DataTable empty="No cases are currently assigned to your team." columns={[{key:'cve',label:'Advisory'},{key:'component',label:'Component'},{key:'status',label:'Case status',render:row=><StatusTag value={row.status}/>}]} rows={items.filter(item=>(item.deploymentTracks||[]).some(track=>currentTeamIds.includes(String(track.teamId||''))||String(track.assignedTo||'')===String(user?.id||''))).slice(0,8)}/>
+        </Card>}
+      </div>
+    </section>
     <p className="module-description">Dashboard rows are deduplicated by component: only the CVE with the highest CVSS score is shown for each component. All underlying CVE case records remain stored; this dashboard view displays only the highest-scoring record per component. “Highly exploited” requires confirmed exploitation (CISA KEV or vendor confirmation); EPSS and public exploit availability are not treated as proof of exploitation.</p>
 
     <p className="module-description">Cases are created automatically when a threat-feed advisory matches eligible SaaS or On-premise inventory and meets the configured reported-severity and CVSS threshold. Team and SPOC ownership comes from inventory.</p>
