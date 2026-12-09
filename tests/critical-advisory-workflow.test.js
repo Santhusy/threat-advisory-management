@@ -13,10 +13,11 @@ test('Critical Advisory product catalogue stores names only and prevents duplica
 });
 
 test('On-premises email draft requires affected track and tested fixed version',()=>{
- const item={cve:'CVE-2026-1000',cvss:9.8,component:'OpenSSL',publicAdvisoryId:'42G-2026-001',saasStatus:'Affected'};
+ const item={cve:'CVE-2026-1000',cvss:9.8,component:'OpenSSL',publicAdvisoryId:'42G-2026-001',saasStatus:'Affected',onPremComponentType:'customer-managed'};
  const track={deployment:'On-premise',impactStatus:'Affected',affectedVersions:'5.0-5.1',fixedVersion:'5.2',products:[{product:'Device Manager'}]};
  assert.throws(()=>buildOnPremEmailDraft({item,track:{...track,fixedVersion:''},payload:{},now:'2026-12-09T00:00:00Z'}),/fixed On-premise/);
  assert.throws(()=>buildOnPremEmailDraft({item,track:{...track,status:'Resolved'},payload:{},now:'2026-12-09T00:00:00Z'}),/currently affected/);
+ assert.throws(()=>buildOnPremEmailDraft({item,track,payload:{},now:'2026-12-09T00:00:00Z'}),/fixed component version/);
  const draft=buildOnPremEmailDraft({item,track,payload:{downloadLink:'https://vendor.example/download',restartVerification:'Restart service',fixedComponentVersion:'3.2.1'},now:'2026-12-09T00:00:00Z'});
  assert.match(draft.subject,/Device Manager/);
  assert.match(draft.body,/CVE-2026-1000/);
