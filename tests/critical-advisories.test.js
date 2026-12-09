@@ -343,6 +343,8 @@ test('automatic discovery refreshes existing EPSS and KEV data and upgrades the 
  assert.equal(Object.hasOwn(created.item,'milestones'),true);
  assert.ok(created.item.milestones.some(step=>step.id==='under-investigation'));
  assert.ok(created.item.milestones.every(step=>step.status==='Pending'||step.status==='Not applicable'));
+ assert.equal(created.item.milestones.find(step=>step.id==='under-investigation').status,'Pending');
+ assert.ok(created.item.milestones.some(step=>step.id==='low-exploitability-fix'&&step.status==='Not applicable'));
 });
 
 test('public advisory sequence honors the administrator-seeded last issued number',()=>{
