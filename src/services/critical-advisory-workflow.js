@@ -71,7 +71,7 @@ function buildOnPremEmailDraft({ item, track, payload = {}, now, advisoryContact
   return {
     subject, body, product, affectedVersions: versions, fixedVersion: fixed, fixedComponentVersion: fixedComponent, from: advisoryContact,
     downloadLink: download, impactSummary, workaround, restartVerification: restart,
-    advisoryUrl, draftedAt: now, draftedBy: '', status: 'Draft Prepared',
+    advisoryUrl, from: advisoryContact, toGuidance: 'On-premises customer security and administrator contacts', bccGuidance: 'Use Bcc for customer recipients', draftedAt: now, draftedBy: '', status: 'Draft Prepared',
     sentAt: null, sentBy: '', evidence: '', comments: ''
   };
 }
