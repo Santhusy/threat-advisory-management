@@ -4,6 +4,7 @@ const CRITICAL_CVSS = 9;
 const PUBLICATION_STATUSES = ['Under Investigation','Affected','Not Affected','Resolved (Cloud)','Fix Available (On-premise)','Customer action required (On-premise)'];
 const ADVISORY_REVIEWERS = ['productOwner','marketing'];
 const EMAIL_REVIEWERS = ['engineeringSPOCHead','productHead','marketing','legal'];
+const CASE_OPERATORS = ['onPremSender'];
 const DEFAULT_SUBSCRIPTIONS = [
  {id:'cisa',source:'CISA',subscription:'Cybersecurity advisories and KEV catalog updates (email)',owner:'Advisory mailbox',enabled:false,notes:''},
  {id:'cert-in',source:'CERT-In',subscription:'Vulnerability notes and advisories (email)',owner:'Advisory mailbox',enabled:false,notes:''},
@@ -12,7 +13,7 @@ const DEFAULT_SUBSCRIPTIONS = [
  {id:'cloud-providers',source:'Cloud providers',subscription:'AWS and GCP security bulletins',owner:'Cloud team; copy advisory mailbox',enabled:false,notes:''},
  {id:'code-dependencies',source:'Code dependencies',subscription:'GitHub / Dependabot security alerts on product repositories',owner:'Product Security',enabled:false,notes:''}
 ];
-const REVIEWER_LABELS = {productOwner:'Product Owner',marketing:'Marketing',engineeringSPOCHead:'Engineering SPOC head',productHead:'Product head',legal:'Legal'};
+const REVIEWER_LABELS = {productOwner:'Product Owner',marketing:'Marketing',engineeringSPOCHead:'Engineering SPOC head',productHead:'Product head',legal:'Legal',onPremSender:'On-prem team / Tech Support'};
 const ALLOWED_STATUSES = [
   'Open', 'Impact assessment required', 'Under Investigation', 'Affected',
   'Not Affected', 'Resolved (Cloud)', 'Fix Available (On-premise)',
@@ -320,7 +321,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
    const action=actionMatch[2];
    if(req.method==='PUT'&&action==='approver-assignments'){
     if(!requireRole(a,res,['admin']))return true;
-    const payload=await body(req),assignments=payload.assignments||{},roles=[...ADVISORY_REVIEWERS,...EMAIL_REVIEWERS];
+    const payload=await body(req),assignments=payload.assignments||{},roles=[...ADVISORY_REVIEWERS,...EMAIL_REVIEWERS,...CASE_OPERATORS];
     for(const role of roles){const id=text(assignments[role]);if(id&&!users.some(user=>user.id===id&&user.active!==false))return send(res,400,{error:'An assigned reviewer is not an active user.'})}
     item.approvalAssignments=Object.fromEntries(roles.filter(role=>text(assignments[role])).map(role=>[role,text(assignments[role])]));
     item.updatedAt=new Date().toISOString();item.events.unshift({id:crypto.randomUUID(),type:'Approver assignments updated',message:'Approval owners were assigned.',createdAt:item.updatedAt,actor:a.user.displayName||a.user.username||'Admin'});saveDb();return send(res,200,{ok:true,item});
@@ -362,7 +363,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
     doc.approvals=doc.approvals||{};doc.approvals[role]={decision,comments:text(payload.comments).slice(0,2000),reviewedAt:new Date().toISOString(),reviewedBy:a.user.displayName||a.user.username||a.user.id,userId:a.user.id};item.updatedAt=doc.approvals[role].reviewedAt;item.events.unshift({id:crypto.randomUUID(),type:'Approval '+decision,message:type+' · '+role+' · '+decision,createdAt:item.updatedAt,actor:doc.approvals[role].reviewedBy});saveDb();return send(res,200,{ok:true,item});
    }
    if(req.method==='POST'&&action==='advisory/publish'){
-    if(!requireRole(a,res,['admin','analyst']))return true;
+    if(!['admin','analyst','superadmin'].includes(a.user.role)&&item.approvalAssignments?.marketing!==a.user.id)return send(res,403,{error:'Only Marketing after approval, Admin or Analyst can publish this advisory.'});
     if(!item.publication)return send(res,409,{error:'Create the advisory draft first.'});
     if(!allApprovalsApproved(item,'advisory'))return send(res,409,{error:'Product Owner and Marketing approvals are required before publication.'});
     item.publication.published=true;item.publication.publishedAt=new Date().toISOString();item.publication.updatedOn=item.publication.publishedAt;item.status=item.publication.status;
@@ -376,7 +377,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
     item.updatedAt=item.publication.publishedAt;item.events.unshift({id:crypto.randomUUID(),type:'Advisory published',message:item.publication.status+' · '+item.publicAdvisoryId,createdAt:item.updatedAt,actor:a.user.displayName||a.user.username||a.user.id});saveDb();return send(res,200,{ok:true,item});
    }
    if(req.method==='POST'&&action==='onprem-email/send'){
-    if(!requireRole(a,res,['admin','analyst']))return true;
+    if(!['admin','analyst','superadmin'].includes(a.user.role)&&item.approvalAssignments?.onPremSender!==a.user.id)return send(res,403,{error:'Only the assigned On-prem team / Tech Support sender, Admin or Analyst can send this email.'});
     if(!item.onPremEmail)return send(res,409,{error:'Create the customer email draft first.'});
     if(!allApprovalsApproved(item,'onprem-email'))return send(res,409,{error:'Engineering SPOC head, Product head, Marketing and Legal approvals are required.'});
     if(item.onPremEmail.sentAt)return send(res,409,{error:'This customer email has already been sent.'});
@@ -390,7 +391,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
     }catch(error){return send(res,502,{error:'Customer email delivery failed: '+String(error.message||error).slice(0,300)});}
    }
    if(req.method==='POST'&&action==='onprem-email/mark-sent'){
-    if(!requireRole(a,res,['admin','analyst']))return true;
+    if(!['admin','analyst','superadmin'].includes(a.user.role)&&item.approvalAssignments?.onPremSender!==a.user.id)return send(res,403,{error:'Only the assigned On-prem team / Tech Support sender, Admin or Analyst can record manual delivery.'});
     if(!item.onPremEmail)return send(res,409,{error:'Create the customer email draft first.'});
     if(!allApprovalsApproved(item,'onprem-email'))return send(res,409,{error:'Engineering SPOC head, Product head, Marketing and Legal approvals are required.'});
     const payload=await body(req);if(payload.confirmSent!==true)return send(res,400,{error:'Confirm that the customer email was sent.'});
