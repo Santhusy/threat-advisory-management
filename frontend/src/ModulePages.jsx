@@ -2427,9 +2427,9 @@ function CriticalAdvisoryPage({ user }) {
         </div>}
       </Card>}
 
-      {['admin','superadmin'].includes(String(user?.role||'').toLowerCase())&&<Card title="Approval owners" description="Assign named users. Only the assigned user can approve; Super Admin can act as a recovery administrator.">
+      {['admin','superadmin'].includes(String(user?.role||'').toLowerCase())&&<Card title="Approval owners" description="Assign the Product Owner and Marketing reviewers, the four email approvers, and the On-prem team / Tech Support sender.">
         <form className="module-form" onSubmit={saveApproverAssignments}>
-          {['productOwner','marketing','engineeringSPOCHead','productHead','legal'].map(role=><Field key={role} label={reviewerLabels[role]}><select value={details[selected.id+'-approver-'+role]??selected.approvalAssignments?.[role]??''} onChange={e=>setDetails(current=>({...current,[selected.id+'-approver-'+role]:e.target.value}))}><option value="">Not assigned</option>{users.map(person=><option key={person.id} value={person.id}>{person.displayName||person.username} ({person.role})</option>)}</select></Field>)}
+          {['productOwner','marketing','engineeringSPOCHead','productHead','legal','onPremSender'].map(role=><Field key={role} label={reviewerLabels[role]}><select value={details[selected.id+'-approver-'+role]??selected.approvalAssignments?.[role]??''} onChange={e=>setDetails(current=>({...current,[selected.id+'-approver-'+role]:e.target.value}))}><option value="">Not assigned</option>{users.map(person=><option key={person.id} value={person.id}>{person.displayName||person.username} ({person.role})</option>)}</select></Field>)}
           <div className="field-wide module-form-actions"><button type="submit" className="primary-button" disabled={busy}>Save approval assignments</button></div>
         </form>
       </Card>}
