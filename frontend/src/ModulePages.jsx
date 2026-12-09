@@ -2238,7 +2238,20 @@ function CriticalAdvisoryPage({ user }) {
   useEffect(()=>{void load();},[load]);
 
   const selected=items.find(item=>item.id===selectedId)||null;
-  const visibleItems=items.filter(item=>{const q=searchTerm.trim().toLowerCase();const matchesSearch=!q||[item.cve,item.component,item.title,...(item.products||[]).map(product=>product.product)].some(value=>String(value||'').toLowerCase().includes(q));const matchesTeam=!filterTeamId||(item.teamIds||[]).map(String).includes(String(filterTeamId))||String(item.teamId||'')===String(filterTeamId);const matchesStatus=filterStatus==='All'||item.status===filterStatus;const reported=new Date(item.reportedAt||item.t0At||item.createdAt||0);const day=Number.isNaN(reported.getTime())?'':reported.toLocaleDateString('en-CA');const matchesFrom=!reportedFrom||day>=reportedFrom;const matchesTo=!reportedTo||day<=reportedTo;return matchesSearch&&matchesTeam&&matchesStatus&&matchesFrom&&matchesTo;}).sort((a,b)=>{const da=new Date(a.reportedAt||a.t0At||a.createdAt||0).getTime()||0;const db=new Date(b.reportedAt||b.t0At||b.createdAt||0).getTime()||0;return reportedSort==='reported-asc'?da-db:db-da;});
+  // One dashboard row per component: retain the CVE with the highest numeric CVSS.
+  // When scores tie, prefer the most recently reported record for a deterministic representative.
+  const highestCvssByComponent=[...items.reduce((groups,item)=>{
+    const component=String(item.component||'').trim().toLowerCase().replace(/\\s+/g,' ');
+    const key=component||String(item.cve||item.id||'').trim().toLowerCase();
+    const current=groups.get(key);
+    const score=item.cvss===null||item.cvss===undefined||!Number.isFinite(Number(item.cvss))?-Infinity:Number(item.cvss);
+    const currentScore=current?(current.cvss===null||current.cvss===undefined||!Number.isFinite(Number(current.cvss))?-Infinity:Number(current.cvss)):-Infinity;
+    const reportedAt=new Date(item.reportedAt||item.t0At||item.createdAt||0).getTime()||0;
+    const currentReportedAt=current?new Date(current.reportedAt||current.t0At||current.createdAt||0).getTime()||0:0;
+    if(!current||score>currentScore||(score===currentScore&&reportedAt>currentReportedAt))groups.set(key,item);
+    return groups;
+  },new Map()).values()];
+  const visibleItems=highestCvssByComponent.filter(item=>{const q=searchTerm.trim().toLowerCase();const matchesSearch=!q||[item.cve,item.component,item.title,...(item.products||[]).map(product=>product.product)].some(value=>String(value||'').toLowerCase().includes(q));const matchesTeam=!filterTeamId||(item.teamIds||[]).map(String).includes(String(filterTeamId))||String(item.teamId||'')===String(filterTeamId);const matchesStatus=filterStatus==='All'||item.status===filterStatus;const reported=new Date(item.reportedAt||item.t0At||item.createdAt||0);const day=Number.isNaN(reported.getTime())?'':reported.toLocaleDateString('en-CA');const matchesFrom=!reportedFrom||day>=reportedFrom;const matchesTo=!reportedTo||day<=reportedTo;return matchesSearch&&matchesTeam&&matchesStatus&&matchesFrom&&matchesTo;}).sort((a,b)=>{const da=new Date(a.reportedAt||a.t0At||a.createdAt||0).getTime()||0;const db=new Date(b.reportedAt||b.t0At||b.createdAt||0).getTime()||0;return reportedSort==='reported-asc'?da-db:db-da;});
   useEffect(()=>{
     if(!selected)return;
     setPublicationStatus(selected.publication?.status||'Under Investigation');
@@ -2387,13 +2400,13 @@ function CriticalAdvisoryPage({ user }) {
       <div className="critical-summary-card"><span>Under investigation</span><strong>{awaiting}</strong></div>
       <div className="critical-summary-card"><span>Resolved / closed</span><strong>{resolved}</strong></div>
     </div>
-    <p className="module-description">Summary counts are deduplicated by component: multiple CVEs affecting the same component count once. Individual CVEs remain visible in the case table. “Highly exploited” requires confirmed exploitation (CISA KEV or vendor confirmation); EPSS and public exploit availability are not treated as proof of exploitation.</p>
+    <p className="module-description">Dashboard rows are deduplicated by component: only the CVE with the highest CVSS score is shown for each component. All underlying CVE case records remain stored and available for audit/history. “Highly exploited” requires confirmed exploitation (CISA KEV or vendor confirmation); EPSS and public exploit availability are not treated as proof of exploitation.</p>
 
     <p className="module-description">Cases are created automatically when a threat-feed advisory matches eligible SaaS or On-premise inventory and meets the configured reported-severity and CVSS threshold. Team and SPOC ownership comes from inventory.</p>
     {inventoryStatus&&!inventoryStatus.ready&&<div className="module-empty" role="status">No eligible inventory components found. Add a component with deployment type SaaS, On-premise or Both to enable Critical Advisory Management. Components marked None remain in Product Inventory but are excluded here.</div>}
     {inventoryStatus&&inventoryStatus.ready&&items.length===0&&<div className="module-empty" role="status">{inventoryStatus.feedAdvisoryCount===0?'Eligible inventory is present, but the normal threat-feed collection currently contains no advisory records. Check the Threat Intelligence feed refresh status.':'Found '+inventoryStatus.eligibleInventoryCount+' eligible inventory component(s) and '+inventoryStatus.feedAdvisoryCount+' feed advisory record(s), but no matching critical cases are available. Check component names / aliases against the normal threat-feed records, then use Discover critical advisories to compare them.'}</div>}
 
-    <Card title="Critical cases" description="Cases and deployment assessments are visible according to eligible inventory ownership.">
+    <Card title="Critical cases" description="One row per component, showing its highest-CVSS CVE. Deployment assessments remain visible according to eligible inventory ownership.">
       <div className="critical-case-filters">
         <Field label="Search CVE / component / product"><input value={searchTerm} onChange={e=>setSearchTerm(e.target.value)} placeholder="Search critical cases"/></Field>
         <Field label="Team"><select value={filterTeamId} onChange={e=>setFilterTeamId(e.target.value)}><option value="">All teams</option>{teams.map(team=><option key={team.id} value={team.id}>{team.name}</option>)}</select></Field>
