@@ -37,7 +37,7 @@ test('new critical cases immediately receive a Stage 1 public advisory draft and
  const result=createCriticalCase({advisory:{cve:'CVE-2026-STAGE1',component:'OpenSSL',cvss:9.8},db,crypto,now:'2026-12-09T00:00:00.000Z',timeZone:'Asia/Kolkata'});
  assert.equal(result.item.publicAdvisoryId,'42G-2026-001');
  assert.equal(result.item.playbookAdvisoryDraft.status,'Under Investigation');
- assert.equal(result.item.playbookAdvisoryDraft.stage1DueAt,'2026-12-09T06:00:00.000Z');
+ assert.equal(result.item.playbookAdvisoryDraft.stage1DueAt,'2026-12-09T08:30:00.000Z');
  assert.equal(result.item.playbookAdvisoryDraft.stage1TATStatus,'Within target');
  assert.equal(db.criticalAdvisorySettings.lastIssuedNumberByYear[2026],1);
 });
@@ -48,7 +48,7 @@ test('new critical cases still get a Stage 1 draft when the advisory ID sequence
  assert.equal(result.item.publicAdvisoryId,'');
  assert.equal(result.item.playbookAdvisoryDraft.status,'Under Investigation');
  assert.equal(result.item.playbookAdvisoryDraft.advisoryId,'Pending advisory ID allocation');
- assert.equal(result.item.playbookAdvisoryDraft.stage1DueAt,'2026-12-09T06:00:00.000Z');
+ assert.equal(result.item.playbookAdvisoryDraft.stage1DueAt,'2026-12-09T08:30:00.000Z');
 });
 
 test('critical case creation is inventory-driven regardless of CVSS score',()=>{
