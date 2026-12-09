@@ -4,6 +4,14 @@ const CRITICAL_CVSS = 9;
 const PUBLICATION_STATUSES = ['Under Investigation','Affected','Not Affected','Resolved (Cloud)','Fix Available (On-premise)','Customer action required (On-premise)'];
 const ADVISORY_REVIEWERS = ['productOwner','marketing'];
 const EMAIL_REVIEWERS = ['engineeringSPOCHead','productHead','marketing','legal'];
+const DEFAULT_SUBSCRIPTIONS = [
+ {id:'cisa',source:'CISA',subscription:'Cybersecurity advisories and KEV catalog updates (email)',owner:'Advisory mailbox',enabled:true,notes:''},
+ {id:'cert-in',source:'CERT-In',subscription:'Vulnerability notes and advisories (email)',owner:'Advisory mailbox',enabled:true,notes:''},
+ {id:'component-vendors',source:'Component vendors',subscription:'Security announcements for major components in Product Inventory (e.g. Node.js, MongoDB, NGINX, OpenSSL, Java, PHP)',owner:'Advisory mailbox; component owner per inventory',enabled:true,notes:''},
+ {id:'os-vendors',source:'OS vendors',subscription:'Ubuntu / Red Hat / Microsoft security notices for OS versions in use',owner:'Advisory mailbox',enabled:true,notes:''},
+ {id:'cloud-providers',source:'Cloud providers',subscription:'AWS and GCP security bulletins',owner:'Cloud team; copy advisory mailbox',enabled:true,notes:''},
+ {id:'code-dependencies',source:'Code dependencies',subscription:'GitHub / Dependabot security alerts on product repositories',owner:'Product Security',enabled:true,notes:''}
+];
 const REVIEWER_LABELS = {productOwner:'Product Owner',marketing:'Marketing',engineeringSPOCHead:'Engineering SPOC head',productHead:'Product head',legal:'Legal'};
 const ALLOWED_STATUSES = [
   'Open', 'Impact assessment required', 'Under Investigation', 'Affected',
@@ -242,6 +250,25 @@ function approvalIsApproved(item,type,role){const a=type==='advisory'?item.publi
 function allApprovalsApproved(item,type){const roles=type==='advisory'?ADVISORY_REVIEWERS:EMAIL_REVIEWERS;return roles.every(role=>approvalIsApproved(item,type,role))}
 
 async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,db,teams,crypto,saveDb,isCrossTeamUser,userTeamSet, users=[],sendApplicationEmail,smtpIsConfigured }) {
+  if(u.pathname==='/api/critical-advisory-subscriptions'&&req.method==='GET'){
+    if(!Array.isArray(db.criticalAdvisorySubscriptions))db.criticalAdvisorySubscriptions=DEFAULT_SUBSCRIPTIONS.map(item=>({...item}));
+    const existing=new Set(db.criticalAdvisorySubscriptions.map(item=>item.id));
+    for(const item of DEFAULT_SUBSCRIPTIONS)if(!existing.has(item.id))db.criticalAdvisorySubscriptions.push({...item});
+    return send(res,200,{items:db.criticalAdvisorySubscriptions});
+  }
+  if(u.pathname==='/api/critical-advisory-subscriptions'&&req.method==='PUT'){
+    if(!requireRole(a,res,['admin']))return true;
+    const payload=await body(req);
+    if(!Array.isArray(payload.items)||payload.items.length!==DEFAULT_SUBSCRIPTIONS.length)return send(res,400,{error:'All six playbook source subscriptions must be provided.'});
+    const ids=new Set(DEFAULT_SUBSCRIPTIONS.map(item=>item.id));
+    if(payload.items.some(item=>!ids.has(item.id)||typeof item.enabled!=='boolean'))return send(res,400,{error:'Invalid source subscription entry.'});
+    db.criticalAdvisorySubscriptions=DEFAULT_SUBSCRIPTIONS.map(def=>{
+      const item=payload.items.find(value=>value.id===def.id);
+      return {...def,owner:text(item.owner).slice(0,200),notes:text(item.notes).slice(0,1000),enabled:item.enabled};
+    });
+    saveDb();
+    return send(res,200,{ok:true,items:db.criticalAdvisorySubscriptions});
+  }
   if (u.pathname === '/api/critical-advisories' && req.method === 'GET') {
     const items = (db.criticalAdvisories || []).filter(item => visibleToUser(item,a.user,isCrossTeamUser,userTeamSet));
     return send(res,200,{items,criticalThreshold:CRITICAL_CVSS});
