@@ -578,9 +578,11 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
       }
       track.updatedAt=now;item.updatedAt=now;
       syncParentStatus(item);
-      item.playbookAdvisoryDraft=buildPublicAdvisoryStage({item,tracks:item.deploymentTracks||[],productName:payload.productName||'',now,timeZone:item.clockTimeZone||'Asia/Kolkata',contact:process.env.PUBLIC_ADVISORY_CONTACT||'security-advisories@example.com'});
-      item.playbookAdvisoryDraft.draftedBy=actor;
-      item.publicationStage=item.playbookAdvisoryDraft.status;
+      if(workflowAction[2]==='stage'||!item.playbookAdvisoryDraft){
+        item.playbookAdvisoryDraft=buildPublicAdvisoryStage({item,tracks:item.deploymentTracks||[],productName:payload.productName||'',now,timeZone:item.clockTimeZone||'Asia/Kolkata',contact:process.env.PUBLIC_ADVISORY_CONTACT||'security-advisories@42gears.com'});
+        item.playbookAdvisoryDraft.draftedBy=actor;
+        item.publicationStage=item.playbookAdvisoryDraft.status;
+      }
       saveDb();
       const responseItem=isCrossTeamUser(a.user)?item:{...item,deploymentTracks:(item.deploymentTracks||[]).filter(row=>userTeamSet(a.user).has(String(row.teamId||''))),products:(item.products||[]).filter(row=>userTeamSet(a.user).has(String(row.teamId||''))),teamIds:[...userTeamSet(a.user)],events:(item.events||[]).filter(event=>!event.teamId||userTeamSet(a.user).has(String(event.teamId)) )};
       const responseTrack=(responseItem.deploymentTracks||[]).find(row=>row.id===track.id)||track;
