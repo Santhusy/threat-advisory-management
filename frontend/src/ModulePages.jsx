@@ -2238,15 +2238,41 @@ function CriticalAdvisoryPage({ user }) {
   useEffect(()=>{void load();},[load]);
 
   const selected=items.find(item=>item.id===selectedId)||null;
-  const visibleItems=items.filter(item=>{const q=searchTerm.trim().toLowerCase();const matchesSearch=!q||[item.cve,item.component,item.title,...(item.products||[]).map(product=>product.product)].some(value=>String(value||'').toLowerCase().includes(q));const matchesTeam=!filterTeamId||(item.teamIds||[]).map(String).includes(String(filterTeamId))||String(item.teamId||'')===String(filterTeamId);const matchesStatus=filterStatus==='All'||item.status===filterStatus;const reported=new Date(item.reportedAt||item.t0At||item.createdAt||0);const day=Number.isNaN(reported.getTime())?'':reported.toLocaleDateString('en-CA');const matchesFrom=!reportedFrom||day>=reportedFrom;const matchesTo=!reportedTo||day<=reportedTo;return matchesSearch&&matchesTeam&&matchesStatus&&matchesFrom&&matchesTo;}).sort((a,b)=>{const da=new Date(a.reportedAt||a.t0At||a.createdAt||0).getTime()||0;const db=new Date(b.reportedAt||b.t0At||b.createdAt||0).getTime()||0;return reportedSort==='reported-asc'?da-db:db-da;});
+  // One dashboard row per component: retain the CVE with the highest numeric CVSS.
+  // When scores tie, prefer the most recently reported record for a deterministic representative.
+  const highestCvssByComponent=[...items.reduce((groups,item)=>{
+    const component=String(item.component||'').trim().toLowerCase().replace(/\s+/g,' ');
+    const key=component||String(item.cve||item.id||'').trim().toLowerCase();
+    const current=groups.get(key);
+    const score=item.cvss===null||item.cvss===undefined||!Number.isFinite(Number(item.cvss))?-Infinity:Number(item.cvss);
+    const currentScore=current?(current.cvss===null||current.cvss===undefined||!Number.isFinite(Number(current.cvss))?-Infinity:Number(current.cvss)):-Infinity;
+    const reportedAt=new Date(item.reportedAt||item.t0At||item.createdAt||0).getTime()||0;
+    const currentReportedAt=current?new Date(current.reportedAt||current.t0At||current.createdAt||0).getTime()||0:0;
+    if(!current||score>currentScore||(score===currentScore&&reportedAt>currentReportedAt))groups.set(key,item);
+    return groups;
+  },new Map()).values()];
+  const visibleItems=highestCvssByComponent.filter(item=>{const q=searchTerm.trim().toLowerCase();const matchesSearch=!q||[item.cve,item.component,item.title,...(item.products||[]).map(product=>product.product)].some(value=>String(value||'').toLowerCase().includes(q));const matchesTeam=!filterTeamId||(item.teamIds||[]).map(String).includes(String(filterTeamId))||String(item.teamId||'')===String(filterTeamId);const matchesStatus=filterStatus==='All'||item.status===filterStatus;const reported=new Date(item.reportedAt||item.t0At||item.createdAt||0);const day=Number.isNaN(reported.getTime())?'':reported.toLocaleDateString('en-CA');const matchesFrom=!reportedFrom||day>=reportedFrom;const matchesTo=!reportedTo||day<=reportedTo;return matchesSearch&&matchesTeam&&matchesStatus&&matchesFrom&&matchesTo;}).sort((a,b)=>{const da=new Date(a.reportedAt||a.t0At||a.createdAt||0).getTime()||0;const db=new Date(b.reportedAt||b.t0At||b.createdAt||0).getTime()||0;return reportedSort==='reported-asc'?da-db:db-da;});
   useEffect(()=>{
     if(!selected)return;
     setPublicationStatus(selected.publication?.status||'Under Investigation');
     setPublicationDraft({deploymentScope:selected.publication?.deploymentScope||((selected.deployment==='Both'||selected.deployment==='Cloud'||selected.deployment==='SaaS')?'Both':selected.deployment),shortenedDescription:selected.publication?.shortenedDescription||'',explanation:selected.publication?.explanation||'',affectedProductsVersions:selected.publication?.affectedProductsVersions||selected.affectedVersions||'',fixedVersion:selected.publication?.fixedVersion||'',customerAction:selected.publication?.customerAction||'',workaround:selected.publication?.workaround||selected.workaround||'',impactSummary:''});
     setEmailDraft({affectedVersions:selected.onPremEmail?.affectedVersions||selected.affectedVersions||'',fixedVersion:selected.fixedVersionOnPrem||'',impactSummary:selected.onPremEmail?.impactSummary||'',upgradeSteps:selected.onPremEmail?.upgradeSteps||'',downloadLink:selected.onPremEmail?.downloadLink||'',restartVerification:'',workaround:selected.onPremEmail?.workaround||selected.workaround||'',advisoryUrl:'',bccRecipients:''});
   },[selectedId]);
-  const awaiting=items.filter(item=>['Impact assessment required','Under Investigation'].includes(item.status)).length;
-  const resolved=items.filter(item=>['Closed','Not Applicable','Resolved'].includes(item.status)).length;
+  // Dashboard KPIs count distinct components, not CVE records. Keep individual CVE rows below for case-level work.
+  const componentGroups=[...items.reduce((groups,item)=>{
+    const component=String(item.component||'').trim().toLowerCase().replace(/\s+/g,' ');
+    const key=component||String(item.cve||item.id||'').trim().toLowerCase();
+    if(!groups.has(key))groups.set(key,[]);
+    groups.get(key).push(item);
+    return groups;
+  },new Map()).values()];
+  const isActive=item=>!['Closed','Not Applicable','Resolved'].includes(item.status);
+  const activeComponents=componentGroups.filter(group=>group.some(isActive)).length;
+  const awaiting=componentGroups.filter(group=>group.some(item=>['Impact assessment required','Under Investigation'].includes(item.status))).length;
+  const resolved=componentGroups.filter(group=>group.every(item=>['Closed','Not Applicable','Resolved'].includes(item.status))).length;
+  // "Highly exploited" is reserved for confirmed exploitation signals; EPSS/public exploit availability alone is not proof of exploitation.
+  const highlyExploited=componentGroups.filter(group=>group.some(item=>item.kev===true||item.vendorExploited===true)).length;
+  const highCvss=componentGroups.filter(group=>group.some(item=>item.cvss!==null&&item.cvss!==undefined&&Number(item.cvss)>=9)).length;
 
   async function discover() {
     if(inventoryStatus&&!inventoryStatus.ready){setNotice('No eligible SaaS or On-premise inventory is configured. Add an eligible component before discovery.');return;}
@@ -2363,22 +2389,24 @@ function CriticalAdvisoryPage({ user }) {
 
   return <section className="module-page critical-advisory-page">
     <PageHeading eyebrow="SECURITY RESPONSE" title="Critical Advisory Management"
-      description="Manage security advisories matched to SaaS and On-premise inventory. CVSS score does not determine inclusion."
+      description="Manage high-risk advisories matched to SaaS and On-premise inventory using the configured Critical severity and CVSS threshold."
       actions={<button type="button" className="primary-button" onClick={discover} disabled={discovering||Boolean(inventoryStatus&&!inventoryStatus.ready)}>{discovering?'Scanning…':inventoryStatus&&!inventoryStatus.ready?'Awaiting eligible inventory':'Discover critical advisories'}</button>} />
     <ModuleError error={error} retry={load}/>
     {notice&&<div className="success-banner" role="status">{notice}</div>}
     <div className="critical-summary-grid">
-      <div className="critical-summary-card"><span>Active cases</span><strong>{items.filter(item=>!['Closed','Not Applicable'].includes(item.status)).length}</strong></div>
-      
+      <div className="critical-summary-card"><span>Active components</span><strong>{activeComponents}</strong></div>
+      <div className="critical-summary-card"><span>Highly exploited components</span><strong>{highlyExploited}</strong></div>
+      <div className="critical-summary-card"><span>High CVSS components (≥ 9.0)</span><strong>{highCvss}</strong></div>
       <div className="critical-summary-card"><span>Under investigation</span><strong>{awaiting}</strong></div>
       <div className="critical-summary-card"><span>Resolved / closed</span><strong>{resolved}</strong></div>
     </div>
+    <p className="module-description">Dashboard rows are deduplicated by component: only the CVE with the highest CVSS score is shown for each component. All underlying CVE case records remain stored; this dashboard view displays only the highest-scoring record per component. “Highly exploited” requires confirmed exploitation (CISA KEV or vendor confirmation); EPSS and public exploit availability are not treated as proof of exploitation.</p>
 
-    <p className="module-description">Cases are created automatically when a threat-feed advisory matches a component explicitly marked SaaS or On-premise in Product Inventory. CVSS does not control eligibility; team and SPOC ownership comes from inventory.</p>
+    <p className="module-description">Cases are created automatically when a threat-feed advisory matches eligible SaaS or On-premise inventory and meets the configured reported-severity and CVSS threshold. Team and SPOC ownership comes from inventory.</p>
     {inventoryStatus&&!inventoryStatus.ready&&<div className="module-empty" role="status">No eligible inventory components found. Add a component with deployment type SaaS, On-premise or Both to enable Critical Advisory Management. Components marked None remain in Product Inventory but are excluded here.</div>}
     {inventoryStatus&&inventoryStatus.ready&&items.length===0&&<div className="module-empty" role="status">{inventoryStatus.feedAdvisoryCount===0?'Eligible inventory is present, but the normal threat-feed collection currently contains no advisory records. Check the Threat Intelligence feed refresh status.':'Found '+inventoryStatus.eligibleInventoryCount+' eligible inventory component(s) and '+inventoryStatus.feedAdvisoryCount+' feed advisory record(s), but no matching critical cases are available. Check component names / aliases against the normal threat-feed records, then use Discover critical advisories to compare them.'}</div>}
 
-    <Card title="Critical cases" description="Cases and deployment assessments are visible according to eligible inventory ownership.">
+    <Card title="Critical cases" description="One row per component, showing its highest-CVSS CVE. Deployment assessments remain visible according to eligible inventory ownership.">
       <div className="critical-case-filters">
         <Field label="Search CVE / component / product"><input value={searchTerm} onChange={e=>setSearchTerm(e.target.value)} placeholder="Search critical cases"/></Field>
         <Field label="Team"><select value={filterTeamId} onChange={e=>setFilterTeamId(e.target.value)}><option value="">All teams</option>{teams.map(team=><option key={team.id} value={team.id}>{team.name}</option>)}</select></Field>
@@ -2394,8 +2422,8 @@ function CriticalAdvisoryPage({ user }) {
           {key:'component',label:'Component'},
           {key:'reportedAt',label:'Reported date',render:item=>dateLabel(item.reportedAt||item.t0At||item.createdAt).split(',')[0]},
           {key:'cvss',label:'CVSS',render:item=>item.cvss==null?'—':<strong>{Number(item.cvss).toFixed(1)}</strong>},
+          {key:'riskIndicators',label:'Risk indicators',render:item=><span className="critical-risk-indicators">{(item.kev===true||item.vendorExploited===true)&&<StatusTag value="Highly Exploited"/>}{item.cvss!==null&&item.cvss!==undefined&&Number(item.cvss)>=9&&<StatusTag value="High CVSS"/>}{!(item.kev===true||item.vendorExploited===true)&&!(item.cvss!==null&&item.cvss!==undefined&&Number(item.cvss)>=9)&&<span className="module-muted">—</span>}</span>},
           {key:'epss',label:'EPSS',render:item=>item.epss==null?'—':(Number(item.epss)*100).toFixed(1)+'%'},
-          {key:'highExploitability',label:'Exploitability',render:item=><StatusTag value={item.highExploitability?'High':'Low'}/>},
           {key:'teamId',label:'Team',render:item=>(item.teamIds||[]).map(teamName).join(', ')||teamName(item.teamId)},
           {key:'assignedTo',label:'Assigned SPOC',render:item=>(item.deploymentTracks||[]).map(track=>{const person=users.find(row=>String(row.id)===String(track.assignedTo));return person?.displayName||person?.username||'';}).filter(Boolean).join(', ')||'Unassigned'},
           {key:'deployment',label:'Deployment'},

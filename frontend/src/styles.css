@@ -764,11 +764,12 @@ html[data-theme="dark"] .latest-findings-tools .legacy-link-button:hover{
 
 
 /* Critical Advisory Management */
-.critical-summary-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:0 0 16px}
+.critical-summary-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin:0 0 16px}
 .critical-summary-card{display:flex;flex-direction:column;gap:8px;padding:16px;border:1px solid var(--line);border-radius:12px;background:var(--panel)}
 .critical-summary-card span,.critical-detail-grid span{color:var(--muted);font-size:12px}
 .critical-summary-card strong{font-size:26px;font-variant-numeric:tabular-nums}
 .critical-summary-card .critical-number,.critical-overdue{color:#dc2626}
+.critical-risk-indicators{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
 .critical-case-link{padding:0;border:0;background:none;color:var(--accent);font:inherit;font-weight:700;cursor:pointer}
 .critical-case-link:hover{text-decoration:underline}
 .critical-due-label{display:block;margin-top:4px;color:var(--muted);font-size:11px}
