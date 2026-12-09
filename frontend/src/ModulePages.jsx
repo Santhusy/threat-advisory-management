@@ -299,7 +299,7 @@ function InventoryPage({ user }) {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [editing, setEditing] = useState(null);
-  const [form, setForm] = useState({ productId: "", component: "", version: "", usedFor: "", environment: "", deployment: "" });
+  const [form, setForm] = useState({ productId: "", component: "", version: "", usedFor: "", environment: "", deployment: "", saasTeamId: "", saasSpocId: "", onPremTeamId: "", onPremSpocId: "" });
   const [upload, setUpload] = useState({ productId: "", file: null });
   const [uploadBusy, setUploadBusy] = useState(false);
   const [uploadKey, setUploadKey] = useState(0);
@@ -357,7 +357,7 @@ function InventoryPage({ user }) {
     setEditing(item?.id || "new");
     const product = item?.productId || data.products.find(p => p.name === item?.product)?.id || "";
     const deployment = item ? (item.deployment || (item.scope === "onprem" || /on.?prem/i.test(item.environment || "") ? "On-premise" : "SaaS")) : "";
-    setForm({ productId: product, component: item?.component || "", version: item?.version || "", usedFor: item?.usedFor || "", environment: item?.environment || "", deployment });
+    setForm({ productId: product, component: item?.component || "", version: item?.version || "", usedFor: item?.usedFor || "", environment: item?.environment || "", deployment, saasTeamId: item?.saasTeamId || item?.teamId || "", saasSpocId: item?.saasSpocId || item?.spocId || "", onPremTeamId: item?.onPremTeamId || item?.teamId || "", onPremSpocId: item?.onPremSpocId || item?.spocId || "" });
     setError(""); setNotice("");
   }
   async function save(event) {
@@ -441,12 +441,20 @@ function InventoryPage({ user }) {
       </Card>
       {editing && <Card title={editing === "new" ? "Add inventory component" : "Edit inventory component"} description="Product team and SPOC ownership are applied by the backend.">
         <form className="module-form" onSubmit={save}>
-          <Field label="Product"><select required value={form.productId} onChange={e => setForm({ ...form, productId: e.target.value })}><option value="">Select product</option>{data.products.filter(p => p.status !== "Inactive").map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></Field>
+          <Field label="Product"><select required value={form.productId} onChange={e => { const product=data.products.find(p=>p.id===e.target.value); setForm({ ...form, productId: e.target.value, saasTeamId: product?.teamId || "", saasSpocId: product?.spocId || "", onPremTeamId: product?.teamId || "", onPremSpocId: product?.spocId || "" }); }}><option value="">Select product</option>{data.products.filter(p => p.status !== "Inactive").map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></Field>
           <Field label="Component name"><input required value={form.component} onChange={e => setForm({ ...form, component: e.target.value })} /></Field>
           <Field label="Version"><input value={form.version} onChange={e => setForm({ ...form, version: e.target.value })} /></Field>
           <Field label="Used for"><input value={form.usedFor} onChange={e => setForm({ ...form, usedFor: e.target.value })} /></Field>
           <Field label="Environment"><input placeholder="Production, UAT, Development…" value={form.environment} onChange={e => setForm({ ...form, environment: e.target.value })} /></Field>
           <Field label="Deployment type"><select required value={form.deployment} onChange={e => setForm({ ...form, deployment: e.target.value })}><option value="">Select deployment</option><option value="SaaS">SaaS</option><option value="On-premise">On-premise</option><option value="Both">Both</option></select></Field>
+          {form.deployment === "Both" && <>
+            <div className="field-wide"><strong>SaaS ownership</strong><div className="table-sub">Choose the team and SPOC responsible for the SaaS deployment.</div></div>
+            <Field label="SaaS team"><select required value={form.saasTeamId} onChange={e => setForm({ ...form, saasTeamId: e.target.value, saasSpocId: "" })}><option value="">Select team</option>{data.teams.map(team => <option key={team.id} value={team.id}>{team.name}</option>)}</select></Field>
+            <Field label="SaaS SPOC"><select required value={form.saasSpocId} onChange={e => setForm({ ...form, saasSpocId: e.target.value })}><option value="">Select SPOC</option>{data.users.filter(person => person.active !== false && (person.teamIds || []).map(String).includes(String(form.saasTeamId))).map(person => <option key={person.id} value={person.id}>{person.displayName || person.username}</option>)}</select></Field>
+            <div className="field-wide"><strong>On-premise ownership</strong><div className="table-sub">Choose the team and SPOC responsible for the On-premise deployment.</div></div>
+            <Field label="On-premise team"><select required value={form.onPremTeamId} onChange={e => setForm({ ...form, onPremTeamId: e.target.value, onPremSpocId: "" })}><option value="">Select team</option>{data.teams.map(team => <option key={team.id} value={team.id}>{team.name}</option>)}</select></Field>
+            <Field label="On-premise SPOC"><select required value={form.onPremSpocId} onChange={e => setForm({ ...form, onPremSpocId: e.target.value })}><option value="">Select SPOC</option>{data.users.filter(person => person.active !== false && (person.teamIds || []).map(String).includes(String(form.onPremTeamId))).map(person => <option key={person.id} value={person.id}>{person.displayName || person.username}</option>)}</select></Field>
+          </>}
           <div className="field-wide"><FormActions busy={busy} onCancel={() => setEditing(null)} /></div>
         </form>
       </Card>}
