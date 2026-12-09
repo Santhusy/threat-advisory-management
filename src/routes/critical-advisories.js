@@ -195,6 +195,7 @@ function visibleToUser(item, user, isCrossTeamUser, userTeamSet) {
 
 
 function publicProductLine(item){const rows=(item.products||[]).map(p=>[p.product,p.version,p.deployment].filter(Boolean).join(' '));return rows.length?[...new Set(rows)].join('; '):[item.affectedVersions,item.deployment].filter(Boolean).join(' ')}
+function playbookDate(value){const d=new Date(value);if(Number.isNaN(d.getTime()))return '';return String(d.getUTCMonth()+1).padStart(2,'0')+'/'+String(d.getUTCDate()).padStart(2,'0')+'/'+d.getUTCFullYear()}
 function makeAdvisoryDraft(item,status,payload,now){
  if(!PUBLICATION_STATUSES.includes(status))throw new Error('Select a valid public advisory status.');
  const product=publicProductLine(item)||'Product under investigation',versions=text(payload.affectedProductsVersions||item.affectedVersions)||'Under investigation';
@@ -206,7 +207,7 @@ function makeAdvisoryDraft(item,status,payload,now){
  'Fix Available (On-premise)':(item.component||'The affected component')+' in '+product+' versions '+versions+' is affected. A fixed version is available. Customers have been sent upgrade instructions by email.',
  'Customer action required (On-premise)':'The customer-managed component requires customer action. Please follow the upgrade instructions sent to on-premise customers.'
  };
- return {advisoryId:item.publicAdvisoryId,cve:item.cve,shortenedDescription:text(payload.shortenedDescription)||((item.component||'Component')+': '+text(payload.flawType||'security vulnerability')),status,severity:String(item.cvss)+' - Critical',products:text(payload.products)||product,issueDate:item.publication?.issueDate||item.createdAt,updatedOn:now,explanation:text(payload.explanation)||explanations[status],affectedProductsVersions:versions,fixedVersion:text(payload.fixedVersion||(status==='Resolved (Cloud)'?item.fixedVersionCloud:item.fixedVersionOnPrem)),customerAction:text(payload.customerAction)||(status==='Resolved (Cloud)'?'None. No customer action required.':status==='Under Investigation'?'None at this time':status==='Not Affected'?'None.':'Follow the published upgrade instructions.'),workaround:text(payload.workaround??item.workaround)||'None',reference:text(payload.reference)||'https://www.cve.org/CVERecord?id='+encodeURIComponent(item.cve)+' ; https://nvd.nist.gov/vuln/detail/'+encodeURIComponent(item.cve),contact:'security-advisories@42gears.com',draftedAt:now,draftedBy:''};
+ return {advisoryId:item.publicAdvisoryId,cve:item.cve,deploymentScope:['Cloud','On-premise','Both'].includes(payload.deploymentScope)?payload.deploymentScope:item.deployment,shortenedDescription:text(payload.shortenedDescription)||((item.component||'Component')+': '+text(payload.flawType||'security vulnerability')),status,severity:String(item.cvss)+' - Critical',products:text(payload.products)||product,issueDate:item.publication?.issueDate||playbookDate(item.createdAt||now),updatedOn:playbookDate(now),explanation:text(payload.explanation)||explanations[status],affectedProductsVersions:versions,fixedVersion:text(payload.fixedVersion||(status==='Resolved (Cloud)'?item.fixedVersionCloud:item.fixedVersionOnPrem)),customerAction:text(payload.customerAction)||(status==='Resolved (Cloud)'?'None. No customer action required.':status==='Under Investigation'?'None at this time':status==='Not Affected'?'None.':'Follow the published upgrade instructions.'),workaround:text(payload.workaround??item.workaround)||'None',reference:text(payload.reference)||'https://www.cve.org/CVERecord?id='+encodeURIComponent(item.cve)+' ; https://nvd.nist.gov/vuln/detail/'+encodeURIComponent(item.cve),contact:'security-advisories@42gears.com',draftedAt:now,draftedBy:''};
 }
 function approvalIsApproved(item,type,role){const a=type==='advisory'?item.publication?.approvals:item.onPremEmail?.approvals;return a?.[role]?.decision==='Approved'}
 function allApprovalsApproved(item,type){const roles=type==='advisory'?ADVISORY_REVIEWERS:EMAIL_REVIEWERS;return roles.every(role=>approvalIsApproved(item,type,role))}
@@ -247,6 +248,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
         if (payload.deployment==='Cloud'||payload.deployment==='Both') item.cloudStatus='Under Investigation';
         if (payload.deployment==='On-premise'||payload.deployment==='Both') item.onPremStatus='Under Investigation';
       }
+      if (payload.onPremComponentType && ['bundled','customer-managed'].includes(payload.onPremComponentType)) item.onPremComponentType=payload.onPremComponentType;
       if (payload.internalNotes) item.internalNotes=text(payload.internalNotes).slice(0,10000);
       saveDb();
       return send(res,201,{ok:true,item});
@@ -270,6 +272,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
    if(req.method==='POST'&&action==='advisory-draft'){
     if(!requireRole(a,res,['admin','analyst']))return true;
     const payload=await body(req),status=text(payload.status);
+    item.publicAdvisoryId=item.publicAdvisoryId||nextPublicAdvisoryId(db,new Date());
     if(status==='Under Investigation'&&!['Confirmed used','Affected'].includes(item.impactStatus))return send(res,409,{error:'Engineering must confirm component usage before drafting an Under Investigation advisory.'});
     if(status==='Affected'&&!['Affected','Confirmed used'].includes(item.impactStatus))return send(res,409,{error:'Confirm affected status with Engineering first.'});
     if(status==='Not Affected'&&!['Not Affected','Not used'].includes(item.impactStatus))return send(res,409,{error:'Record Engineering’s Not Affected / Not used assessment first.'});
@@ -304,6 +307,11 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
     if(!item.publication)return send(res,409,{error:'Create the advisory draft first.'});
     if(!allApprovalsApproved(item,'advisory'))return send(res,409,{error:'Product Owner and Marketing approvals are required before publication.'});
     item.publication.published=true;item.publication.publishedAt=new Date().toISOString();item.publication.updatedOn=item.publication.publishedAt;item.status=item.publication.status;
+    const scope=item.publication.deploymentScope||item.deployment;
+    if(item.publication.status==='Under Investigation'||item.publication.status==='Affected'||item.publication.status==='Not Affected'){
+      if(['Cloud','Both'].includes(scope))item.cloudStatus=item.publication.status;
+      if(['On-premise','Both'].includes(scope))item.onPremStatus=item.publication.status;
+    }
     if(item.publication.status==='Resolved (Cloud)')item.cloudStatus='Resolved (Cloud)';
     if(['Fix Available (On-premise)','Customer action required (On-premise)'].includes(item.publication.status))item.onPremStatus=item.publication.status;
     item.updatedAt=item.publication.publishedAt;item.events.unshift({id:crypto.randomUUID(),type:'Advisory published',message:item.publication.status+' · '+item.publicAdvisoryId,createdAt:item.updatedAt,actor:a.user.displayName||a.user.username||a.user.id});saveDb();return send(res,200,{ok:true,item});
