@@ -2181,7 +2181,7 @@ function CriticalAdvisoryPage({ user }) {
     setDiscovering(true);setError('');setNotice('');
     try {
       const result=await api('/api/critical-advisories/discover',{method:'POST',body:{}});
-      setNotice('Scanned '+result.scanned+' qualifying advisory record(s): '+result.created+' new case(s), '+result.existing+' already tracked.');
+      setNotice('Scanned '+result.scanned+' qualifying advisory record(s): '+result.created+' new case(s), '+(result.updated||0)+' refreshed, '+result.existing+' already tracked.');
       await load();
     } catch(requestError) { setError(shortError(requestError)); }
     finally { setDiscovering(false); }
