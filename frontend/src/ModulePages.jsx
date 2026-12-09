@@ -2080,6 +2080,7 @@ function AdministrationPage({ user, initialTab = "users" }) {
         {loading ? <ModuleLoading /> : <DataTable columns={[
           { key: "name", label: "Team", render: row => <strong>{row.name}</strong> },
           { key: "description", label: "Description" },
+          { key: "criticalAdvisoryAccess", label: "Critical Advisory", render: row => <StatusTag value={row.criticalAdvisoryAccess === true ? "Enabled" : "Disabled"} /> },
           { key: "members", label: "Members", render: row => users.filter(item => (item.teamIds || []).includes(row.id)).length },
           { key: "actions", label: "Actions", render: row => <div className="table-actions"><button className="text-button" type="button" onClick={() => editTeam(row)}>Edit</button><button className="text-button danger-text" type="button" onClick={() => removeTeam(row)}>Remove</button></div> }
         ]} rows={teams} empty="No teams found." />}
