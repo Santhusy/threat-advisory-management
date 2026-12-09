@@ -731,9 +731,8 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
     }
     if(migrated)saveDb();
     const crossTeam=isCrossTeamUser(a.user),allowed=new Set([...userTeamSet(a.user)].map(String).filter(teamId=>criticalAdvisoryTeamEntitled(teamId,teams)));
-    const riskConfig=db.criticalAdvisoryRiskPrioritization||{cvssThreshold:9,severity:'Critical'};
-    const threshold=Number(riskConfig.cvssThreshold??9);
-    const items = (db.criticalAdvisories || []).filter(item => isEligibleCriticalCase(item,db) && isCriticalRiskEligible(item,riskConfig) && visibleToUser(item,a.user,isCrossTeamUser,userTeamSet,teams,db)).map(item=>{
+    // Inventory deployment scope controls module eligibility. Risk prioritization scores cases inside the module; it must not hide SaaS / On-premises inventory matches based on CVSS.
+    const items = (db.criticalAdvisories || []).filter(item => isEligibleCriticalCase(item,db) && visibleToUser(item,a.user,isCrossTeamUser,userTeamSet,teams,db)).map(item=>{
       const sourceUrl=criticalAdvisorySourceUrl(item,db.advisories||[]);
       if(crossTeam)return {...item,sourceUrl,assignedToName:users.find(person=>person.id===item.assignedTo)?.displayName||users.find(person=>person.id===item.assignedTo)?.username||''};
       const tracks=(item.deploymentTracks||[]).filter(track=>allowed.has(String(track.teamId||'')));
