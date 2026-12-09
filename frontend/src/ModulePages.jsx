@@ -2330,7 +2330,10 @@ function CriticalAdvisoryPage({ user }) {
           {key:'epss',label:'EPSS',render:item=>item.epss==null?'—':(Number(item.epss)*100).toFixed(1)+'%'},
           {key:'highExploitability',label:'Exploitability',render:item=><StatusTag value={item.highExploitability?'High':'Low'}/>},
           {key:'teamId',label:'Team',render:item=>teamName(item.teamId)},
-          {key:'status',label:'Status',render:item=><StatusTag value={item.status}/>},
+          {key:'deployment',label:'Deployment'},
+          {key:'cloudStatus',label:'Cloud status',render:item=>item.cloudStatus||'Not in scope'},
+          {key:'onPremStatus',label:'On-premise status',render:item=>item.onPremStatus||'Not in scope'},
+          {key:'status',label:'Case status',render:item=><StatusTag value={item.status}/>},
           {key:'t0At',label:'T0',render:item=>dateLabel(item.t0At)},
           {key:'next',label:'Next milestone',render:item=>{const step=nextMilestone(item);return step?<span>{step.label}<small className="critical-due-label">{formatDuration(step.dueAt)}</small></span>:'All timed milestones complete';}}
         ]} rows={items}/>}
