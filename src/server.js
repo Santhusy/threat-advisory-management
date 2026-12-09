@@ -674,18 +674,24 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
     teamName:teamById.get(String(row.teamId||''))||'Unassigned',notes:row.notes||''
    }));
 
+   // The remediation chart follows the N/A KPI's current-inventory rule for every status.
+   // Keep historical/orphaned findings in Impact Results, but exclude them from this dashboard chart.
+   // Send component keys so the client can union them across verdict groups without double-counting.
    const groupMap=new Map();
    for(const row of results){
+    const inventoryId=String(row.inventoryItemId||'').trim();
+    if(!inventoryId||!currentInventoryIds.has(inventoryId))continue;
     const teamId=String(row.teamId||'');
     const status=String(row.status||'Open');
     const verdict=String(row.verdict||'Unknown');
     const key=teamId+'|'+status+'|'+verdict;
-    const item=groupMap.get(key)||{teamId,teamName:teamById.get(teamId)||'Unassigned',status,verdict,count:0,componentKeys:new Set()};
-    item.componentKeys.add(componentKey(row));
-    item.count=item.componentKeys.size;
+    const item=groupMap.get(key)||{teamId,teamName:teamById.get(teamId)||'Unassigned',status,verdict,componentKeys:new Set()};
+    item.componentKeys.add('inventory:'+inventoryId);
     groupMap.set(key,item);
    }
-   const teamStatusSummary=[...groupMap.values()].map(({componentKeys,...item})=>item).sort((left,right)=>
+   const teamStatusSummary=[...groupMap.values()].map(({componentKeys,...item})=>({
+    ...item,componentKeys:[...componentKeys],count:componentKeys.size
+   })).sort((left,right)=>
     left.teamName.localeCompare(right.teamName)||left.status.localeCompare(right.status)||left.verdict.localeCompare(right.verdict)
    );
 
