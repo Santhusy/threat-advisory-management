@@ -386,7 +386,7 @@ test('critical advisory matching reuses normal impact scanner aliases for Both i
 test('feed refresh completion triggers discovery against the persisted normal advisory collection',()=>{
  const source=fs.readFileSync('src/server.js','utf8');
  const finishStart=source.indexOf('function finishFeedRefreshStatus');
- const finishEnd=source.indexOf('\\n',finishStart);
+ const finishEnd=source.indexOf('\n',finishStart);
  assert.ok(finishStart>=0&&finishEnd>finishStart,'feed refresh completion handler should exist');
  assert.match(source.slice(finishStart,finishEnd),/synchronizeCriticalAdvisoriesFromFeed/);
  assert.match(source,/function synchronizeCriticalAdvisoriesFromFeed/);
