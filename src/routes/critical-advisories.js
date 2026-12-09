@@ -540,12 +540,13 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
         item.events.unshift({id:crypto.randomUUID(),type:'Public advisory draft edited',message:'Public advisory draft content edited and saved.',teamId:track.teamId,createdAt:now,actor});
       }else if(workflowAction[2]==='stage'){
         const stage=String(payload.status||'');
-        const allowed=['Under Investigation','Affected','Not Affected','Resolved (Cloud)','Fix Available (On-premise)'];
+        const allowed=['Under Investigation','Affected','Not Affected','Resolved (Cloud)','Fix Available (On-premise)','Resolved'];
         if(!allowed.includes(stage))return send(res,400,{error:'Select a valid advisory lifecycle stage.'});
         if(stage==='Resolved (Cloud)'&&track.deployment!=='SaaS')return send(res,409,{error:'Cloud resolution applies only to the SaaS track.'});
         if(stage==='Fix Available (On-premise)'&&track.deployment!=='On-premise')return send(res,409,{error:'On-premises fix availability applies only to the On-premises track.'});
         if(stage==='Resolved (Cloud)'&&!String(payload.fixedVersion||track.fixedVersion||'').trim())return send(res,409,{error:'Record the verified SaaS fixed version first.'});
         if(stage==='Fix Available (On-premise)'&&!String(payload.fixedVersion||track.fixedVersion||'').trim())return send(res,409,{error:'Record the tested On-premises fixed version first.'});
+        if(stage==='Resolved'&&track.impactStatus==='Affected'&&!String(payload.fixedVersion||track.fixedVersion||'').trim())return send(res,409,{error:'Record the verified fixed version before resolving an affected deployment.'});
         track.status=stage;track.impactStatus=stage==='Not Affected'?'Not Affected':stage==='Affected'?'Affected':track.impactStatus;
         if(payload.fixedVersion!==undefined)track.fixedVersion=String(payload.fixedVersion).slice(0,200);
         if(payload.fixedComponentVersion!==undefined)track.fixedComponentVersion=String(payload.fixedComponentVersion).slice(0,200);
