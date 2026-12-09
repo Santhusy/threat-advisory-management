@@ -525,6 +525,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
         milestone.completedAt=new Date().toISOString();
         milestone.completedBy=a.user.displayName||a.user.username||a.user.id;
         milestone.notes=text(payload.notes).slice(0,2000);
+        if(milestone.id.startsWith('kev-weekly-recheck')){const nextDue=nextMondayAtNine(milestone.completedAt,item.clockTimeZone||'Asia/Kolkata');item.milestones.push({...milestone,id:'kev-weekly-recheck-'+nextDue.slice(0,10),dueAt:nextDue,status:'Pending',completedAt:null,completedBy:'',notes:''});}
         item.updatedAt=milestone.completedAt;
         item.events=Array.isArray(item.events)?item.events:[];
         item.events.unshift({id:crypto.randomUUID(),type:'Milestone completed',message:milestone.label,createdAt:milestone.completedAt,actor:milestone.completedBy});
