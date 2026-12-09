@@ -1,7 +1,7 @@
 'use strict';
 
 const { impactIdentityKeys } = require('../services/impact-scanner');
-const { normalizeCriticalProducts, upsertCriticalProduct, buildOnPremEmailDraft, updateManualCommunication } = require('../services/critical-advisory-workflow');
+const { normalizeCriticalProducts, upsertCriticalProduct, buildOnPremEmailDraft, buildPublicAdvisoryStage, updateManualCommunication } = require('../services/critical-advisory-workflow');
 
 const CRITICAL_CVSS = 0; // Advisory eligibility is determined by matching SaaS / On-premise inventory, not CVSS.
 const PUBLICATION_STATUSES = ['Under Investigation','Affected','Not Affected','Resolved (SaaS)','Resolved (Cloud)','Fix Available (On-premise)','Customer action required (On-premise)'];
@@ -555,7 +555,11 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
         item.events.unshift({id:crypto.randomUUID(),type:'On-premise customer communication completed',message:'Customer communication was manually sent and marked complete.',teamId:track.teamId,createdAt:now,actor});
       }
       track.updatedAt=now;item.updatedAt=now;
-      syncParentStatus(item);saveDb();
+      syncParentStatus(item);
+      item.playbookAdvisoryDraft=buildPublicAdvisoryStage({item,tracks:item.deploymentTracks||[],productName:payload.productName||'',now,timeZone:item.clockTimeZone||'Asia/Kolkata',contact:process.env.PUBLIC_ADVISORY_CONTACT||'security-advisories@example.com'});
+      item.playbookAdvisoryDraft.draftedBy=actor;
+      item.publicationStage=item.playbookAdvisoryDraft.status;
+      saveDb();
       const responseItem=isCrossTeamUser(a.user)?item:{...item,deploymentTracks:(item.deploymentTracks||[]).filter(row=>userTeamSet(a.user).has(String(row.teamId||''))),products:(item.products||[]).filter(row=>userTeamSet(a.user).has(String(row.teamId||''))),teamIds:[...userTeamSet(a.user)],events:(item.events||[]).filter(event=>!event.teamId||userTeamSet(a.user).has(String(event.teamId)) )};
       const responseTrack=(responseItem.deploymentTracks||[]).find(row=>row.id===track.id)||track;
       return send(res,200,{ok:true,item:responseItem,track:responseTrack});
