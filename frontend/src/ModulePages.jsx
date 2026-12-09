@@ -2173,7 +2173,7 @@ function CriticalAdvisoryPage({ user }) {
     setPublicationDraft({deploymentScope:selected.publication?.deploymentScope||((selected.deployment==='Both'||selected.deployment==='Cloud')?'Cloud':selected.deployment),shortenedDescription:selected.publication?.shortenedDescription||'',explanation:selected.publication?.explanation||'',affectedProductsVersions:selected.publication?.affectedProductsVersions||selected.affectedVersions||'',fixedVersion:selected.publication?.fixedVersion||'',customerAction:selected.publication?.customerAction||'',workaround:selected.publication?.workaround||selected.workaround||'',impactSummary:''});
     setEmailDraft({affectedVersions:selected.onPremEmail?.affectedVersions||selected.affectedVersions||'',fixedVersion:selected.fixedVersionOnPrem||'',impactSummary:selected.onPremEmail?.impactSummary||'',upgradeSteps:selected.onPremEmail?.upgradeSteps||'',downloadLink:selected.onPremEmail?.downloadLink||'',restartVerification:'',workaround:selected.onPremEmail?.workaround||selected.workaround||'',advisoryUrl:selected.publication?.advisoryId||'',bccRecipients:''});
   },[selectedId]);
-  const overdue=items.filter(item=>(item.milestones||[]).some(step=>!['Completed','Not applicable'].includes(step.status)&&new Date(step.dueAt).getTime()<Date.now())).length;
+  const overdue=items.reduce((total,item)=>total+(item.milestones||[]).filter(step=>!['Completed','Not applicable'].includes(step.status)&&new Date(step.dueAt).getTime()<Date.now()).length,0);
   const awaiting=items.filter(item=>['Impact assessment required','Under Investigation'].includes(item.status)).length;
   const resolved=items.filter(item=>['Closed','Not Applicable','Resolved (Cloud)'].includes(item.status)).length;
 
