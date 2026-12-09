@@ -476,6 +476,11 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
       for (const key of allowedFields) if (payload[key]!==undefined) {
         const value=payload[key];
         if (key==='status' && !ALLOWED_STATUSES.includes(String(value))) return send(res,400,{error:'Invalid critical advisory status.'});
+        if (key==='status' && ['Fix Available (On-premise)','Customer action required (On-premise)'].includes(String(value)) && !item.onPremEmail?.sentAt) return send(res,409,{error:'The approved On-premise customer email must be sent before setting the final customer-facing status.'});
+        if (key==='cloudStatus' && !['Not in scope','Under Investigation','Affected','Mitigated','Resolved (Cloud)'].includes(String(value))) return send(res,400,{error:'Invalid Cloud status.'});
+        if (key==='cloudStatus' && value==='Resolved (Cloud)' && !(item.milestones||[]).some(step=>step.id==='saas-fix'&&step.status==='Completed')) return send(res,409,{error:'Complete the SaaS fix verification milestone before marking Cloud resolved.'});
+        if (key==='onPremStatus' && !['Not in scope','Under Investigation','Affected','Fix Available (On-premise)','Customer action required (On-premise)'].includes(String(value))) return send(res,400,{error:'Invalid On-premise status.'});
+        if (key==='onPremStatus' && ['Fix Available (On-premise)','Customer action required (On-premise)'].includes(String(value)) && !item.onPremEmail?.sentAt) return send(res,409,{error:'The approved On-premise customer email must be sent before setting the final customer-facing status.'});
         if (key==='teamId' && value && !teams.some(team=>String(team.id)===String(value))) return send(res,400,{error:'Selected team does not exist.'});
         if (key==='deployment' && !['Cloud','On-premise','Both','Unknown'].includes(String(value))) return send(res,400,{error:'Invalid deployment scope.'});
         if (key==='onPremComponentType' && !['bundled','customer-managed'].includes(String(value))) return send(res,400,{error:'Invalid On-premise component type.'});
