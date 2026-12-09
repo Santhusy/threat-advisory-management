@@ -2270,6 +2270,11 @@ function CriticalAdvisoryPage({ user }) {
   // "Highly exploited" is reserved for confirmed exploitation signals; EPSS/public exploit availability alone is not proof of exploitation.
   const highlyExploited=componentGroups.filter(group=>group.some(item=>item.kev===true||item.vendorExploited===true)).length;
   const highCvss=componentGroups.filter(group=>group.some(item=>item.cvss!==null&&item.cvss!==undefined&&Number(item.cvss)>=9)).length;
+  const deploymentTracks=items.flatMap(item=>item.deploymentTracks||[]);
+  const affectedDeployments=deploymentTracks.filter(track=>track.impactStatus==='Affected'||track.status==='Affected').length;
+  const pendingEmails=deploymentTracks.filter(track=>track.deployment==='On-premise'&&(track.impactStatus==='Affected'||track.status==='Affected')&&track.communicationStatus!=='Completed').length;
+  const overdueTAT=items.filter(item=>item.playbookAdvisoryDraft?.status==='Under Investigation'&&item.playbookAdvisoryDraft.stage1DueAt&&new Date(item.playbookAdvisoryDraft.stage1DueAt).getTime()<Date.now()).length;
+  const resolvedSaas=deploymentTracks.filter(track=>track.deployment==='SaaS'&&['Resolved','Resolved (Cloud)','Resolved (SaaS)'].includes(track.status)).length;
 
   async function discover() {
     if(inventoryStatus&&!inventoryStatus.ready){setNotice('No eligible SaaS or On-premise inventory is configured. Add an eligible component before discovery.');return;}
@@ -2338,6 +2343,10 @@ function CriticalAdvisoryPage({ user }) {
       <div className="critical-summary-card"><span>High CVSS components (≥ 9.0)</span><strong>{highCvss}</strong></div>
       <div className="critical-summary-card"><span>Under investigation</span><strong>{awaiting}</strong></div>
       <div className="critical-summary-card"><span>Resolved / closed</span><strong>{resolved}</strong></div>
+      <div className="critical-summary-card"><span>Affected deployments</span><strong>{affectedDeployments}</strong></div>
+      <div className="critical-summary-card"><span>On-premise emails pending</span><strong>{pendingEmails}</strong></div>
+      <div className="critical-summary-card"><span>Stage 1 TAT overdue</span><strong>{overdueTAT}</strong></div>
+      <div className="critical-summary-card"><span>SaaS resolved tracks</span><strong>{resolvedSaas}</strong></div>
     </div>
     <p className="module-description">Dashboard rows are deduplicated by component: only the CVE with the highest CVSS score is shown for each component. All underlying CVE case records remain stored; this dashboard view displays only the highest-scoring record per component. “Highly exploited” requires confirmed exploitation (CISA KEV or vendor confirmation); EPSS and public exploit availability are not treated as proof of exploitation.</p>
 
