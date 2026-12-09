@@ -2310,7 +2310,7 @@ function CriticalAdvisoryPage({ user }) {
       <div className="critical-case-filters">
         <Field label="Search CVE / component / product"><input value={searchTerm} onChange={e=>setSearchTerm(e.target.value)} placeholder="Search critical cases"/></Field>
         <Field label="Team"><select value={filterTeamId} onChange={e=>setFilterTeamId(e.target.value)}><option value="">All teams</option>{teams.map(team=><option key={team.id} value={team.id}>{team.name}</option>)}</select></Field>
-        <Field label="Case status"><select value={filterStatus} onChange={e=>setFilterStatus(e.target.value)}><option>All</option>{['Impact assessment required','Open','Under Investigation','Affected','Not Affected','Resolved (Cloud)','Fix Available (On-premise)','Customer action required (On-premise)','Not Applicable','Closed'].map(status=><option key={status}>{status}</option>)}</select></Field>
+        <Field label="Case status"><select value={filterStatus} onChange={e=>setFilterStatus(e.target.value)}><option>All</option>{['Impact assessment required','Open','Under Investigation','Affected','Not Affected','Resolved (SaaS)','Resolved (Cloud)','Fix Available (On-premise)','Customer action required (On-premise)','Not Applicable','Closed'].map(status=><option key={status}>{status}</option>)}</select></Field>
       </div>
       {loading?<ModuleLoading label="Loading critical advisory cases…"/>:<DataTable empty={items.length?"No critical cases match these filters.":"No critical cases yet. Use Discover critical advisories to scan existing threat-feed records."}
         columns={[
@@ -2434,11 +2434,10 @@ function CriticalAdvisoryPage({ user }) {
         </form>
       </Card>}
 
-            <Card title="Engineering assessment" description="SPOC guidance · complete within the 3-hour playbook milestone. Confirm product usage, affected versions, reachability, patch path and ETA. Keep internal investigation details out of public advisory content.">
-        <p className="module-muted">Choose Confirmed used only when Engineering verifies the component is part of the application. Choose Not used to close as Not Applicable. Choose More time required only with a committed ETA; the case remains internal and must be escalated to the Engineering head when the response is overdue.</p>
+            <Card title="Engineering assessment" description="SPOC guidance · confirm product usage, affected versions, reachability and patch path. Keep internal investigation details out of public advisory content.">
+        <p className="module-muted">Choose Confirmed used only when Engineering verifies the component is part of the application. Choose Not used to close as Not Applicable. Choose More time required only when Engineering needs additional time, and record the expected completion date.</p>
         <Field label="Assessment notes" wide><textarea rows="4" value={details[selected.id]??selected.engineeringAssessment??''} onChange={e=>setDetails(current=>({...current,[selected.id]:e.target.value}))} disabled={!canEdit(user)}/></Field>
         <div className="module-form-actions"><button type="button" className="primary-button" disabled={!canEdit(user)||busy} onClick={()=>updateCase({engineeringAssessment:details[selected.id]??selected.engineeringAssessment??'',eventMessage:'Engineering assessment updated.'})}>Save assessment</button></div>
-        <div className="module-form-actions"><button type="button" className="secondary-button" disabled={!canEdit(user)||busy||!selected.approvalAssignments?.engineeringSPOCHead} onClick={escalateEngineering}>Escalate to Engineering head</button><span className="critical-approval-pending">{selected.escalationStatus||'Not escalated'}</span></div>
       </Card>
     </Card>}
   </section>;
