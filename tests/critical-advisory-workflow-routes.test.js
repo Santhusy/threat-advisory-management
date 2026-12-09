@@ -69,6 +69,10 @@ test('SaaS resolution does not close a parent advisory while On-premises remains
  assert.equal(item.status,'Partially Affected');
  assert.equal(item.saasStatus,'Resolved (Cloud)');
  assert.equal(item.onPremStatus,'Affected');
+ const resolved=await harness({db,path:'/api/critical-advisories/case-3/workflow/stage',method:'POST',payload:{deployment:'On-premise',teamId:'team-a',status:'Resolved',fixedVersion:'5.2'}});
+ assert.equal(resolved.status,200);
+ assert.equal(item.onPremStatus,'Resolved');
+ assert.equal(item.status,'Resolved');
 });
 
 test('public advisory draft fields can be edited without an approval or publish action',async()=>{
