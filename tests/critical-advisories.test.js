@@ -74,7 +74,8 @@ test('critical case creation is inventory-driven regardless of CVSS score',()=>{
  assert.equal(result.item.deploymentTracks[0].deployment,'SaaS');
  assert.equal(result.item.deploymentTracks[0].assignedTo,'user-a');
  assert.equal(Object.hasOwn(result.item,'warRoomStatus'),false);
- assert.equal(Object.hasOwn(result.item,'milestones'),false);
+ assert.equal(Object.hasOwn(result.item,'milestones'),true);
+ assert.ok(result.item.milestones.some(step=>step.id==='engineering-assessment'));
 });
 
 test('inventory components marked Both create independent SaaS and On-premise tracks',()=>{
