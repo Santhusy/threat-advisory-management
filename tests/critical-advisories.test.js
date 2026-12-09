@@ -13,8 +13,11 @@ test('critical case creation enforces CVSS 9.0 threshold and matches inventory',
  assert.equal(result.item.teamId,'team-a');
  assert.equal(result.item.assignedTo,'user-a');
  assert.equal(result.item.highExploitability,true);
- assert.equal(result.item.warRoomStatus,'Required');
- assert.equal(result.item.milestones.length,8);
+ assert.equal(result.item.deploymentTracks.length,1);
+ assert.equal(result.item.deploymentTracks[0].deployment,'SaaS');
+ assert.equal(result.item.deploymentTracks[0].assignedTo,'user-a');
+ assert.equal(Object.hasOwn(result.item,'warRoomStatus'),false);
+ assert.equal(Object.hasOwn(result.item,'milestones'),false);
 });
 
 test('critical case creation is idempotent by CVE',()=>{
@@ -158,8 +161,8 @@ test('automatic discovery refreshes existing EPSS and KEV data and upgrades the 
  const initial={cve:'CVE-2026-9000',component:'Node.js',cvss:9.8,epss:0.02,kev:false,deployment:'Cloud'};
  const created=createCriticalCase({advisory:initial,db,crypto});
  assert.equal(created.item.highExploitability,false);
- assert.equal(created.item.responsePath,'Standard response (P2 priority; no war room)');
- assert.equal(created.item.warRoomStatus,'Not required');
+ assert.equal(created.item.responsePath,'Standard response (P2 priority)');
+ assert.equal(Object.hasOwn(created.item,'warRoomStatus'),false);
  db.advisories=[{...initial,epss:'45%',kev:true}];
  db.inventory.push({id:'inv-onprem',product:'SureMDM On-premise',component:'Node.js',version:'20.1',scope:'onprem',teamId:'team-onprem'});
  const refreshed=discoverCriticalCases({db,crypto});
@@ -168,10 +171,12 @@ test('automatic discovery refreshes existing EPSS and KEV data and upgrades the 
  assert.equal(created.item.kev,true);
  assert.equal(created.item.highExploitability,true);
  assert.equal(created.item.responsePath,'Full critical response');
- assert.equal(created.item.warRoomStatus,'Required');
+ assert.equal(Object.hasOwn(created.item,'warRoomStatus'),false);
  assert.equal(created.item.deployment,'Both');
+ assert.deepEqual(created.item.deploymentTracks.map(track=>track.deployment).sort(),['On-premise','SaaS']);
+ assert.ok(created.item.deploymentTracks.some(track=>track.deployment==='On-premise'&&track.teamId==='team-onprem'));
  assert.ok(created.item.products.some(product=>product.inventoryItemId==='inv-onprem'));
- assert.equal(created.item.milestones.find(step=>step.id==='low-exploitability-fix').status,'Not applicable');
+ assert.equal(Object.hasOwn(created.item,'milestones'),false);
 });
 
 test('public advisory sequence honors the administrator-seeded last issued number',()=>{
@@ -214,10 +219,9 @@ test('On-premise customer email requires four distinct reviewers and ART review'
  assert.equal(onPremEmailReadyToSend({onPremEmail:{approvals},approvalAssignments:assignments}),false);
 });
 
-test('Cloud resolution uses the matching high- or low-exploitability fix milestone',()=>{
- assert.equal(cloudFixMilestoneComplete({responsePath:'Standard response (P2 priority; no war room)',milestones:[{id:'low-exploitability-fix',status:'Completed'}]}),true);
- assert.equal(cloudFixMilestoneComplete({responsePath:'Full critical response',milestones:[{id:'low-exploitability-fix',status:'Completed'}]}),false);
- assert.equal(cloudFixMilestoneComplete({responsePath:'Full critical response',milestones:[{id:'saas-fix',status:'Completed'}]}),true);
+test('SaaS resolution requires a recorded fixed version, not a Critical Clock milestone',()=>{
+ assert.equal(cloudFixMilestoneComplete({fixedVersionCloud:'2.4.1'}),true);
+ assert.equal(cloudFixMilestoneComplete({fixedVersionCloud:''}),false);
 });
 
 
