@@ -181,7 +181,7 @@ function createCriticalCase({ advisory={}, db={}, user={}, crypto, timeZone='Asi
   const hasSaasInventory=productEntries.some(entry=>entry.deployment==='SaaS');
   const hasOnPremInventory=productEntries.some(entry=>entry.deployment==='On-premise');
   const derivedDeployment=hasSaasInventory&&hasOnPremInventory?'Both':hasSaasInventory?'SaaS':hasOnPremInventory?'On-premise':'Unknown';
-  const deploymentTracks=[...new Map(productEntries.map(row=>[row.deployment+'::'+row.teamId,{deployment:row.deployment,teamId:row.teamId,assignedTo:row.spocId||'',inventoryItemIds:[],products:[],impactStatus:'Suspected',assessmentStatus:'Pending',status:'Under Investigation',affectedVersions:'',fixedVersion:'',workaround:'',engineeringAssessment:'',updatedAt:now}])).values()].map(track=>{
+  const deploymentTracks=[...new Map(productEntries.map(row=>[row.deployment+'::'+row.teamId,{deployment:row.deployment,teamId:row.teamId,assignedTo:row.spocId||'',inventoryItemIds:[],products:[],impactStatus:'Suspected',assessmentStatus:'Pending',status:'Under Investigation',affectedVersions:'',fixedVersion:'',workaround:'',engineeringAssessment:'',engineeringEta:'',updatedAt:now}])).values()].map(track=>{
     const rows=productEntries.filter(row=>row.deployment===track.deployment&&String(row.teamId)===String(track.teamId));
     track.inventoryItemIds=rows.map(row=>row.inventoryItemId).filter(Boolean);
     track.products=rows.map(row=>({...row}));
@@ -318,7 +318,7 @@ function refreshCriticalCase(existing,advisory,{db,crypto,timeZone='Asia/Kolkata
   for(const [key,group] of ownershipGroups){
     let track=existing.deploymentTracks.find(row=>(row.id===key)||(row.deployment===group.scope&&String(row.teamId||'')===group.teamId));
     if(!track){
-      track={id:key,deployment:group.scope,teamId:group.teamId,assignedTo:group.rows.find(row=>row.spocId)?.spocId||'',inventoryItemIds:[],products:[],impactStatus:'Suspected',assessmentStatus:'Pending',status:'Under Investigation',affectedVersions:'',fixedVersion:'',workaround:'',engineeringAssessment:'',updatedAt:now};
+      track={id:key,deployment:group.scope,teamId:group.teamId,assignedTo:group.rows.find(row=>row.spocId)?.spocId||'',inventoryItemIds:[],products:[],impactStatus:'Suspected',assessmentStatus:'Pending',status:'Under Investigation',affectedVersions:'',fixedVersion:'',workaround:'',engineeringAssessment:'',engineeringEta:'',updatedAt:now};
       existing.deploymentTracks.push(track);changed=true;
     }
     track.id=key;track.deployment=group.scope;track.teamId=group.teamId;
@@ -546,7 +546,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
     }
     if(!track)return send(res,404,{error:'This deployment track does not exist.'});
     if(!isCrossTeamUser(a.user)&&!userTeamSet(a.user).has(String(track.teamId||'')))return send(res,403,{error:'You can only update deployment tracks assigned to your team.'});
-    const allowed=['impactStatus','status','affectedVersions','reachable','patchPath','fixedVersion','workaround','engineeringAssessment'];
+    const allowed=['impactStatus','status','affectedVersions','reachable','patchPath','fixedVersion','workaround','engineeringAssessment','engineeringEta'];
     for(const key of allowed)if(payload[key]!==undefined){const value=payload[key];
       if(key==='teamId'&&value&&!teams.some(team=>String(team.id)===String(value)))return send(res,400,{error:'Selected team does not exist.'});
       if(key==='teamId'&&value&&!isCrossTeamUser(a.user)&&!userTeamSet(a.user).has(String(value)))return send(res,403,{error:'You can only assign a deployment to your assigned team.'});
