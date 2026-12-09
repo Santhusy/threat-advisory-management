@@ -167,7 +167,7 @@ function createCriticalCase({ advisory={}, db={}, user={}, crypto, timeZone='Asi
     id:crypto.randomUUID(),
     cve,
     advisoryId:text(advisory.id || advisory.advisoryId || cve),
-    publicAdvisoryId:nextPublicAdvisoryId(db,new Date(now),timeZone),
+    publicAdvisoryId:'',
     title:text(advisory.title || advisory.description || advisory.shortDescription || cve),
     component:text(advisory.component || advisory.packageName || advisory.product || ''),
     vendor:text(advisory.vendor || ''),
