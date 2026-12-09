@@ -145,7 +145,7 @@ function SystemHealthPage() {
 
   return <section className="legacy-module-page">
     <PageHeading eyebrow="PLATFORM OPERATIONS" title="System Health" description="Operational status for the application, database, feeds and background processing."
-      actions={<button className="primary-button" type="button" onClick={() => load(true)} disabled={refreshing}>{refreshing ? "Refreshing…" : "Refresh now"}</button>} />
+      actions={<button className="primary-button" type="button" onClick={() => load(true)} disabled={refreshing}>{refreshing ? "Refreshing…" : "Refresh now"}</button></>} />
     <ModuleError error={error} retry={() => load(false)} />
     {loading && !health ? <ModuleLoading label="Checking platform health…" /> : <>
       {health && <div className="legacy-kpi-grid">
@@ -2188,6 +2188,22 @@ function CriticalAdvisoryPage({ user }) {
   const [discovering,setDiscovering]=useState(false);
   const [error,setError]=useState('');
   const [notice,setNotice]=useState('');
+  const [showConfiguration,setShowConfiguration]=useState(false);
+  const [catalogProducts,setCatalogProducts]=useState([]);
+  const [catalogName,setCatalogName]=useState('');
+  const [catalogBusy,setCatalogBusy]=useState(false);
+  const [selectedCase,setSelectedCase]=useState(null);
+  const [workflowTrack,setWorkflowTrack]=useState(null);
+  const [workflowForm,setWorkflowForm]=useState({status:'Under Investigation',fixedVersion:'',affectedVersions:'',impactSummary:'',workaround:'',downloadLink:'',productName:'',restartVerification:'',evidence:'',comments:''});
+  const [emailDraft,setEmailDraft]=useState(null);
+  const loadCatalog=useCallback(async()=>{try{const result=await api('/api/critical-advisory-products');setCatalogProducts(result.products||[]);}catch(requestError){setError('Unable to load Critical Advisory Product Management: '+shortError(requestError));}},[]);
+  useEffect(()=>{void loadCatalog();},[loadCatalog]);
+  async function saveCatalogProduct(event){event.preventDefault();if(!catalogName.trim())return;setCatalogBusy(true);setError('');try{await api('/api/critical-advisory-products',{method:'POST',body:{name:catalogName.trim()}});setCatalogName('');setNotice('Critical Advisory product added.');await loadCatalog();}catch(requestError){setError(shortError(requestError));}finally{setCatalogBusy(false);}}
+  async function deactivateCatalogProduct(product){if(!window.confirm('Deactivate '+product.name+' from the Critical Advisory product catalogue?'))return;try{await api('/api/critical-advisory-products/'+encodeURIComponent(product.id),{method:'DELETE'});setNotice('Product deactivated. Existing advisory history is retained.');await loadCatalog();}catch(requestError){setError(shortError(requestError));}}
+  function openWorkflow(item,track){if(!track)return;setSelectedCase(item);setWorkflowTrack(track);setWorkflowForm({status:track.status||'Under Investigation',fixedVersion:track.fixedVersion||'',affectedVersions:track.affectedVersions||'',impactSummary:track.impactSummary||'',workaround:track.workaround||'',downloadLink:'',productName:(track.products||[]).map(row=>row.product).find(Boolean)||'',restartVerification:'',evidence:'',comments:''});setEmailDraft(track.communicationDraft||null);}
+  async function updateWorkflowStage(){if(!selectedCase||!workflowTrack)return;try{const result=await api('/api/critical-advisories/'+selectedCase.id+'/workflow/stage',{method:'POST',body:{deployment:workflowTrack.deployment,teamId:workflowTrack.teamId,status:workflowForm.status,fixedVersion:workflowForm.fixedVersion,affectedVersions:workflowForm.affectedVersions,workaround:workflowForm.workaround}});setSelectedCase(result.item);setWorkflowTrack(result.track);setNotice('Deployment workflow stage updated.');await load();}catch(requestError){setError(shortError(requestError));}}
+  async function generateOnPremDraft(){if(!selectedCase||!workflowTrack)return;try{const result=await api('/api/critical-advisories/'+selectedCase.id+'/workflow/email-draft',{method:'POST',body:{deployment:workflowTrack.deployment,teamId:workflowTrack.teamId,productName:workflowForm.productName,affectedVersions:workflowForm.affectedVersions,fixedVersion:workflowForm.fixedVersion,impactSummary:workflowForm.impactSummary,downloadLink:workflowForm.downloadLink,workaround:workflowForm.workaround,restartVerification:workflowForm.restartVerification}});setSelectedCase(result.item);setWorkflowTrack(result.track);setEmailDraft(result.track.communicationDraft);setNotice('Email draft generated. No email was sent.');await load();}catch(requestError){setError(shortError(requestError));}}
+  async function markCommunicationComplete(){if(!selectedCase||!workflowTrack)return;try{const result=await api('/api/critical-advisories/'+selectedCase.id+'/workflow/communication',{method:'POST',body:{deployment:workflowTrack.deployment,teamId:workflowTrack.teamId,status:'Completed',evidence:workflowForm.evidence,comments:workflowForm.comments}});setSelectedCase(result.item);setWorkflowTrack(result.track);setEmailDraft(result.track.communicationDraft);setNotice('On-premises communication marked complete.');await load();}catch(requestError){setError(shortError(requestError));}}
 
   const load=useCallback(async()=>{
     setLoading(true);setError('');
@@ -2269,9 +2285,37 @@ function CriticalAdvisoryPage({ user }) {
   return <section className="module-page critical-advisory-page">
     <PageHeading eyebrow="SECURITY RESPONSE" title="Critical Advisory Management"
       description="Manage high-risk advisories matched to SaaS and On-premise inventory using the configured Critical severity and CVSS threshold."
-      actions={<button type="button" className="primary-button" onClick={discover} disabled={discovering||Boolean(inventoryStatus&&!inventoryStatus.ready)}>{discovering?'Scanning…':inventoryStatus&&!inventoryStatus.ready?'Awaiting eligible inventory':'Discover critical advisories'}</button>} />
+      actions={<><button type="button" className="secondary-button" onClick={()=>setShowConfiguration(value=>!value)}>Configuration</button><button type="button" className="primary-button" onClick={discover} disabled={discovering||Boolean(inventoryStatus&&!inventoryStatus.ready)}>{discovering?'Scanning…':inventoryStatus&&!inventoryStatus.ready?'Awaiting eligible inventory':'Discover critical advisories'}</button>} />
     <ModuleError error={error} retry={load}/>
     {notice&&<div className="success-banner" role="status">{notice}</div>}
+    {showConfiguration&&elevated(user)&&<Card title="Critical Advisory Configuration · Product Management" description="Maintain product names used in advisory and customer communication drafts. This catalogue is separate from Product Inventory.">
+      <form className="module-form" onSubmit={saveCatalogProduct}><Field label="Product name"><input value={catalogName} onChange={event=>setCatalogName(event.target.value)} placeholder="Enter product name" maxLength={160} required/></Field><div className="field-wide"><button className="primary-button" type="submit" disabled={catalogBusy||!catalogName.trim()}>{catalogBusy?'Saving…':'Add product'}</button></div></form>
+      <DataTable empty="No Critical Advisory products configured." columns={[{key:'name',label:'Product name'},{key:'actions',label:'Actions',render:product=><button type="button" className="text-button danger-text" onClick={()=>deactivateCatalogProduct(product)}>Deactivate</button>}]} rows={catalogProducts}/>
+    </Card>}
+    {selectedCase&&workflowTrack&&<Card title={'Advisory workflow · '+selectedCase.cve} description="SaaS remediation and On-premises customer communication are managed independently.">
+      <div className="module-tabs legacy-module-tabs" role="tablist" aria-label="Deployment tracks">{(selectedCase.deploymentTracks||[]).map(track=><button key={track.id||track.deployment+'-'+track.teamId} type="button" className={workflowTrack.id===track.id?'active':''} onClick={()=>openWorkflow(selectedCase,track)}>{track.deployment} · {track.status||'Under Investigation'}</button>)}</div>
+      <div className="module-form">
+        <Field label="Advisory lifecycle stage"><select value={workflowForm.status} onChange={event=>setWorkflowForm({...workflowForm,status:event.target.value})}>{['Under Investigation','Affected','Not Affected',...(workflowTrack.deployment==='SaaS'?['Resolved (Cloud)']:['Fix Available (On-premise)'])].map(value=><option key={value}>{value}</option>)}</select></Field>
+        <Field label="Affected versions"><input value={workflowForm.affectedVersions} onChange={event=>setWorkflowForm({...workflowForm,affectedVersions:event.target.value})}/></Field>
+        <Field label="Fixed version"><input value={workflowForm.fixedVersion} onChange={event=>setWorkflowForm({...workflowForm,fixedVersion:event.target.value})}/></Field>
+        <Field label="Workaround"><input value={workflowForm.workaround} onChange={event=>setWorkflowForm({...workflowForm,workaround:event.target.value})}/></Field>
+        <div className="field-wide"><button type="button" className="primary-button" onClick={updateWorkflowStage}>Save deployment stage</button></div>
+      </div>
+      {workflowTrack.deployment==='On-premise'&&<><h3>Customer email draft · On-premises only</h3>
+        <div className="module-form">
+          <Field label="Product"><select value={workflowForm.productName} onChange={event=>setWorkflowForm({...workflowForm,productName:event.target.value})}><option value="">Select product</option>{catalogProducts.map(product=><option key={product.id} value={product.name}>{product.name}</option>)}</select></Field>
+          <Field label="Download link"><input value={workflowForm.downloadLink} onChange={event=>setWorkflowForm({...workflowForm,downloadLink:event.target.value})}/></Field>
+          <Field label="Impact summary"><input value={workflowForm.impactSummary} onChange={event=>setWorkflowForm({...workflowForm,impactSummary:event.target.value})}/></Field>
+          <Field label="Restart / verification"><input value={workflowForm.restartVerification} onChange={event=>setWorkflowForm({...workflowForm,restartVerification:event.target.value})}/></Field>
+          <div className="field-wide"><button type="button" className="primary-button" onClick={generateOnPremDraft}>Generate email draft</button></div>
+        </div>
+        {emailDraft&&<><Field label="Email subject"><input readOnly value={emailDraft.subject||''}/></Field><Field label="Email body"><textarea readOnly rows={12} value={emailDraft.body||''}/></Field><p className="module-muted">Draft only. Copy and send through your approved external channel. Threavise does not send this email.</p>
+          {emailDraft.status!=='Completed'&&<div className="module-form"><Field label="Evidence / ticket reference"><input value={workflowForm.evidence} onChange={event=>setWorkflowForm({...workflowForm,evidence:event.target.value})}/></Field><Field label="Comments"><input value={workflowForm.comments} onChange={event=>setWorkflowForm({...workflowForm,comments:event.target.value})}/></Field><div className="field-wide"><button type="button" className="primary-button" onClick={markCommunicationComplete}>Mark manually sent / completed</button></div></div>}
+          {emailDraft.status==='Completed'&&<p className="success-banner">Communication completed by {emailDraft.sentBy||'user'} on {dateLabel(emailDraft.sentAt)}.</p>}
+        </>}
+      </>}
+      <button type="button" className="text-button" onClick={()=>{setSelectedCase(null);setWorkflowTrack(null);setEmailDraft(null);}}>Close workflow</button>
+    </Card>}
     <div className="critical-summary-grid">
       <div className="critical-summary-card"><span>Active components</span><strong>{activeComponents}</strong></div>
       <div className="critical-summary-card"><span>Highly exploited components</span><strong>{highlyExploited}</strong></div>
@@ -2309,6 +2353,7 @@ function CriticalAdvisoryPage({ user }) {
           {key:'cloudStatus',label:'SaaS status',render:item=>item.saasStatus||item.cloudStatus||'Not in scope'},
           {key:'onPremStatus',label:'On-premise status',render:item=>item.onPremStatus||'Not in scope'},
           {key:'status',label:'Case status',render:item=><StatusTag value={item.status}/>},
+          {key:'workflow',label:'Workflow',render:item=><button type='button' className='text-button' onClick={()=>openWorkflow(item,(item.deploymentTracks||[])[0])} disabled={!(item.deploymentTracks||[]).length}>Open workflow</button>},
         ]} rows={visibleItems}/>}
     </Card>
 
