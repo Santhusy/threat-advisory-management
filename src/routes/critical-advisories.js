@@ -482,7 +482,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
     if(!['admin','analyst','superadmin'].includes(a.user.role)&&item.approvalAssignments?.marketing!==a.user.id)return send(res,403,{error:'Only Marketing after approval, Admin or Analyst can publish this advisory.'});
     if(!item.publication)return send(res,409,{error:'Create the advisory draft first.'});
     if(!allApprovalsApproved(item,'advisory'))return send(res,409,{error:'Product Owner and Marketing approvals are required before publication.'});
-    item.publication.published=true;item.publication.publishedAt=new Date().toISOString();item.publication.updatedOn=item.publication.publishedAt;item.status=item.publication.status;
+    item.publication.published=true;item.publication.publishedAt=new Date().toISOString();item.publication.updatedOn=playbookDate(item.publication.publishedAt,item.clockTimeZone);item.status=item.publication.status;
     const scope=item.publication.deploymentScope||item.deployment;
     if(item.publication.status==='Under Investigation'||item.publication.status==='Affected'||item.publication.status==='Not Affected'){
       if(['Cloud','Both'].includes(scope))item.cloudStatus=item.publication.status;
