@@ -133,6 +133,9 @@ test('three-step On-premises communication drafts enforce prerequisites and use 
  assert.equal(track.communicationPlaybook.steps[1].status,'Completed');
  assert.equal(track.communicationStatus,'In Progress');
  assert.equal(communicationStepPrerequisite('final-resolution',track).ready,true);
+ updateManualCommunicationStep(track,{stepId:'final-resolution',manualSendConfirmed:true,evidence:'Mail reference 102'},'SPOC',now);
+ assert.equal(track.communicationStatus,'Completed');
+ assert.equal(track.communicationPlaybook.steps.every(step=>step.status==='Completed'),true);
 });
 
 test('final resolution communication is blocked until the On-premises track and validation evidence are complete',()=>{
