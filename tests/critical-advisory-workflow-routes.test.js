@@ -73,6 +73,7 @@ test('SaaS resolution does not close a parent advisory while On-premises remains
  assert.equal(resolved.status,200);
  assert.equal(item.onPremStatus,'Resolved');
  assert.equal(item.status,'Resolved');
+ assert.equal(tracks[1].impactStatus,'Resolved');
 });
 
 test('public advisory draft fields can be edited without an approval or publish action',async()=>{
