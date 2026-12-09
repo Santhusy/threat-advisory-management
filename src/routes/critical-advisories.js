@@ -520,6 +520,9 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
     if(!item)return send(res,404,{error:'Critical advisory case not found.'});
     if(!visibleToUser(item,a.user,isCrossTeamUser,userTeamSet,teams,db))return send(res,403,{error:'You do not have access to this critical advisory case.'});
     if(!requireRole(a,res,['admin','analyst']))return true;
+    if(workflowAction[2]==='stage'&&req.method!=='POST')return send(res,405,{error:'Method not allowed.'});
+    if(workflowAction[2]==='communication'&&req.method!=='POST')return send(res,405,{error:'Method not allowed.'});
+    if(workflowAction[2]==='email-draft'&&!['POST','PUT'].includes(req.method))return send(res,405,{error:'Method not allowed.'});
     const payload=await body(req),actor=a.user.displayName||a.user.username||a.user.id,now=new Date().toISOString();
     const scope=String(payload.deployment||'');
     const teamId=String(payload.teamId||'');
@@ -557,7 +560,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
         const productName=String(payload.productName||'').trim();
         if(!productName)return send(res,400,{error:'Select a product from Critical Advisory Product Management.'});
         if(!products.some(row=>row.name.toLowerCase()===productName.toLowerCase()))return send(res,400,{error:'Select a product from Critical Advisory Product Management.'});
-        const draft=buildOnPremEmailDraft({item,track,payload:{...payload,productName},now,advisoryContact:process.env.PUBLIC_ADVISORY_CONTACT||'security-advisories@example.com'});
+        const draft=buildOnPremEmailDraft({item,track,payload:{...payload,productName},now,advisoryContact:process.env.PUBLIC_ADVISORY_CONTACT||'security-advisories@42gears.com'});
         draft.draftedBy=actor;track.communicationDraft=draft;track.communicationStatus='Draft Prepared';
         item.events.unshift({id:crypto.randomUUID(),type:'On-premise customer email draft generated',message:'Draft prepared for '+(draft.product||'the affected product')+'. No email was sent.',teamId:track.teamId,createdAt:now,actor});
       }else{
