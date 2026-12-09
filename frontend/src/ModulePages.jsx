@@ -2376,7 +2376,7 @@ function CriticalAdvisoryPage({ user }) {
 
   return <section className="module-page critical-advisory-page">
     <PageHeading eyebrow="SECURITY RESPONSE" title="Critical Advisory Management"
-      description="Manage security advisories matched to SaaS and On-premise inventory. CVSS score does not determine inclusion."
+      description="Manage high-risk advisories matched to SaaS and On-premise inventory using the configured Critical severity and CVSS threshold."
       actions={<button type="button" className="primary-button" onClick={discover} disabled={discovering||Boolean(inventoryStatus&&!inventoryStatus.ready)}>{discovering?'Scanning…':inventoryStatus&&!inventoryStatus.ready?'Awaiting eligible inventory':'Discover critical advisories'}</button>} />
     <ModuleError error={error} retry={load}/>
     {notice&&<div className="success-banner" role="status">{notice}</div>}
@@ -2389,7 +2389,7 @@ function CriticalAdvisoryPage({ user }) {
     </div>
     <p className="module-description">Summary counts are deduplicated by component: multiple CVEs affecting the same component count once. Individual CVEs remain visible in the case table. “Highly exploited” requires confirmed exploitation (CISA KEV or vendor confirmation); EPSS and public exploit availability are not treated as proof of exploitation.</p>
 
-    <p className="module-description">Cases are created automatically when a threat-feed advisory matches a component explicitly marked SaaS or On-premise in Product Inventory. CVSS does not control eligibility; team and SPOC ownership comes from inventory.</p>
+    <p className="module-description">Cases are created automatically when a threat-feed advisory matches eligible SaaS or On-premise inventory and meets the configured reported-severity and CVSS threshold. Team and SPOC ownership comes from inventory.</p>
     {inventoryStatus&&!inventoryStatus.ready&&<div className="module-empty" role="status">No eligible inventory components found. Add a component with deployment type SaaS, On-premise or Both to enable Critical Advisory Management. Components marked None remain in Product Inventory but are excluded here.</div>}
     {inventoryStatus&&inventoryStatus.ready&&items.length===0&&<div className="module-empty" role="status">{inventoryStatus.feedAdvisoryCount===0?'Eligible inventory is present, but the normal threat-feed collection currently contains no advisory records. Check the Threat Intelligence feed refresh status.':'Found '+inventoryStatus.eligibleInventoryCount+' eligible inventory component(s) and '+inventoryStatus.feedAdvisoryCount+' feed advisory record(s), but no matching critical cases are available. Check component names / aliases against the normal threat-feed records, then use Discover critical advisories to compare them.'}</div>}
 
