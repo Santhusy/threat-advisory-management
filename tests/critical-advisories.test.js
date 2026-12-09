@@ -156,3 +156,10 @@ test('automatic discovery refreshes existing EPSS and KEV data and upgrades the 
  assert.ok(created.item.products.some(product=>product.inventoryItemId==='inv-onprem'));
  assert.equal(created.item.milestones.find(step=>step.id==='low-exploitability-fix').status,'Not applicable');
 });
+
+test('public advisory sequence honors the administrator-seeded last issued number',()=>{
+ const db={criticalAdvisories:[],criticalAdvisorySettings:{lastIssuedNumberByYear:{2026:3}}};
+ assert.equal(nextPublicAdvisoryId(db,new Date('2026-12-09T00:00:00.000Z')),'42G-2026-004');
+ assert.equal(db.criticalAdvisorySettings.lastIssuedNumberByYear[2026],4);
+ assert.equal(nextPublicAdvisoryId(db,new Date('2026-12-09T00:00:00.000Z')),'42G-2026-005');
+});
