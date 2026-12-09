@@ -2363,7 +2363,7 @@ function CriticalAdvisoryPage({ user }) {
           {key:'status',label:'Status',render:row=><StatusTag value={row.status==='Pending'&&new Date(row.dueAt).getTime()<Date.now()?'Overdue':row.status}/>},
           {key:'completedAt',label:'Completed',render:row=>row.completedAt?dateLabel(row.completedAt)+' · '+(row.completedBy||''):'—'},
           {key:'actions',label:'Update',render:row=><div className="table-actions"><button type="button" className="text-button" disabled={!!milestoneBusy} onClick={()=>updateMilestone(row,'Completed')}>Complete</button><button type="button" className="text-button" disabled={!!milestoneBusy} onClick={()=>updateMilestone(row,'Blocked')}>Block</button><button type="button" className="text-button" disabled={!!milestoneBusy} onClick={()=>updateMilestone(row,'Pending')}>Reset</button></div>}
-        ]} rows={selectedCase.milestones||[]}/>
+        ]} rows={(selectedCase.milestones||[]).filter(step=>!step.deployment||(step.deployment==='Cloud'&&workflowTrack.deployment==='SaaS')||(step.deployment==='On-premise'&&workflowTrack.deployment==='On-premise'))}/>
       </Card>
       <Card title="Workflow activity history" description="Recorded ownership, advisory stage, draft and communication actions.">
         <DataTable empty="No workflow activity recorded yet." columns={[
