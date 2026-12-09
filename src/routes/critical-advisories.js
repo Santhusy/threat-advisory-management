@@ -468,8 +468,14 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
       const assignedTo=tracks.find(track=>track.assignedTo)?.assignedTo||'';
       const scopedDeploymentSet=new Set(inventoryProducts.map(product=>product.deployment==='Cloud'?'SaaS':product.deployment).filter(value=>value==='SaaS'||value==='On-premise'));
       const scopedDeployment=scopedDeploymentSet.size===2?'Both':scopedDeploymentSet.size===1?[...scopedDeploymentSet][0]:'Unknown';
-      const view={...item,deploymentTracks:tracks,products:inventoryProducts,teamIds,teamId:teamIds.length===1?teamIds[0]:'',assignedTo,assignedToName:users.find(person=>person.id===assignedTo)?.displayName||users.find(person=>person.id===assignedTo)?.username||'',deployment:scopedDeployment};
+      const scopedDeployments=new Set(inventoryProducts.map(product=>product.deployment==='Cloud'?'SaaS':product.deployment).filter(value=>value==='SaaS'||value==='On-premise'));
+      const scopedApprovalTracking=Object.fromEntries(Object.entries(item.approvalTracking||{}).filter(([scope])=>scopedDeployments.has(scope)));
+      const scopedCommunicationTracking=Object.fromEntries(Object.entries(item.communicationTracking||{}).filter(([scope])=>scopedDeployments.has(scope)));
+      const scopedEvents=(item.events||[]).filter(event=>!event.teamId||allowed.has(String(event.teamId)));
+      const view={...item,deploymentTracks:tracks,products:inventoryProducts,teamIds,teamId:teamIds.length===1?teamIds[0]:'',assignedTo,assignedToName:users.find(person=>person.id===assignedTo)?.displayName||users.find(person=>person.id===assignedTo)?.username||'',deployment:scopedDeployment,approvalTracking:scopedApprovalTracking,communicationTracking:scopedCommunicationTracking,events:scopedEvents,affectedVersions:[...new Set(inventoryProducts.map(product=>text(product.version)).filter(Boolean))].join(', '),engineeringAssessment:'',engineeringEta:'',internalNotes:'',onPremEmail:scopedDeployments.has('On-premise')?item.onPremEmail:null,fixedVersionCloud:scopedDeployments.has('SaaS')?item.fixedVersionCloud:'',fixedVersionOnPrem:scopedDeployments.has('On-premise')?item.fixedVersionOnPrem:''};
       syncParentStatus(view);
+      if(!scopedDeployments.has('SaaS')){view.saasStatus='Not in scope';view.cloudStatus='Not in scope';}
+      if(!scopedDeployments.has('On-premise'))view.onPremStatus='Not in scope';
       return view;
     });
     return send(res,200,{items,eligibility:'SaaS / On-premise inventory match; CVSS does not gate inclusion'});
@@ -535,7 +541,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
       if(scope==='SaaS'){if(!item.saasStatus||item.saasStatus==='Not in scope')item.saasStatus='Under Investigation';if(!item.cloudStatus||item.cloudStatus==='Not in scope')item.cloudStatus='Under Investigation';}
       if(scope==='On-premise'&&(!item.onPremStatus||item.onPremStatus==='Not in scope'))item.onPremStatus='Under Investigation';
       item.products=[...(item.products||[]),...products];
-      item.events.unshift({id:crypto.randomUUID(),type:'Deployment track created',message:scope+' deployment track assigned to '+team.name+'.',createdAt:track.updatedAt,actor:a.user.displayName||a.user.username||a.user.id});
+      item.events.unshift({id:crypto.randomUUID(),type:'Deployment track created',message:scope+' deployment track assigned to '+team.name+'.',teamId,createdAt:track.updatedAt,actor:a.user.displayName||a.user.username||a.user.id});
       item.updatedAt=track.updatedAt;syncParentStatus(item);saveDb();return send(res,201,{ok:true,item});
     }
     if(!track)return send(res,404,{error:'This deployment track does not exist.'});
@@ -563,7 +569,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
     }
     const assignedTeams=[...(item.products||[]).map(product=>String(product.teamId||'')),...(item.deploymentTracks||[]).map(row=>String(row.teamId||''))].filter(Boolean);
     item.teamIds=[...new Set(assignedTeams)];item.teamId=item.teamIds.length===1?item.teamIds[0]:'';
-    track.updatedAt=new Date().toISOString();syncParentStatus(item);item.updatedAt=track.updatedAt;item.events.unshift({id:crypto.randomUUID(),type:'Deployment track updated',message:scope+' track updated.',createdAt:item.updatedAt,actor:a.user.displayName||a.user.username||a.user.id});saveDb();return send(res,200,{ok:true,item});
+    track.updatedAt=new Date().toISOString();syncParentStatus(item);item.updatedAt=track.updatedAt;item.events.unshift({id:crypto.randomUUID(),type:'Deployment track updated',message:scope+' track updated.',teamId:String(track.teamId||''),createdAt:item.updatedAt,actor:a.user.displayName||a.user.username||a.user.id});saveDb();return send(res,200,{ok:true,item});
   }
   const actionMatch=u.pathname.match(/^\/api\/critical-advisories\/([^/]+)\/(.+)$/);
   if(actionMatch){
