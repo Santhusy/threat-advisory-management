@@ -93,7 +93,7 @@ function updateManualCommunication(track, payload, actor, now) {
 function parentWorkflowStatus(tracks = []) {
   const active = tracks.filter(track => ['SaaS','On-premise'].includes(track.deployment));
   if (!active.length) return 'Under Investigation';
-  const done = active.map(track => ['Resolved','Not Affected'].includes(track.status));
+  const done = active.map(track => ['Resolved','Resolved (Cloud)','Resolved (SaaS)','Not Affected'].includes(track.status));
   if (done.every(Boolean)) return active.every(track => track.status === 'Not Affected') ? 'Not Affected' : 'Resolved';
   if (done.some(Boolean)) return 'Partially Resolved';
   if (active.some(track => track.impactStatus === 'Affected' || track.status === 'Affected')) return 'Affected';
