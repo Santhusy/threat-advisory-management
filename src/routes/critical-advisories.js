@@ -502,6 +502,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
    }
    if(req.method==='POST'&&action==='onprem-email/send'){
     return send(res,410,{error:'Automated customer email delivery is disabled. Copy the approved draft and send it through your approved customer communication channel, then record the manual send.'});
+   }
    if(req.method==='POST'&&action==='onprem-email/mark-sent'){
     if(!['admin','superadmin'].includes(a.user.role)&&item.approvalAssignments?.onPremSender!==a.user.id)return send(res,403,{error:'Only the assigned On-prem team / Tech Support sender, Admin or Super Admin can record manual delivery.'});
     if(!item.onPremEmail)return send(res,409,{error:'Create the customer email draft first.'});
