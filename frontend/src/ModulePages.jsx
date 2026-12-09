@@ -2178,7 +2178,7 @@ function CriticalAdvisoryPage({ user }) {
     setEmailDraft({affectedVersions:selected.onPremEmail?.affectedVersions||selected.affectedVersions||'',fixedVersion:selected.fixedVersionOnPrem||'',impactSummary:selected.onPremEmail?.impactSummary||'',upgradeSteps:selected.onPremEmail?.upgradeSteps||'',downloadLink:selected.onPremEmail?.downloadLink||'',restartVerification:'',workaround:selected.onPremEmail?.workaround||selected.workaround||'',advisoryUrl:'',bccRecipients:''});
   },[selectedId]);
   const awaiting=items.filter(item=>['Impact assessment required','Under Investigation'].includes(item.status)).length;
-  const resolved=items.filter(item=>item.status==='Closed'||item.status==='Not Applicable'||((item.deployment==='Cloud'||item.deployment==='SaaS')&&item.cloudStatus==='Resolved (SaaS)')).length;
+  const resolved=items.filter(item=>['Closed','Not Applicable','Resolved'].includes(item.status)).length;
 
   async function discover() {
     setDiscovering(true);setError('');setNotice('');
@@ -2310,7 +2310,7 @@ function CriticalAdvisoryPage({ user }) {
       <div className="critical-case-filters">
         <Field label="Search CVE / component / product"><input value={searchTerm} onChange={e=>setSearchTerm(e.target.value)} placeholder="Search critical cases"/></Field>
         <Field label="Team"><select value={filterTeamId} onChange={e=>setFilterTeamId(e.target.value)}><option value="">All teams</option>{teams.map(team=><option key={team.id} value={team.id}>{team.name}</option>)}</select></Field>
-        <Field label="Case status"><select value={filterStatus} onChange={e=>setFilterStatus(e.target.value)}><option>All</option>{['Impact assessment required','Open','Under Investigation','Affected','Not Affected','Resolved (SaaS)','Resolved (Cloud)','Fix Available (On-premise)','Customer action required (On-premise)','Not Applicable','Closed'].map(status=><option key={status}>{status}</option>)}</select></Field>
+        <Field label="Case status"><select value={filterStatus} onChange={e=>setFilterStatus(e.target.value)}><option>All</option>{['Impact assessment required','Open','Under Investigation','Affected','Not Affected','Partially Resolved','Resolved','Resolved (SaaS)','Fix Available (On-premise)','Customer action required (On-premise)','Not Applicable','Closed'].map(status=><option key={status}>{status}</option>)}</select></Field>
       </div>
       {loading?<ModuleLoading label="Loading critical advisory cases…"/>:<DataTable empty={items.length?"No critical cases match these filters.":"No critical cases yet. Use Discover critical advisories to scan existing threat-feed records."}
         columns={[
@@ -2345,7 +2345,7 @@ function CriticalAdvisoryPage({ user }) {
         <div><span>Exploitability</span><strong>{selected.highExploitability?'High':'Low'}</strong></div>
       </div>
       <div className="module-form critical-edit-form">
-        <Field label="Case status"><select value={selected.status} disabled={!canEdit(user)||busy} onChange={e=>updateCase({status:e.target.value})}>{['Open','Impact assessment required','Under Investigation','Affected','Not Affected','Resolved (Cloud)','Fix Available (On-premise)','Customer action required (On-premise)','Not Applicable','Closed'].map(status=><option key={status}>{status}</option>)}</select></Field>
+        <Field label="Case status"><select value={selected.status} disabled={!canEdit(user)||busy} onChange={e=>updateCase({status:e.target.value})}>{['Open','Impact assessment required','Under Investigation','Affected','Not Affected','Partially Resolved','Resolved','Resolved (SaaS)','Fix Available (On-premise)','Customer action required (On-premise)','Not Applicable','Closed'].map(status=><option key={status}>{status}</option>)}</select></Field>
         <Field label="Impact status"><select value={selected.impactStatus||'Unknown'} disabled={!canEdit(user)||busy} onChange={e=>updateCase({impactStatus:e.target.value})}>{['Unknown','Suspected','Confirmed used','Not used','Affected','Not Affected','More time required'].map(status=><option key={status}>{status}</option>)}</select></Field>
         <Field label="On-premise component type"><select value={selected.onPremComponentType||'unknown'} disabled={!canEdit(user)||busy} onChange={e=>updateCase({onPremComponentType:e.target.value})}><option value="bundled">Bundled with installer</option><option value="customer-managed">Customer-managed</option></select></Field>
         <Field label="Engineering ETA"><input type="datetime-local" value={selected.engineeringEta?new Date(selected.engineeringEta).toISOString().slice(0,16):(details[selected.id+'-eta']||'')} disabled={!canEdit(user)||busy} onChange={e=>setDetails(current=>({...current,[selected.id+'-eta']:e.target.value}))} onBlur={e=>{if(e.target.value)updateCase({engineeringEta:new Date(e.target.value).toISOString()});}}/></Field>
@@ -2375,7 +2375,7 @@ function CriticalAdvisoryPage({ user }) {
       <Card title="Public advisory page" description="Draft the customer-facing advisory using the playbook template. Internal engineering notes are never copied into this draft.">
         <div className="critical-detail-grid"><div><span>Advisory ID</span><strong>{selected.publicAdvisoryId||'—'}</strong></div><div><span>Publication status</span><strong>{selected.publication?.published?'Published':'Draft / not published'}</strong></div><div><span>Issue date</span><strong>{dateLabel(selected.publication?.issueDate||selected.createdAt)}</strong></div><div><span>Updated on</span><strong>{dateLabel(selected.publication?.updatedOn||selected.updatedAt)}</strong></div></div>
         <form className="module-form" onSubmit={createPublicationDraft}>
-          <Field label="Advisory status"><select value={publicationStatus} onChange={e=>setPublicationStatus(e.target.value)}>{['Under Investigation','Affected','Not Affected','Resolved (Cloud)','Fix Available (On-premise)','Customer action required (On-premise)'].map(status=><option key={status}>{status}</option>)}</select></Field>
+          <Field label="Advisory status"><select value={publicationStatus} onChange={e=>setPublicationStatus(e.target.value)}>{['Under Investigation','Affected','Not Affected','Resolved (SaaS)','Fix Available (On-premise)','Customer action required (On-premise)'].map(status=><option key={status}>{status}</option>)}</select></Field>
           <Field label="Deployment covered by this update"><select value={publicationDraft.deploymentScope||'Both'} onChange={e=>setPublicationDraft({...publicationDraft,deploymentScope:e.target.value})}><option>SaaS</option><option>On-premise</option><option>Both</option></select></Field>
           <Field label="Affected products and versions"><input value={publicationDraft.affectedProductsVersions||selected.affectedVersions||''} onChange={e=>setPublicationDraft({...publicationDraft,affectedProductsVersions:e.target.value})} /></Field>
           <Field label="Shortened description"><input value={publicationDraft.shortenedDescription} onChange={e=>setPublicationDraft({...publicationDraft,shortenedDescription:e.target.value})} placeholder="Component: type of flaw"/></Field>
