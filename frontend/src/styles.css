@@ -813,3 +813,6 @@ html[data-theme="dark"] .critical-summary-card,html[data-theme="dark"] .critical
 .critical-subscription-card small{color:var(--muted);font-size:11px}
 .critical-subscription-card .module-field{margin:0}
 @media(max-width:700px){.critical-subscription-grid{grid-template-columns:1fr}}
+
+.critical-case-filters{display:grid;grid-template-columns:minmax(220px,2fr) repeat(2,minmax(150px,1fr));gap:12px;margin-bottom:14px}
+@media(max-width:700px){.critical-case-filters{grid-template-columns:1fr}}
