@@ -62,7 +62,7 @@ The module follows the playbook's scenario paths: high-exploitability response, 
 
 Public advisory drafts use the `42G-YYYY-NNN` identifier and the playbook's six public statuses. Product Owner approval is required before Marketing approval and publication. Published, customer-safe advisory records are available through the unauthenticated read-only endpoint `GET /api/public/critical-advisories` and individual records through `GET /api/public/critical-advisories/:advisoryId`. Only approved public fields are exposed; internal investigation notes are not returned.
 
-The On-premise customer email follows the supplied template and requires approvals from Engineering SPOC head, Product head, Marketing and Legal. Once approved, the email can be sent through configured SMTP with customer addresses in Bcc, or recorded as sent after manual delivery. Jira and Google Chat integrations are intentionally excluded.
+The On-premise customer email follows the supplied template and requires approvals from Engineering SPOC head, Product head, Marketing and Legal. Once approved, the email can be sent through configured SMTP with customer addresses in Bcc, or recorded as sent after manual delivery. The module also tracks the six required source subscriptions (CISA, CERT-In, component vendors, OS vendors, cloud providers and code dependencies) and their owners. Jira and Google Chat integrations are intentionally excluded.
 
 ## Change guidelines
 
