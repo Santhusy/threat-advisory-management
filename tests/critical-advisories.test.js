@@ -2,7 +2,7 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const crypto=require('node:crypto');
-const {createCriticalCase,discoverCriticalCases,normalizeClockStart,resolveT0,normalizeEpss,exploitabilitySignals,buildMilestones,nextMondayAtNine,nextPublicAdvisoryId,makeAdvisoryDraft,allApprovalsApproved}=require('../src/routes/critical-advisories');
+const {createCriticalCase,discoverCriticalCases,normalizeClockStart,resolveT0,normalizeEpss,exploitabilitySignals,buildMilestones,nextMondayAtNine,nextPublicAdvisoryId,makeAdvisoryDraft,allApprovalsApproved,DEFAULT_SUBSCRIPTIONS}=require('../src/routes/critical-advisories');
 
 test('critical case creation enforces CVSS 9.0 threshold and matches inventory',()=>{
  const db={inventory:[{id:'inv-1',product:'Console',component:'Node.js',version:'20.1',teamId:'team-a',spocId:'user-a'}],onPremInventory:[],criticalAdvisories:[]};
@@ -125,4 +125,9 @@ test('on-premise email approval requires all four reviewers',()=>{
  assert.equal(allApprovalsApproved(item,'onprem-email'),false);
  item.onPremEmail.approvals.legal.decision='Approved';
  assert.equal(allApprovalsApproved(item,'onprem-email'),true);
+});
+
+test('playbook source subscriptions are listed but not falsely marked as already subscribed',()=>{
+ assert.deepEqual(DEFAULT_SUBSCRIPTIONS.map(item=>item.source),['CISA','CERT-In','Component vendors','OS vendors','Cloud providers','Code dependencies']);
+ assert.ok(DEFAULT_SUBSCRIPTIONS.every(item=>item.enabled===false));
 });
