@@ -163,7 +163,7 @@ function createCriticalCase({ advisory={}, db={}, user={}, crypto, timeZone='Asi
     id:crypto.randomUUID(),
     cve,
     advisoryId:text(advisory.id || advisory.advisoryId || cve),
-    publicAdvisoryId:nextPublicAdvisoryId(db,new Date(now)),
+    publicAdvisoryId:nextPublicAdvisoryId(db,new Date(now),timeZone),
     title:text(advisory.title || advisory.description || advisory.shortDescription || cve),
     component:text(advisory.component || advisory.packageName || advisory.product || ''),
     vendor:text(advisory.vendor || ''),
@@ -386,7 +386,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
    if(req.method==='POST'&&action==='advisory-draft'){
     if(!requireRole(a,res,['admin','analyst']))return true;
     const payload=await body(req),status=text(payload.status);
-    item.publicAdvisoryId=item.publicAdvisoryId||nextPublicAdvisoryId(db,new Date());
+    item.publicAdvisoryId=item.publicAdvisoryId||nextPublicAdvisoryId(db,new Date(),process.env.CRITICAL_ADVISORY_TIME_ZONE||'Asia/Kolkata');
     if(status==='Under Investigation'&&!['Confirmed used','Affected'].includes(item.impactStatus))return send(res,409,{error:'Engineering must confirm component usage before drafting an Under Investigation advisory.'});
     if(status==='Affected'&&!['Affected','Confirmed used'].includes(item.impactStatus))return send(res,409,{error:'Confirm affected status with Engineering first.'});
     if(status==='Not Affected'&&!['Not Affected','Not used'].includes(item.impactStatus))return send(res,409,{error:'Record Engineering’s Not Affected / Not used assessment first.'});
