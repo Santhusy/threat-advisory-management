@@ -2459,7 +2459,7 @@ function CriticalAdvisoryPage({ user }) {
         </div>}
       </Card>
 
-      {['On-premise','Both'].includes(selected.deployment)&&<Card title="On-premise customer email" description="Prepare a customer email draft from the playbook. The four required reviewers must approve it; the assigned SPOC / Support team sends it manually.">
+      {['On-premise','Both'].includes(selected.deployment)&&<Card title="On-premise customer email" description="Generate the On-premise customer email draft. Record external approval outcomes here for audit tracking; approvals happen outside Threavise.">
         <form className="module-form" onSubmit={createOnPremEmailDraft}>
           <Field label="Affected On-premise versions"><input value={emailDraft.affectedVersions||selected.affectedVersions||''} onChange={e=>setEmailDraft({...emailDraft,affectedVersions:e.target.value})}/></Field>
           <Field label="Fixed component / product version"><input required value={emailDraft.fixedVersion||selected.fixedVersionOnPrem||''} onChange={e=>setEmailDraft({...emailDraft,fixedVersion:e.target.value})}/></Field>
@@ -2475,20 +2475,25 @@ function CriticalAdvisoryPage({ user }) {
         {selected.onPremEmail&&<div className="critical-document-preview">
           <div className="critical-document-heading"><strong>{selected.onPremEmail.subject}</strong><StatusTag value={selected.onPremEmail.sentAt?'Sent':'Draft'}/></div>
           <p><strong>To / Bcc:</strong> {selected.onPremEmail.to} · <strong>From:</strong> {selected.onPremEmail.from}</p>
-          <div className="critical-document-heading"><span>ART check: {selected.onPremEmail.artCheckedAt?'Completed by '+selected.onPremEmail.artCheckedBy:'Pending'}</span><button type="button" className="secondary-button" disabled={busy||!canEdit(user)||!!selected.onPremEmail.artCheckedAt} onClick={completeArtEmailCheck}>Confirm ART check</button></div>
           <pre className="critical-email-body">{selected.onPremEmail.body}</pre>
-          <div className="critical-approval-list">{['engineeringSPOCHead','productHead','marketing','legal'].map(role=><div key={role}><span>{reviewerLabels[role]} · {assignedReviewer(role)?.displayName||'Reviewer not assigned'}</span>{approvalButton('onprem-email',role)}</div>)}</div>
-          <p className="module-muted">Threavise does not send customer emails. Copy the approved draft, send it through your approved customer communication channel, then record the manual send below.</p>
-          <button type="button" className="secondary-button" disabled={busy||!canSendCustomerEmail||selected.onPremEmail.sentAt||!onPremEmailApproved} onClick={markEmailSent}>Record manually sent email</button>
-          {selected.onPremEmail.sentAt&&<small>Recorded as sent {dateLabel(selected.onPremEmail.sentAt)} by {selected.onPremEmail.sentBy}</small>}
+          <p className="module-muted">Copy this draft and complete the review through your existing external process. Do not send it from Threavise. Record each external decision below after it is received.</p>
+          <div className="critical-approval-list">{['engineeringSPOCHead','productHead','marketing','legal'].map(role=>{
+            const current=selected.approvalTracking?.['On-premise']?.[role]||{};
+            return <div key={role} className="critical-approval-tracking-row">
+              <strong>{reviewerLabels[role]}</strong>
+              <Field label="External approval status"><select value={current.status||'Pending'} disabled={!canEdit(user)||busy} onChange={e=>updateCase({approvalTracking:{...(selected.approvalTracking||{}),'On-premise':{...(selected.approvalTracking?.['On-premise']||{}),[role]:{...current,status:e.target.value}}},eventMessage:reviewerLabels[role]+' approval status updated.'})}>{['Pending','Approved','Rejected','Changes Requested','Not Applicable'].map(status=><option key={status}>{status}</option>)}</select></Field>
+              <Field label="Comments"><input value={details[selected.id+'-approval-'+role]??current.comments??''} disabled={!canEdit(user)||busy} onChange={e=>setDetails(value=>({...value,[selected.id+'-approval-'+role]:e.target.value}))}/></Field>
+              <Field label="Evidence URL / reference"><input value={details[selected.id+'-approval-evidence-'+role]??current.evidence??''} disabled={!canEdit(user)||busy} onChange={e=>setDetails(value=>({...value,[selected.id+'-approval-evidence-'+role]:e.target.value}))}/></Field>
+              <button type="button" className="secondary-button" disabled={!canEdit(user)||busy} onClick={()=>updateCase({approvalTracking:{...(selected.approvalTracking||{}),'On-premise':{...(selected.approvalTracking?.['On-premise']||{}),[role]:{...current,status:current.status||'Pending',comments:details[selected.id+'-approval-'+role]??current.comments??'',evidence:details[selected.id+'-approval-evidence-'+role]??current.evidence??''}}},eventMessage:reviewerLabels[role]+' external approval record saved.'})}>Save record</button>
+              <small>{current.updatedAt?'Updated '+dateLabel(current.updatedAt)+' by '+(current.updatedBy||'user'):'No external approval update recorded'}</small>
+            </div>;
+          })}</div>
+          <p className="module-muted">Approval tracking only. Threavise does not assign approvers, request approvals, send notifications or route documents.</p>
+          <Field label="Customer communication status"><select value={selected.communicationTracking?.['On-premise']?.status||'Not Started'} disabled={!canEdit(user)||busy} onChange={e=>updateCase({communicationTracking:{...(selected.communicationTracking||{}),'On-premise':{...(selected.communicationTracking?.['On-premise']||{}),status:e.target.value}}})}>{['Not Started','Draft Prepared','Communicated','Not Required'].map(status=><option key={status}>{status}</option>)}</select></Field>
+          <Field label="Communication reference / evidence"><input value={details[selected.id+'-communication-ref']??selected.communicationTracking?.['On-premise']?.reference??''} disabled={!canEdit(user)||busy} onChange={e=>setDetails(value=>({...value,[selected.id+'-communication-ref']:e.target.value}))}/></Field>
+          <Field label="Communication notes"><input value={details[selected.id+'-communication-notes']??selected.communicationTracking?.['On-premise']?.comments??''} disabled={!canEdit(user)||busy} onChange={e=>setDetails(value=>({...value,[selected.id+'-communication-notes']:e.target.value}))}/></Field>
+          <button type="button" className="secondary-button" disabled={!canEdit(user)||busy} onClick={()=>updateCase({communicationTracking:{...(selected.communicationTracking||{}),'On-premise':{...(selected.communicationTracking?.['On-premise']||{}),status:selected.communicationTracking?.['On-premise']?.status||'Not Started',reference:details[selected.id+'-communication-ref']??selected.communicationTracking?.['On-premise']?.reference??'',comments:details[selected.id+'-communication-notes']??selected.communicationTracking?.['On-premise']?.comments??''}}})}>Save communication record</button>
         </div>}
-      </Card>}
-
-      {['admin','superadmin'].includes(String(user?.role||'').toLowerCase())&&<Card title="Approval owners" description="Assign the Product Owner and Marketing reviewers, the four email approvers, and the On-prem team / Tech Support sender.">
-        <form className="module-form" onSubmit={saveApproverAssignments}>
-          {['productOwner','marketing','engineeringSPOCHead','productHead','legal','onPremSender'].map(role=><Field key={role} label={reviewerLabels[role]}><select value={details[selected.id+'-approver-'+role]??selected.approvalAssignments?.[role]??''} onChange={e=>setDetails(current=>({...current,[selected.id+'-approver-'+role]:e.target.value}))}><option value="">Not assigned</option>{users.map(person=><option key={person.id} value={person.id}>{person.displayName||person.username} ({person.role})</option>)}</select></Field>)}
-          <div className="field-wide module-form-actions"><button type="submit" className="primary-button" disabled={busy}>Save approval assignments</button></div>
-        </form>
       </Card>}
 
             <Card title="Engineering assessment" description="SPOC guidance · confirm product usage, affected versions, reachability and patch path. Keep internal investigation details out of public advisory content.">
