@@ -992,7 +992,7 @@ r.remediationUpdatedBy=String((typeof a!=='undefined'&&a&&a.user&&(a.user.displa
 async function startServer(){
  await initializeStorage();
  getImpactNotificationSettings();
- const criticalAdvisoryDiscovery=()=>{try{const result=discoverCriticalCases({db,crypto,timeZone:process.env.CRITICAL_ADVISORY_TIME_ZONE||'Asia/Kolkata'});if(result.created){saveDb();console.log('Automatically created '+result.created+' critical advisory case(s).')}}catch(error){console.error('Automatic critical advisory discovery failed:',error.message||error)}};
+ const criticalAdvisoryDiscovery=()=>{try{const result=discoverCriticalCases({db,crypto,timeZone:process.env.CRITICAL_ADVISORY_TIME_ZONE||'Asia/Kolkata'});if(result.created||result.updated){saveDb();console.log('Critical advisory discovery: '+result.created+' created, '+result.updated+' updated.')}}catch(error){console.error('Automatic critical advisory discovery failed:',error.message||error)}};
  criticalAdvisoryDiscovery();
  setInterval(criticalAdvisoryDiscovery,60000).unref?.();
  setInterval(()=>processImpactEmailOutbox().catch(()=>{}),15000).unref?.();
