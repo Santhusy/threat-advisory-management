@@ -2250,7 +2250,7 @@ function CriticalAdvisoryPage({ user }) {
 
   async function saveTrackProducts(track) {
     const key=selected.id+'-'+track.deployment+'-manual-products';
-    const manual=String(details[key]??(track.products||[]).filter(row=>row.source==='manual').map(row=>[row.product,row.component,row.version].join(' | ')).join('\\n')).split(/\\r?\\n/).map(line=>line.trim()).filter(Boolean).map(line=>{
+    const manual=String(details[key]??(track.products||[]).filter(row=>row.source==='manual').map(row=>[row.product,row.component,row.version].join(' | ')).join('\n')).split(/\r?\n/).map(line=>line.trim()).filter(Boolean).map(line=>{
       const [product,component,version]=line.split('|').map(value=>String(value||'').trim());
       return {product,component,version,source:'manual'};
     });
