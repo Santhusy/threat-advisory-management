@@ -22,6 +22,9 @@ function appendVary(existing, value) {
 }
 
 function send(res, status, obj, headers = {}) {
+  // A request may reach a fallback/error handler after another async path has
+  // already committed its response. Never attempt a second writeHead().
+  if (!res || res.headersSent || res.destroyed || res.writableEnded) return false;
   const payload = Buffer.from(JSON.stringify(obj));
   const responseHeaders = {
     'content-type': 'application/json; charset=utf-8',
@@ -36,11 +39,12 @@ function send(res, status, obj, headers = {}) {
     responseHeaders.vary = appendVary(responseHeaders.vary, 'Accept-Encoding');
     res.writeHead(status, responseHeaders);
     res.end(compressed);
-    return;
+    return true;
   }
 
   res.writeHead(status, responseHeaders);
   res.end(payload);
+  return true;
 }
 
 function body(req) {
@@ -62,6 +66,7 @@ function body(req) {
 }
 
 function download(res, name, buf, type = 'text/csv; charset=utf-8') {
+  if (!res || res.headersSent || res.destroyed || res.writableEnded) return false;
   res.writeHead(200, {
     'content-type': type,
     'content-disposition': `attachment; filename="${name}"`,
@@ -69,6 +74,7 @@ function download(res, name, buf, type = 'text/csv; charset=utf-8') {
     'cache-control': 'no-store'
   });
   res.end(buf);
+  return true;
 }
 
 module.exports = { send, body, download };
