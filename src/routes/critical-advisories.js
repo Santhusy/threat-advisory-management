@@ -553,7 +553,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
     if (teamId && !teams.some(team => String(team.id) === teamId)) return send(res,400,{error:'Selected team does not exist.'});
     if (payload.assignedTo && !users.some(person=>person.id===String(payload.assignedTo)&&person.active!==false)) return send(res,400,{error:'Selected SPOC is not an active user.'});
     const advisory={
-      cve:payload.cve,component:payload.component,title:payload.title,cvss:payload.cvss,epss:payload.epss,
+      cve:payload.cve,component:payload.component,title:payload.title,cvss:payload.cvss,severity:payload.severity,epss:payload.epss,
       kev:payload.kev===true,vendorExploited:payload.vendorExploited===true,publicExploit:payload.publicExploit===true,
       deployment:payload.deployment,onPremComponentType:payload.onPremComponentType,publishedAt:payload.publishedAt,reportedAt:payload.reportedAt
     };
