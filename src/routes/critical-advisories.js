@@ -1,5 +1,7 @@
 'use strict';
 
+const { impactIdentityKeys } = require('../services/impact-scanner');
+
 const CRITICAL_CVSS = 0; // Advisory eligibility is determined by matching SaaS / On-premise inventory, not CVSS.
 const PUBLICATION_STATUSES = ['Under Investigation','Affected','Not Affected','Resolved (SaaS)','Resolved (Cloud)','Fix Available (On-premise)','Customer action required (On-premise)'];
 const ADVISORY_REVIEWERS = ['productOwner','marketing'];
@@ -135,16 +137,17 @@ function inventoryOwnersForScope(item, scope) {
   return {teamId,spocId};
 }
 function inventoryMatches(db, advisory) {
-  const component = normalized(advisory.component || advisory.packageName || advisory.product || advisory.vendorProduct);
-  if (!component) return [];
+  const advisoryRecord={...advisory,component:advisory.component||advisory.packageName||advisory.product||advisory.vendorProduct};
+  const advisoryKeys=new Set(impactIdentityKeys(advisoryRecord,normalized));
+  if(!advisoryKeys.size)return [];
   const inventory = [
     ...(db.inventory || []).map(item=>({item,source:'inventory'})),
     ...(db.onPremInventory || []).map(item=>({item,source:'onPremInventory'}))
   ];
   const matches=[];
   for(const {item,source} of inventory){
-    const names=[item.component,...(Array.isArray(item.componentAliases)?item.componentAliases:[])].map(normalized).filter(Boolean);
-    if(!names.includes(component))continue;
+    const inventoryKeys=impactIdentityKeys(item,normalized,true);
+    if(!inventoryKeys.some(key=>advisoryKeys.has(key)))continue;
     for(const scope of inventoryDeploymentScopes(item,source)){
       const owner=inventoryOwnersForScope(item,scope);
       if(!owner.teamId)continue;
