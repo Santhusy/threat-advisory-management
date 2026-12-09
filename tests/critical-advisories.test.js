@@ -185,5 +185,5 @@ test('On-premise advisory draft uses the resolved fixed version in customer acti
  const item={publicAdvisoryId:'42G-2026-009',cve:'CVE-2026-9999',component:'OpenSSL',cvss:9.8,createdAt:'2026-12-09T00:00:00.000Z',t0At:'2026-12-09T00:00:00.000Z',products:[{product:'SureMDM On-premise',version:'5.0',deployment:'On-premise'}],fixedVersionOnPrem:'5.0.2'};
  const draft=makeAdvisoryDraft(item,'Fix Available (On-premise)',{deploymentScope:'On-premise'},'2026-12-09T01:00:00.000Z');
  assert.equal(draft.fixedVersion,'5.0.2');
- assert.match(draft.customerAction,/5\\.0\\.2/);
+ assert.match(draft.customerAction,/5\.0\.2/);
 });
