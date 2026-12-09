@@ -435,3 +435,13 @@ test('Team Management exposes and persists the Critical Advisory team entitlemen
  assert.match(frontend,/checked=\{teamForm\.criticalAdvisoryAccess === true\}/);
  assert.match(frontend,/criticalAdvisoryAccess: item\.criticalAdvisoryAccess === true/);
 });
+
+test('deferred PostgreSQL response marks the route as handled before flush completes',()=>{
+ const source=fs.readFileSync('src/server.js','utf8');
+ const start=source.indexOf('function send(res,status,payload,headers)');
+ const end=source.indexOf('const SESSION_TTL_MS',start);
+ const wrapper=source.slice(start,end);
+ assert.match(wrapper,/postgresStateStore\\.flush\\(\\)\\.then\\(/);
+ assert.match(wrapper,/return true;/);
+ assert.ok(wrapper.indexOf('return true;')>wrapper.indexOf('postgresStateStore.flush()'));
+});
