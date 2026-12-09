@@ -237,7 +237,7 @@ function makeAdvisoryDraft(item,status,payload,now){
 function approvalIsApproved(item,type,role){const a=type==='advisory'?item.publication?.approvals:item.onPremEmail?.approvals;return a?.[role]?.decision==='Approved'}
 function allApprovalsApproved(item,type){const roles=type==='advisory'?ADVISORY_REVIEWERS:EMAIL_REVIEWERS;return roles.every(role=>approvalIsApproved(item,type,role))}
 
-async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,db,teams,crypto,saveDb,isCrossTeamUser,userTeamSet, users=[] }) {
+async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,db,teams,crypto,saveDb,isCrossTeamUser,userTeamSet, users=[],sendApplicationEmail,smtpIsConfigured }) {
   if (u.pathname === '/api/critical-advisories' && req.method === 'GET') {
     const items = (db.criticalAdvisories || []).filter(item => visibleToUser(item,a.user,isCrossTeamUser,userTeamSet));
     return send(res,200,{items,criticalThreshold:CRITICAL_CVSS});
@@ -341,6 +341,20 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
     if(item.publication.status==='Resolved (Cloud)')item.cloudStatus='Resolved (Cloud)';
     if(['Fix Available (On-premise)','Customer action required (On-premise)'].includes(item.publication.status))item.onPremStatus=item.publication.status;
     item.updatedAt=item.publication.publishedAt;item.events.unshift({id:crypto.randomUUID(),type:'Advisory published',message:item.publication.status+' · '+item.publicAdvisoryId,createdAt:item.updatedAt,actor:a.user.displayName||a.user.username||a.user.id});saveDb();return send(res,200,{ok:true,item});
+   }
+   if(req.method==='POST'&&action==='onprem-email/send'){
+    if(!requireRole(a,res,['admin','analyst']))return true;
+    if(!item.onPremEmail)return send(res,409,{error:'Create the customer email draft first.'});
+    if(!allApprovalsApproved(item,'onprem-email'))return send(res,409,{error:'Engineering SPOC head, Product head, Marketing and Legal approvals are required.'});
+    if(item.onPremEmail.sentAt)return send(res,409,{error:'This customer email has already been sent.'});
+    if(typeof smtpIsConfigured!=='function'||!smtpIsConfigured())return send(res,503,{error:'SMTP is not configured. You can copy the approved draft and record manual sending instead.'});
+    const payload=await body(req),bcc=[...new Set((Array.isArray(payload.bccRecipients)?payload.bccRecipients:String(payload.bccRecipients||'').split(/[;,\\n]+/)).map(value=>text(value).toLowerCase()).filter(Boolean))];
+    if(!bcc.length)return send(res,400,{error:'Add at least one on-premise customer email address in Bcc.'});
+    if(bcc.length>500||bcc.some(email=>!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)))return send(res,400,{error:'Check the Bcc addresses. Maximum 500 valid email addresses are allowed.'});
+    try{
+      await sendApplicationEmail('security-advisories@42gears.com',item.onPremEmail.subject,item.onPremEmail.body,{bcc});
+      item.onPremEmail.sentAt=new Date().toISOString();item.onPremEmail.sentBy=a.user.displayName||a.user.username||a.user.id;item.onPremEmail.bccCount=bcc.length;item.onPremStatus=item.onPremComponentType==='customer-managed'?'Customer action required (On-premise)':'Fix Available (On-premise)';item.updatedAt=item.onPremEmail.sentAt;item.events.unshift({id:crypto.randomUUID(),type:'On-premise email sent',message:'Customer email sent via configured SMTP to '+bcc.length+' Bcc recipient(s).',createdAt:item.updatedAt,actor:item.onPremEmail.sentBy});saveDb();return send(res,200,{ok:true,item});
+    }catch(error){return send(res,502,{error:'Customer email delivery failed: '+String(error.message||error).slice(0,300)});}
    }
    if(req.method==='POST'&&action==='onprem-email/mark-sent'){
     if(!requireRole(a,res,['admin','analyst']))return true;
