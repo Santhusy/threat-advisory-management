@@ -599,7 +599,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
         if(!productName)return send(res,400,{error:'Select a product from Critical Advisory Product Management.'});
         if(!products.some(row=>row.name.toLowerCase()===productName.toLowerCase()))return send(res,400,{error:'Select a product from Critical Advisory Product Management.'});
         const draft=buildOnPremEmailDraft({item,track,payload:{...payload,productName},now,advisoryContact:process.env.PUBLIC_ADVISORY_CONTACT||'security-advisories@42gears.com'});
-        draft.draftedBy=actor;track.communicationDraft=draft;track.communicationStatus='Draft Prepared';
+        draft.draftedBy=actor;if(draft.playbookSteps?.[0])draft.playbookSteps[0].completedBy=actor;track.communicationDraft=draft;track.communicationStatus='Draft Prepared';
         item.events.unshift({id:crypto.randomUUID(),type:'On-premise customer email draft generated',message:'Draft prepared for '+(draft.product||'the affected product')+'. No email was sent.',teamId:track.teamId,createdAt:now,actor});
       }else{
         updateManualCommunication(track,payload,actor,now);
