@@ -301,7 +301,8 @@ function playbookDate(value,timeZone='Asia/Kolkata'){const d=new Date(value);if(
 function makeAdvisoryDraft(item,status,payload,now){
  if(!PUBLICATION_STATUSES.includes(status))throw new Error('Select a valid public advisory status.');
  const scope=['Cloud','On-premise','Both'].includes(payload.deploymentScope)?payload.deploymentScope:item.deployment;
- const product=publicProductLine(item,scope)||'Product under investigation',versions=text(payload.affectedProductsVersions||item.affectedVersions)||'Under investigation';
+ const scopedVersions=[...new Set((item.products||[]).filter(p=>scope==='Both'||!scope||p.deployment===scope).map(p=>text(p.version)).filter(Boolean))].join(', ');
+ const product=publicProductLine(item,scope)||'Product under investigation',versions=text(payload.affectedProductsVersions||scopedVersions||item.affectedVersions)||'Under investigation';
  const explanations={
  'Under Investigation':'A vulnerability has been reported in '+(item.component||'a component')+'. 42Gears is investigating whether '+product+' is affected. We will update this page once the impact is confirmed.',
  'Affected':(item.component||'The component')+' version '+versions+' used in '+product+' is affected. '+text(payload.impactSummary||'The impact is being assessed by the product and engineering teams.'),
