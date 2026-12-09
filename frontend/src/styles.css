@@ -791,3 +791,18 @@ html[data-theme="dark"] .latest-findings-tools .legacy-link-button:hover{
 html[data-theme="dark"] .critical-summary-card,html[data-theme="dark"] .critical-detail-grid>div{background:var(--panel)}
 @media(max-width:850px){.critical-summary-grid,.critical-detail-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:560px){.critical-summary-grid,.critical-detail-grid{grid-template-columns:1fr 1fr}.critical-milestone{align-items:flex-start;flex-direction:column}.critical-milestone-action{width:100%;justify-content:space-between}.critical-signal-options{display:grid}}
+
+
+/* Critical Advisory publishing and approval workflows */
+.critical-document-preview{display:grid;gap:10px;margin-top:16px;padding:16px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+.critical-document-preview p{margin:0;font-size:13px;line-height:1.55;overflow-wrap:anywhere}
+.critical-document-heading{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.critical-public-warning{margin:0;color:var(--warning,#a16207);font-size:12px}
+.critical-approval-list{display:grid;gap:8px;margin:8px 0}
+.critical-approval-list>div{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px;border:1px solid var(--line);border-radius:8px}
+.critical-approval-list>div>span:first-child{font-size:12px;font-weight:600}
+.critical-approval-actions{display:flex;gap:6px;flex-wrap:wrap}
+.critical-approval-actions button{padding:6px 10px;font-size:11px}
+.critical-approval-pending{color:var(--muted);font-size:11px}
+.critical-email-body{max-height:360px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;padding:14px;border:1px solid var(--line);border-radius:8px;background:var(--panel);font:12px/1.6 inherit}
+@media(max-width:640px){.critical-approval-list>div{align-items:flex-start;flex-direction:column}.critical-document-heading{align-items:flex-start;flex-direction:column}}
