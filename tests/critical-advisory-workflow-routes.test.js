@@ -1,0 +1,72 @@
+'use strict';
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const crypto=require('node:crypto');
+const {handleCriticalAdvisoryRoutes}=require('../src/routes/critical-advisories');
+
+function harness({db,path,method='GET',payload={}}){
+ let response;
+ const handled=handleCriticalAdvisoryRoutes({
+  req:{method},res:{},u:{pathname:path},a:{user:{id:'admin-1',role:'admin',displayName:'Admin'}},
+  body:async()=>payload,
+  send:(_res,status,data)=>{response={status,data};return true;},
+  requireRole:()=>true,db,teams:[],users:[],crypto,saveDb:()=>{},
+  isCrossTeamUser:()=>true,userTeamSet:()=>new Set(['team-a'])
+ });
+ return Promise.resolve(handled).then(handled=>({handled,...response}));
+}
+
+test('Critical Advisory Product Management API creates, edits and deactivates name-only products',async()=>{
+ const db={criticalAdvisorySettings:{products:[]}};
+ const created=await harness({db,path:'/api/critical-advisory-products',method:'POST',payload:{name:'Device Manager',description:'ignored'}});
+ assert.equal(created.status,201);
+ assert.equal(created.data.item.name,'Device Manager');
+ assert.deepEqual(Object.keys(created.data.item).sort(),['active','createdAt','id','name','updatedAt']);
+ const id=created.data.item.id;
+ const edited=await harness({db,path:'/api/critical-advisory-products/'+id,method:'PUT',payload:{name:'Device Manager Plus'}});
+ assert.equal(edited.status,200);
+ assert.equal(edited.data.item.name,'Device Manager Plus');
+ const removed=await harness({db,path:'/api/critical-advisory-products/'+id,method:'DELETE'});
+ assert.equal(removed.status,200);
+ assert.equal(removed.data.item.active,false);
+});
+
+test('On-premises workflow creates a draft and records manual communication without sending email',async()=>{
+ const track={id:'On-premise::team-a',deployment:'On-premise',teamId:'team-a',impactStatus:'Affected',status:'Affected',affectedVersions:'5.0-5.1',fixedVersion:'5.2',products:[{product:'Device Manager'}]};
+ const item={id:'case-1',cve:'CVE-2026-12345',component:'OpenSSL',cvss:9.8,publicAdvisoryId:'42G-2026-001',saasStatus:'Affected',deploymentTracks:[track],products:[],events:[]};
+ const db={criticalAdvisories:[item],criticalAdvisorySettings:{products:[{id:'p1',name:'Device Manager',active:true}]}};
+ const draft=await harness({db,path:'/api/critical-advisories/case-1/workflow/email-draft',method:'POST',payload:{deployment:'On-premise',teamId:'team-a',productName:'Device Manager',downloadLink:'https://example.com/download'}});
+ assert.equal(draft.status,200);
+ assert.match(draft.data.track.communicationDraft.body,/CVE-2026-12345/);
+ assert.equal(draft.data.track.communicationDraft.sentAt,null);
+ assert.match(draft.data.track.communicationDraft.body,/Device Manager/);
+ assert.doesNotMatch(draft.data.track.communicationDraft.body,/Cloud customers do not need/);
+ const completed=await harness({db,path:'/api/critical-advisories/case-1/workflow/communication',method:'POST',payload:{deployment:'On-premise',teamId:'team-a',status:'Completed',evidence:'Ticket 123'}});
+ assert.equal(completed.status,200);
+ assert.equal(completed.data.track.communicationStatus,'Completed');
+ assert.equal(completed.data.track.communicationDraft.evidence,'Ticket 123');
+ assert.equal(completed.data.track.communicationDraft.sentBy,'Admin');
+});
+
+test('SaaS deployment cannot generate customer email drafts',async()=>{
+ const track={id:'SaaS::team-a',deployment:'SaaS',teamId:'team-a',impactStatus:'Affected',status:'Affected',fixedVersion:'2.0'};
+ const item={id:'case-2',cve:'CVE-2026-54321',component:'OpenSSL',cvss:9.5,deploymentTracks:[track],events:[]};
+ const db={criticalAdvisories:[item],criticalAdvisorySettings:{products:[{id:'p1',name:'Device Manager',active:true}]}};
+ const result=await harness({db,path:'/api/critical-advisories/case-2/workflow/email-draft',method:'POST',payload:{deployment:'SaaS',teamId:'team-a',productName:'Device Manager'}});
+ assert.equal(result.status,409);
+ assert.match(result.data.error,/not generated for SaaS/);
+});
+
+test('SaaS resolution does not close a parent advisory while On-premises remains affected',async()=>{
+ const tracks=[
+  {id:'SaaS::team-a',deployment:'SaaS',teamId:'team-a',impactStatus:'Affected',status:'Affected',fixedVersion:''},
+  {id:'On-premise::team-a',deployment:'On-premise',teamId:'team-a',impactStatus:'Affected',status:'Affected',fixedVersion:'5.2'}
+ ];
+ const item={id:'case-3',cve:'CVE-2026-33333',component:'OpenSSL',cvss:9.2,deploymentTracks:tracks,events:[]};
+ const db={criticalAdvisories:[item]};
+ const result=await harness({db,path:'/api/critical-advisories/case-3/workflow/stage',method:'POST',payload:{deployment:'SaaS',teamId:'team-a',status:'Resolved (Cloud)',fixedVersion:'2.1'}});
+ assert.equal(result.status,200);
+ assert.equal(item.status,'Affected');
+ assert.equal(item.saasStatus,'Resolved');
+ assert.equal(item.onPremStatus,'Affected');
+});
