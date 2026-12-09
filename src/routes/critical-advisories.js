@@ -494,7 +494,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
       saveDb();return send(res,result.created?201:200,{ok:true,item:result.item,products:result.products.filter(row=>row.active)});
     }catch(error){return send(res,400,{error:error.message})}
   }
-  const criticalProductMatch=pathname.match(/^\\/api\\/critical-advisory-products\\/([^/]+)$/);
+  const criticalProductMatch=pathname.match(/^\/api\\/critical-advisory-products\\/([^/]+)$/);
   if(criticalProductMatch&&req.method==='PUT'){
     if(!requireRole(a,res,['admin']))return true;
     const payload=await body(req),now=new Date().toISOString(),id=decodeURIComponent(criticalProductMatch[1]);
@@ -514,7 +514,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
     return send(res,200,{ok:true,item});
   }
 
-  const workflowAction=pathname.match(/^\\/api\\/critical-advisories\\/([^/]+)\\/workflow\\/(stage|email-draft|communication)$/);
+  const workflowAction=pathname.match(/^\/api\\/critical-advisories\\/([^/]+)\\/workflow\\/(stage|email-draft|communication)$/);
   if(workflowAction){
     const item=(db.criticalAdvisories||[]).find(row=>String(row.id)===decodeURIComponent(workflowAction[1]));
     if(!item)return send(res,404,{error:'Critical advisory case not found.'});
