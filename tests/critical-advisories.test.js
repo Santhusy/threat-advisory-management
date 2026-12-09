@@ -107,6 +107,7 @@ test('public advisory IDs increment within the year',()=>{
  const db={criticalAdvisories:[{publicAdvisoryId:'42G-2026-004'},{publicAdvisoryId:'42G-2025-099'}]};
  assert.equal(nextPublicAdvisoryId(db,new Date('2026-12-09T00:00:00.000Z')),'42G-2026-005');
  assert.equal(nextPublicAdvisoryId({criticalAdvisories:[]},new Date('2027-01-01T00:00:00.000Z')),'42G-2027-001');
+ assert.equal(nextPublicAdvisoryId({criticalAdvisories:[]},new Date('2026-12-31T20:00:00.000Z'),'Asia/Kolkata'),'42G-2027-001');
 });
 
 test('low-exploitability cases defer public page stages while preserving the 14-day fix',()=>{
