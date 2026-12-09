@@ -27,6 +27,13 @@ test('On-premises email draft requires affected track and tested fixed version',
  assert.equal(draft.sentAt,null);
 });
 
+test('bundled component email directs customers to the fixed product release only',()=>{
+ const item={cve:'CVE-2026-1003',cvss:9.8,component:'OpenSSL',onPremComponentType:'bundled'};
+ const track={deployment:'On-premise',impactStatus:'Affected',affectedVersions:'5.0',fixedVersion:'5.2',products:[{product:'Device Manager'}]};
+ const draft=buildOnPremEmailDraft({item,track,payload:{},now:'2026-12-09T00:00:00Z'});
+ assert.match(draft.body,/Upgrade Device Manager On-premise to fixed version 5.2/);
+ assert.doesNotMatch(draft.body,/customer-managed component/);
+});
 test('Cloud no-action statement is included only after Cloud is confirmed safe',()=>{
  const item={cve:'CVE-2026-1001',cvss:9.1,component:'OpenSSL',saasStatus:'Resolved'};
  const track={deployment:'On-premise',impactStatus:'Affected',fixedVersion:'2.0'};
