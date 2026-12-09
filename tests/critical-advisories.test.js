@@ -20,6 +20,15 @@ test('critical case creation enforces CVSS 9.0 threshold and matches inventory',
  assert.equal(Object.hasOwn(result.item,'milestones'),false);
 });
 
+test('inventory components marked Both create independent SaaS and On-premise tracks',()=>{
+ const db={inventory:[{id:'inv-both',product:'Gateway',component:'OpenSSL',version:'3.2',deployment:'Both',teamId:'team-a',spocId:'user-a'}],onPremInventory:[],criticalAdvisories:[]};
+ const result=createCriticalCase({advisory:{cve:'CVE-2026-BOTH',component:'OpenSSL',cvss:9.8},db,crypto});
+ assert.deepEqual(result.item.deploymentTracks.map(track=>track.deployment).sort(),['On-premise','SaaS']);
+ assert.equal(result.item.deploymentTracks.find(track=>track.deployment==='SaaS').products[0].inventoryItemId,'inv-both');
+ assert.equal(result.item.deploymentTracks.find(track=>track.deployment==='On-premise').products[0].inventoryItemId,'inv-both');
+ assert.equal(result.item.products.length,2);
+});
+
 test('critical case creation is idempotent by CVE',()=>{
  const db={inventory:[],onPremInventory:[],criticalAdvisories:[]};
  const advisory={cve:'CVE-2026-3',component:'OpenSSL',cvss:9.1};
@@ -79,6 +88,14 @@ test('unmatched advisory is automatically converted to a case when inventory is 
  assert.equal(result.created,1);
  assert.equal(db.criticalAdvisories[0].teamId,'team-b');
  assert.equal(db.criticalAdvisories[0].assignedTo,'user-b');
+});
+
+test('adding inventory later synchronizes an existing manually created critical advisory',()=>{
+ const db={advisories:[],inventory:[{id:'inv-new',product:'Gateway',component:'OpenSSL',version:'3.2',deployment:'Both',teamId:'team-a',spocId:'user-a'}],onPremInventory:[],criticalAdvisories:[{id:'case-manual',cve:'CVE-2026-MANUAL',component:'OpenSSL',cvss:9.8,epss:null,kev:false,vendorExploited:false,publicExploit:false,highExploitability:false,deployment:'Unknown',teamIds:[],teamId:'',assignedTo:'',products:[],deploymentTracks:[],events:[],updatedAt:'2026-12-09T00:00:00.000Z'}]};
+ const result=discoverCriticalCases({db,crypto});
+ assert.equal(result.updated,1);
+ assert.deepEqual(db.criticalAdvisories[0].deploymentTracks.map(track=>track.deployment).sort(),['On-premise','SaaS']);
+ assert.equal(db.criticalAdvisories[0].products.length,2);
 });
 
 test('EPSS accepts decimal and percentage formats',()=>{

@@ -2,7 +2,7 @@
 
 function handleInventoryTemplateRoute({ req, res, u, download, csvBuffer }) {
   if (req.method !== 'GET' || u.pathname !== '/api/inventory-template') return false;
-  const rows = [{ Component: 'nginx', Version: '1.24.0', UsedFor: 'Web server', Environment: 'Production' }];
+  const rows = [{ Component: 'nginx', Version: '1.24.0', UsedFor: 'Web server', Environment: 'Production', Deployment: 'SaaS' }];
   download(res, 'product-inventory-template.csv', csvBuffer(rows), 'text/csv; charset=utf-8');
   return true;
 }
