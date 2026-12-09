@@ -510,6 +510,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
         if (!(nextItem.impactStatus==='Not used') && (!cloudDone||!onPremDone||!cloudMilestonesDone)) return send(res,409,{error:'Complete the in-scope Cloud and On-premise response steps before closing this case.'});
       }
       Object.assign(item,updates);
+      if (nextItem.warRoomStatus!==item.warRoomStatus) item.warRoomStatus=nextItem.warRoomStatus;
       if (nextItem.milestones!==item.milestones) item.milestones=nextItem.milestones;
       if (payload.teamId!==undefined) item.teamIds=[...new Set([...(item.teamIds||[]).filter(id=>id!==item.teamId),text(item.teamId)].filter(Boolean))];
       const now=new Date().toISOString();
