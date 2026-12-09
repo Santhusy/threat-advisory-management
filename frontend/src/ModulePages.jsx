@@ -2241,7 +2241,7 @@ function CriticalAdvisoryPage({ user }) {
   }
   async function saveApproverAssignments(event) {
     event.preventDefault();
-    const assignments=Object.fromEntries(['productOwner','marketing','engineeringSPOCHead','productHead','legal'].map(role=>[role,details[selected.id+'-approver-'+role]??selected.approvalAssignments?.[role]??'']).filter(([,value])=>value));
+    const assignments=Object.fromEntries(['productOwner','marketing','engineeringSPOCHead','productHead','legal','onPremSender'].map(role=>[role,details[selected.id+'-approver-'+role]??selected.approvalAssignments?.[role]??'']).filter(([,value])=>value));
     await caseAction('approver-assignments',{assignments},'PUT');
   }
   async function createPublicationDraft(event) {
@@ -2264,6 +2264,7 @@ function CriticalAdvisoryPage({ user }) {
   }
   const reviewerLabels={productOwner:'Product Owner',marketing:'Marketing',engineeringSPOCHead:'Engineering SPOC head',productHead:'Product head',legal:'Legal'};
   const assignedReviewer=role=>users.find(person=>person.id===(selected?.approvalAssignments||{})[role]);
+  const canSendCustomerEmail=canEdit(user)||user?.role==='superadmin'||selected?.approvalAssignments?.onPremSender===user?.id;
   const approvalButton=(type,role)=> {
     const doc=type==='advisory'?selected?.publication:selected?.onPremEmail;
     const approval=doc?.approvals?.[role];
@@ -2419,8 +2420,8 @@ function CriticalAdvisoryPage({ user }) {
           <p><strong>To / Bcc:</strong> {selected.onPremEmail.to} · <strong>From:</strong> {selected.onPremEmail.from}</p>
           <pre className="critical-email-body">{selected.onPremEmail.body}</pre>
           <div className="critical-approval-list">{['engineeringSPOCHead','productHead','marketing','legal'].map(role=><div key={role}><span>{reviewerLabels[role]} · {assignedReviewer(role)?.displayName||'Reviewer not assigned'}</span>{approvalButton('onprem-email',role)}</div>)}</div>
-          <button type="button" className="primary-button" disabled={busy||!canEdit(user)||selected.onPremEmail.sentAt||!emailDraft.bccRecipients.trim()||!['engineeringSPOCHead','productHead','marketing','legal'].every(role=>selected.onPremEmail.approvals?.[role]?.decision==='Approved')} onClick={sendCustomerEmail}>Send approved email via SMTP</button>
-          <button type="button" className="secondary-button" disabled={busy||!canEdit(user)||selected.onPremEmail.sentAt||!['engineeringSPOCHead','productHead','marketing','legal'].every(role=>selected.onPremEmail.approvals?.[role]?.decision==='Approved')} onClick={markEmailSent}>Record manually sent email</button>
+          <button type="button" className="primary-button" disabled={busy||!canSendCustomerEmail||selected.onPremEmail.sentAt||!emailDraft.bccRecipients.trim()||!['engineeringSPOCHead','productHead','marketing','legal'].every(role=>selected.onPremEmail.approvals?.[role]?.decision==='Approved')} onClick={sendCustomerEmail}>Send approved email via SMTP</button>
+          <button type="button" className="secondary-button" disabled={busy||!canSendCustomerEmail||selected.onPremEmail.sentAt||!['engineeringSPOCHead','productHead','marketing','legal'].every(role=>selected.onPremEmail.approvals?.[role]?.decision==='Approved')} onClick={markEmailSent}>Record manually sent email</button>
           {selected.onPremEmail.sentAt&&<small>Recorded as sent {dateLabel(selected.onPremEmail.sentAt)} by {selected.onPremEmail.sentBy}</small>}
         </div>}
       </Card>}
