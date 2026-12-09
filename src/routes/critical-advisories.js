@@ -448,12 +448,14 @@ function distinctEmailApprovers(assignments={}){const ids=EMAIL_REVIEWERS.map(ro
 function onPremEmailReadyToSend(item){return Boolean(item.onPremEmail?.artCheckedAt)&&distinctEmailApprovers(item.approvalAssignments)&&allApprovalsApproved(item,'onprem-email')}
 
 async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,db,teams,crypto,saveDb,isCrossTeamUser,userTeamSet, users=[],sendApplicationEmail,smtpIsConfigured }) {
-  const criticalPath=u.pathname.startsWith('/api/critical-advisories')||u.pathname.startsWith('/api/critical-advisory-settings');
+  // Normalize a trailing slash so reverse proxies cannot turn the collection route into a false 404.
+  const pathname=String(pathname||'/').replace(/\\/+$/, '')||'/';
+  const criticalPath=pathname.startsWith('/api/critical-advisories')||pathname.startsWith('/api/critical-advisory-settings');
   const adminAccess=isCrossTeamUser(a.user);
   const userHasCriticalAccess=[...userTeamSet(a.user)].some(teamId=>criticalAdvisoryTeamEntitled(teamId,teams));
   if(criticalPath&&!adminAccess&&!userHasCriticalAccess)return send(res,403,{error:'Your team has not been granted Critical Advisory Management access. Contact an administrator.'});
 
-  if(u.pathname==='/api/critical-advisory-settings'&&req.method==='GET'){
+  if(pathname==='/api/critical-advisory-settings'&&req.method==='GET'){
     const timeZone=process.env.CRITICAL_ADVISORY_TIME_ZONE||'Asia/Kolkata',year=localParts(new Date(),timeZone).year;
     db.criticalAdvisorySettings=db.criticalAdvisorySettings||{lastIssuedNumberByYear:{}};
     db.criticalAdvisorySettings.lastIssuedNumberByYear=db.criticalAdvisorySettings.lastIssuedNumberByYear||{};
@@ -465,7 +467,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
     const lastIssuedNumber=Math.max(0,savedNumber,...used);
     return send(res,200,{year,lastIssuedNumber,sequenceConfirmed,nextAdvisoryId:prefix+String(lastIssuedNumber+1).padStart(3,'0')});
   }
-  if(u.pathname==='/api/critical-advisory-settings'&&req.method==='PUT'){
+  if(pathname==='/api/critical-advisory-settings'&&req.method==='PUT'){
     if(!requireRole(a,res,['admin']))return true;
     const payload=await body(req),timeZone=process.env.CRITICAL_ADVISORY_TIME_ZONE||'Asia/Kolkata',year=localParts(new Date(),timeZone).year,value=Number(payload.lastIssuedNumber);
     if(!Number.isInteger(value)||value<0||value>9999)return send(res,400,{error:'Last issued advisory number must be an integer between 0 and 9999.'});
@@ -476,7 +478,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
     db.criticalAdvisorySettings.lastIssuedNumberByYear[year]=value;saveDb();
     return send(res,200,{ok:true,year,lastIssuedNumber:value,nextAdvisoryId:prefix+String(value+1).padStart(3,'0')});
   }
-  if (u.pathname === '/api/critical-advisories' && req.method === 'GET') {
+  if (pathname === '/api/critical-advisories' && req.method === 'GET') {
     let migrated=false;
     for(const item of db.criticalAdvisories||[]){
       if(!Array.isArray(item.deploymentTracks)||item.deploymentTracks.length===0){
@@ -510,7 +512,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
     return send(res,200,{items,eligibility:'SaaS / On-premise inventory match; CVSS does not gate inclusion'});
   }
 
-  if (u.pathname === '/api/critical-advisories/discover' && req.method === 'POST') {
+  if (pathname === '/api/critical-advisories/discover' && req.method === 'POST') {
     if (!requireRole(a,res,['admin','superadmin','analyst'])) return true;
     const timeZone = process.env.CRITICAL_ADVISORY_TIME_ZONE || 'Asia/Kolkata';
     const result=discoverCriticalCases({db,crypto,user:a.user,timeZone});
@@ -518,7 +520,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
     return send(res,200,{ok:true,...result});
   }
 
-  if (u.pathname === '/api/critical-advisories' && req.method === 'POST') {
+  if (pathname === '/api/critical-advisories' && req.method === 'POST') {
     if (!requireRole(a,res,['admin','superadmin','analyst'])) return true;
     const payload=await body(req);
     const teamId=text(payload.teamId);
@@ -543,7 +545,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
   }
 
 
-  const trackMatch=u.pathname.match(/^\/api\/critical-advisories\/([^/]+)\/tracks\/(SaaS|On-premise)(?:\/([^/]+))?$/);
+  const trackMatch=pathname.match(/^\/api\/critical-advisories\/([^/]+)\/tracks\/(SaaS|On-premise)(?:\/([^/]+))?$/);
   if(trackMatch&&(req.method==='POST'||req.method==='PUT')){
     const item=(db.criticalAdvisories||[]).find(row=>String(row.id)===decodeURIComponent(trackMatch[1]));
     if(!item)return send(res,404,{error:'Critical advisory case not found.'});
@@ -602,7 +604,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
     item.teamIds=[...new Set(assignedTeams)];item.teamId=item.teamIds.length===1?item.teamIds[0]:'';
     track.updatedAt=new Date().toISOString();syncParentStatus(item);item.updatedAt=track.updatedAt;item.events.unshift({id:crypto.randomUUID(),type:'Deployment track updated',message:scope+' track updated.',teamId:String(track.teamId||''),createdAt:item.updatedAt,actor:a.user.displayName||a.user.username||a.user.id});saveDb();return send(res,200,{ok:true,item});
   }
-  const actionMatch=u.pathname.match(/^\/api\/critical-advisories\/([^/]+)\/(.+)$/);
+  const actionMatch=pathname.match(/^\/api\/critical-advisories\/([^/]+)\/(.+)$/);
   if(actionMatch){
    const item=(db.criticalAdvisories||[]).find(row=>String(row.id)===decodeURIComponent(actionMatch[1]));
    if(!item)return send(res,404,{error:'Critical advisory case not found.'});
@@ -699,7 +701,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
   }
 
 
-  const match=u.pathname.match(/^\/api\/critical-advisories\/([^/]+)$/);
+  const match=pathname.match(/^\/api\/critical-advisories\/([^/]+)$/);
   if (match) {
     const item=(db.criticalAdvisories||[]).find(row=>String(row.id)===decodeURIComponent(match[1]));
     if (!item) return send(res,404,{error:'Critical advisory case not found.'});
