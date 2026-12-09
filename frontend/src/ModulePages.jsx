@@ -2248,6 +2248,7 @@ function CriticalAdvisoryPage({ user }) {
     await caseAction('approvals',{documentType,reviewerRole,decision,comments:''});
   }
   async function publishAdvisory() { await caseAction('advisory/publish',{}); }
+  async function escalateEngineering() { await caseAction('escalate',{reason:'Engineering impact assessment needs escalation or an updated ETA.'}); }
   async function sendCustomerEmail() { await caseAction('onprem-email/send',{bccRecipients:emailDraft.bccRecipients}); }
   async function markEmailSent() {
     if(!window.confirm('Confirm that the approved customer email has already been sent to the on-premise customer contacts?'))return;
@@ -2333,6 +2334,8 @@ function CriticalAdvisoryPage({ user }) {
       <div className="module-form critical-edit-form">
         <Field label="Case status"><select value={selected.status} disabled={!canEdit(user)||busy} onChange={e=>updateCase({status:e.target.value})}>{['Open','Impact assessment required','Under Investigation','Affected','Not Affected','Resolved (Cloud)','Fix Available (On-premise)','Customer action required (On-premise)','Not Applicable','Closed'].map(status=><option key={status}>{status}</option>)}</select></Field>
         <Field label="Impact status"><select value={selected.impactStatus||'Unknown'} disabled={!canEdit(user)||busy} onChange={e=>updateCase({impactStatus:e.target.value})}>{['Unknown','Suspected','Confirmed used','Not used','Affected','Not Affected','More time required'].map(status=><option key={status}>{status}</option>)}</select></Field>
+        <Field label="On-premise component type"><select value={selected.onPremComponentType||'bundled'} disabled={!canEdit(user)||busy} onChange={e=>updateCase({onPremComponentType:e.target.value})}><option value="bundled">Bundled with installer</option><option value="customer-managed">Customer-managed</option></select></Field>
+        <Field label="Engineering ETA"><input type="datetime-local" value={selected.engineeringEta?new Date(selected.engineeringEta).toISOString().slice(0,16):(details[selected.id+'-eta']||'')} disabled={!canEdit(user)||busy} onChange={e=>setDetails(current=>({...current,[selected.id+'-eta']:e.target.value}))} onBlur={e=>{if(e.target.value)updateCase({engineeringEta:new Date(e.target.value).toISOString()});}}/></Field>
         <Field label="Affected versions"><input value={details[selected.id+'-versions']??selected.affectedVersions??''} disabled={!canEdit(user)||busy} onChange={e=>setDetails(current=>({...current,[selected.id+'-versions']:e.target.value}))} onBlur={e=>updateCase({affectedVersions:e.target.value})}/></Field>
         <Field label="Reachable"><select value={selected.reachable||''} disabled={!canEdit(user)||busy} onChange={e=>updateCase({reachable:e.target.value})}><option value="">Not assessed</option><option>Internet reachable</option><option>Internal only</option><option>Not reachable</option><option>Unknown</option></select></Field>
         <Field label="Patch path"><input value={details[selected.id+'-patch']??selected.patchPath??''} disabled={!canEdit(user)||busy} onChange={e=>setDetails(current=>({...current,[selected.id+'-patch']:e.target.value}))} onBlur={e=>updateCase({patchPath:e.target.value})}/></Field>
@@ -2412,6 +2415,7 @@ function CriticalAdvisoryPage({ user }) {
             <Card title="Engineering assessment" description="Keep internal investigation details here; do not copy them into public advisory content.">
         <Field label="Assessment notes" wide><textarea rows="4" value={details[selected.id]??selected.engineeringAssessment??''} onChange={e=>setDetails(current=>({...current,[selected.id]:e.target.value}))} disabled={!canEdit(user)}/></Field>
         <div className="module-form-actions"><button type="button" className="primary-button" disabled={!canEdit(user)||busy} onClick={()=>updateCase({engineeringAssessment:details[selected.id]??selected.engineeringAssessment??'',eventMessage:'Engineering assessment updated.'})}>Save assessment</button></div>
+        <div className="module-form-actions"><button type="button" className="secondary-button" disabled={!canEdit(user)||busy||!selected.approvalAssignments?.engineeringSPOCHead} onClick={escalateEngineering}>Escalate to Engineering head</button><span className="critical-approval-pending">{selected.escalationStatus||'Not escalated'}</span></div>
       </Card>
     </Card>}
   </section>;
