@@ -297,10 +297,9 @@ function discoverCriticalCases({ db, crypto, user={id:'system',displayName:'Syst
 function visibleToUser(item, user, isCrossTeamUser, userTeamSet) {
   if (isCrossTeamUser(user)) return true;
   const allowed = userTeamSet(user);
-  if(String(user?.role||'').toLowerCase()==='analyst'&&!(item.teamIds||[]).length&&!(item.deploymentTracks||[]).some(track=>track.teamId))return true;
   const tracks=item.deploymentTracks||[];
   const teams=[...(item.teamIds||[]),item.teamId,...tracks.map(track=>track.teamId)].filter(Boolean).map(String);
-  return teams.some(teamId=>allowed.has(teamId))||item.assignedTo===user.id||tracks.some(track=>String(track.assignedTo||'')===String(user.id))||Object.values(item.approvalAssignments||{}).includes(user.id);
+  return teams.some(teamId=>allowed.has(teamId))||String(item.assignedTo||'')===String(user.id)||tracks.some(track=>String(track.assignedTo||'')===String(user.id))||Object.values(item.approvalAssignments||{}).includes(user.id);
 }
 
 
@@ -342,6 +341,9 @@ function distinctEmailApprovers(assignments={}){const ids=EMAIL_REVIEWERS.map(ro
 function onPremEmailReadyToSend(item){return Boolean(item.onPremEmail?.artCheckedAt)&&distinctEmailApprovers(item.approvalAssignments)&&allApprovalsApproved(item,'onprem-email')}
 
 async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,db,teams,crypto,saveDb,isCrossTeamUser,userTeamSet, users=[],sendApplicationEmail,smtpIsConfigured }) {
+  const criticalPath=u.pathname.startsWith('/api/critical-advisories')||u.pathname.startsWith('/api/critical-advisory-settings');
+  const criticalAccess=['admin','superadmin'].includes(String(a.user?.role||'').toLowerCase())||a.user?.criticalAdvisoryAccess===true;
+  if(criticalPath&&!criticalAccess)return send(res,403,{error:'Critical Advisory Management access has not been assigned to your account. Contact an administrator.'});
   if(u.pathname==='/api/critical-advisory-settings'&&req.method==='GET'){
     const timeZone=process.env.CRITICAL_ADVISORY_TIME_ZONE||'Asia/Kolkata',year=localParts(new Date(),timeZone).year;
     db.criticalAdvisorySettings=db.criticalAdvisorySettings||{lastIssuedNumberByYear:{}};
