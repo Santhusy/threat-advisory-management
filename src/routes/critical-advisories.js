@@ -502,21 +502,6 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
    }
    if(req.method==='POST'&&action==='onprem-email/send'){
     return send(res,410,{error:'Automated customer email delivery is disabled. Copy the approved draft and send it through your approved customer communication channel, then record the manual send.'});
-    /*
-    if(!['admin','superadmin'].includes(a.user.role)&&item.approvalAssignments?.onPremSender!==a.user.id)return send(res,403,{error:'Only the assigned On-prem team / Tech Support sender, Admin or Super Admin can send this email.'});
-    if(!item.onPremEmail)return send(res,409,{error:'Create the customer email draft first.'});
-    if(!onPremEmailReadyToSend(item))return send(res,409,{error:'ART must complete the email review and four distinct assigned reviewers (Engineering SPOC head, Product head, Marketing and Legal) must approve the customer email.'});
-    if(item.onPremEmail.sentAt)return send(res,409,{error:'This customer email has already been sent.'});
-    if(typeof smtpIsConfigured!=='function'||!smtpIsConfigured())return send(res,503,{error:'SMTP is not configured. You can copy the approved draft and record manual sending instead.'});
-    const payload=await body(req),bcc=[...new Set((Array.isArray(payload.bccRecipients)?payload.bccRecipients:String(payload.bccRecipients||'').split(/[;,\\n]+/)).map(value=>text(value).toLowerCase()).filter(Boolean))];
-    if(!bcc.length)return send(res,400,{error:'Add at least one on-premise customer email address in Bcc.'});
-    if(bcc.length>500||bcc.some(email=>!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)))return send(res,400,{error:'Check the Bcc addresses. Maximum 500 valid email addresses are allowed.'});
-    try{
-      await sendApplicationEmail('security-advisories@42gears.com',item.onPremEmail.subject,item.onPremEmail.body,{bcc,from:'security-advisories@42gears.com'});
-      item.onPremEmail.sentAt=new Date().toISOString();item.onPremEmail.sentBy=a.user.displayName||a.user.username||a.user.id;item.onPremEmail.bccCount=bcc.length;item.onPremStatus=item.onPremComponentType==='customer-managed'?'Customer action required (On-premise)':'Fix Available (On-premise)';item.updatedAt=item.onPremEmail.sentAt;item.events.unshift({id:crypto.randomUUID(),type:'On-premise email sent',message:'Customer email sent via configured SMTP to '+bcc.length+' Bcc recipient(s).',createdAt:item.updatedAt,actor:item.onPremEmail.sentBy});saveDb();return send(res,200,{ok:true,item});
-    }catch(error){return send(res,502,{error:'Customer email delivery failed: '+String(error.message||error).slice(0,300)});}
-   }
-   */
    if(req.method==='POST'&&action==='onprem-email/mark-sent'){
     if(!['admin','superadmin'].includes(a.user.role)&&item.approvalAssignments?.onPremSender!==a.user.id)return send(res,403,{error:'Only the assigned On-prem team / Tech Support sender, Admin or Super Admin can record manual delivery.'});
     if(!item.onPremEmail)return send(res,409,{error:'Create the customer email draft first.'});
