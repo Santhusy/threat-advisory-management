@@ -276,16 +276,19 @@ function discoverCriticalCases({ db, crypto, user={id:'system',displayName:'Syst
     const score=numberOrNull(row.cvss??row.cvssScore??row.baseScore);
     return score!==null&&score>=CRITICAL_CVSS;
   });
-  let created=0,existing=0,updated=0;
+  let created=0,existing=0,updated=0,unmatched=0;
   const ids=[];
   for(const advisory of candidates){
     const cve=text(advisory.cve||advisory.advisoryId||advisory.id).toUpperCase();
     const prior=(db.criticalAdvisories||[]).find(item=>text(item.cve).toUpperCase()===cve);
+    // New cases are created only when a feed advisory matches an existing inventory component or alias.
+    // Previously created cases remain tracked and continue receiving feed intelligence updates.
+    if(!prior&&!inventoryMatches(db,advisory).length){unmatched++;continue;}
     const result=createCriticalCase({advisory,db,user,crypto,timeZone});
     if(result.created){created++;ids.push(result.item.id);}
     else {existing++;if(refreshCriticalCase(prior,advisory,{db,crypto,timeZone})){updated++;ids.push(prior.id);}}
   }
-  return {created,existing,updated,scanned:candidates.length,ids};
+  return {created,existing,updated,unmatched,scanned:candidates.length,ids};
 }
 
 function visibleToUser(item, user, isCrossTeamUser, userTeamSet) {
