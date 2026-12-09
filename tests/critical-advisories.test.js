@@ -47,18 +47,35 @@ test('critical clock milestones are calculated from normalized T0',()=>{
  assert.equal(milestones[7].dueAt,'2026-12-12T08:00:00.000Z');
 });
 
-test('automatic discovery creates only qualifying CVSS cases and remains idempotent',()=>{
+test('automatic discovery creates only inventory-matched CVSS 9.0+ cases and remains idempotent',()=>{
  const db={advisories:[
   {id:'adv-1',cve:'CVE-2026-10',component:'OpenSSL',cvss:9.2,epss:0.2},
-  {id:'adv-2',cve:'CVE-2026-11',component:'NGINX',cvss:8.9,epss:0.9}
- ],inventory:[],onPremInventory:[],criticalAdvisories:[]};
+  {id:'adv-2',cve:'CVE-2026-11',component:'NGINX',cvss:9.4,epss:0.9},
+  {id:'adv-3',cve:'CVE-2026-12',component:'Node.js',cvss:8.9,epss:0.9}
+ ],inventory:[{id:'inv-1',product:'Console',component:'OpenSSL',version:'3.0',teamId:'team-a',spocId:'user-a'}],onPremInventory:[],criticalAdvisories:[]};
  const first=discoverCriticalCases({db,crypto});
- assert.equal(first.scanned,1);
+ assert.equal(first.scanned,2);
  assert.equal(first.created,1);
+ assert.equal(first.unmatched,1);
+ assert.equal(db.criticalAdvisories.length,1);
+ assert.equal(db.criticalAdvisories[0].teamId,'team-a');
+ assert.equal(db.criticalAdvisories[0].assignedTo,'user-a');
  const second=discoverCriticalCases({db,crypto});
  assert.equal(second.created,0);
  assert.equal(second.existing,1);
+ assert.equal(second.unmatched,1);
  assert.equal(db.criticalAdvisories.length,1);
+});
+
+test('unmatched advisory is automatically converted to a case when inventory is later added',()=>{
+ const db={advisories:[{id:'adv-4',cve:'CVE-2026-13',component:'NGINX',cvss:9.7}],inventory:[],onPremInventory:[],criticalAdvisories:[]};
+ assert.equal(discoverCriticalCases({db,crypto}).unmatched,1);
+ assert.equal(db.criticalAdvisories.length,0);
+ db.inventory.push({id:'inv-2',product:'Gateway',component:'NGINX',teamId:'team-b',spocId:'user-b'});
+ const result=discoverCriticalCases({db,crypto});
+ assert.equal(result.created,1);
+ assert.equal(db.criticalAdvisories[0].teamId,'team-b');
+ assert.equal(db.criticalAdvisories[0].assignedTo,'user-b');
 });
 
 test('EPSS accepts decimal and percentage formats',()=>{
