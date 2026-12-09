@@ -563,7 +563,7 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
     if(!component)return send(res,400,{error:'Every component must have a name.'});
     if(!['SaaS','On-premise','Both','None'].includes(deployment))return send(res,400,{error:'Select SaaS, On-premise, Both or None for every component.'});
     const k=norm(component);if(existing.has(k)||batch.has(k))return send(res,409,{error:`Duplicate component "${component}" for ${product.name}.`});batch.add(k);
-    for(const scope of deployment==='Both'?['SaaS','On-premise']:[deployment]){
+    for(const scope of (deployment==='None'?[]:deployment==='Both'?['SaaS','On-premise']:[deployment])){
       const prefix=scope==='SaaS'?'saas':'onPrem',ownerTeamId=String(x[prefix+'TeamId']||team.id),ownerSpocId=String(x[prefix+'SpocId']||spoc.id);
       const ownerTeam=teams.find(row=>String(row.id)===ownerTeamId),ownerSpoc=users.find(row=>String(row.id)===ownerSpocId&&row.active!==false&&(row.teamIds||[]).some(id=>String(id)===ownerTeamId));
       if(!ownerTeam||!ownerSpoc)return send(res,400,{error:scope+' ownership requires a valid team and active SPOC belonging to that team.'});
