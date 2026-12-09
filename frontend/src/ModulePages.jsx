@@ -86,7 +86,7 @@ export default function ModulePage({ pageId, user }) {
     case "priority": return admin ? <ThreatIntelligencePage user={user} section="priority" /> : <EmptyRows>Administrator access is required for Risk Prioritization.</EmptyRows>;
     case "news": return <ThreatIntelligenceNewsPage />;
     case "results": return <ImpactResultsPage user={user} />;
-    case "critical-advisories": return <CriticalAdvisoryPage user={user} />;
+    case "critical-advisories": return elevated(user) || user?.criticalAdvisoryAccess === true ? <CriticalAdvisoryPage user={user} /> : <EmptyRows>Critical Advisory Management access has not been assigned to your account. Contact an administrator.</EmptyRows>;
     case "remediation": return <RemediationPage user={user} section="remediation" />;
     case "notifications": return admin ? <RemediationPage user={user} section="notifications" /> : <EmptyRows>Administrator access is required for Notifications &amp; Reminders.</EmptyRows>;
     case "teams": return admin ? <AdministrationPage user={user} initialTab="teams" /> : <EmptyRows>Administrator access is required for Team Management.</EmptyRows>;
@@ -1987,7 +1987,7 @@ function AdministrationPage({ user, initialTab = "users" }) {
   }, [refreshDirectory]);
 
   function editUser(item = null) {
-    setUserForm(item ? { id: item.id, username: item.username || "", email: item.email || "", password: "", role: item.role || "analyst", teamIds: [...(item.teamIds || [])], active: item.active !== false, isSpoc: !!item.isSpoc } : { username: "", email: "", password: "", role: "analyst", teamIds: [], active: true, isSpoc: false });
+    setUserForm(item ? { id: item.id, username: item.username || "", email: item.email || "", password: "", role: item.role || "analyst", teamIds: [...(item.teamIds || [])], active: item.active !== false, isSpoc: !!item.isSpoc, criticalAdvisoryAccess: !!item.criticalAdvisoryAccess } : { username: "", email: "", password: "", role: "analyst", teamIds: [], active: true, isSpoc: false, criticalAdvisoryAccess: false });
   }
   async function saveUser(event) {
     event.preventDefault(); setBusy(true); setError("");
@@ -2071,6 +2071,7 @@ function AdministrationPage({ user, initialTab = "users" }) {
           { key: "username", label: "Username", render: row => <><strong>{row.username}</strong><div className="table-sub">{row.email || "No email"}</div></> },
           { key: "role", label: "Role", render: row => <StatusTag value={row.role} /> },
           { key: "teams", label: "Teams", render: row => (row.teamIds || []).map(id => teams.find(team => team.id === id)?.name || id).join(", ") || "—" },
+          { key: "criticalAccess", label: "Critical Advisory", render: row => <StatusTag value={["admin","superadmin"].includes(String(row.role||"").toLowerCase()) || row.criticalAdvisoryAccess ? "Enabled" : "Not assigned"} /> },
           { key: "active", label: "Status", render: row => <StatusTag value={row.active === false ? "Disabled" : "Active"} /> },
           { key: "actions", label: "Actions", render: row => <div className="table-actions"><button className="text-button" type="button" onClick={() => editUser(row)}>Edit</button>{String(row.role || "").toLowerCase() !== "superadmin" && row.id !== user.id && <button className="text-button danger-text" type="button" onClick={() => removeUser(row)}>Remove</button>}</div> }
         ]} rows={users} empty="No users found." />}
@@ -2120,6 +2121,7 @@ function AdministrationPage({ user, initialTab = "users" }) {
           <Field label="Password"><input type="password" minLength="10" required={!userForm.id} value={userForm.password} onChange={e => setUserForm({ ...userForm, password: e.target.value })} placeholder={userForm.id ? "Leave blank to keep current" : "Minimum 10 characters"} /></Field>
           <Field label="Role"><select value={userForm.role} onChange={e => setUserForm({ ...userForm, role: e.target.value })}>{(superAdmin ? ["superadmin", "admin", "analyst", "viewer"] : ["analyst", "viewer"]).map(role => <option key={role}>{role}</option>)}</select></Field>
           <div className="field-wide"><label className="field-label">Team membership</label><div className="team-membership-picker">{teams.map(team => <label className="inline-check" key={team.id}><input type="checkbox" checked={(userForm.teamIds || []).includes(team.id)} onChange={event => setUserForm(current => ({ ...current, teamIds: event.target.checked ? [...new Set([...(current.teamIds || []), team.id])] : (current.teamIds || []).filter(id => id !== team.id) }))} /> {team.name}</label>)}{!teams.length && <span className="subtle-note">Create a team before assigning users.</span>}</div><small className="field-hint">Users can belong to more than one team. Product access follows these team memberships.</small></div>
+          <div className="field-wide"><label className="inline-check"><input type="checkbox" checked={!!userForm.criticalAdvisoryAccess} disabled={["admin","superadmin"].includes(String(userForm.role||"").toLowerCase())} onChange={e => setUserForm({ ...userForm, criticalAdvisoryAccess: e.target.checked })} /> Grant Critical Advisory Management access</label><small className="field-hint">Only enabled users can open Critical Advisory Management. Advisory visibility is still limited to their assigned teams and SPOC assignments.</small></div>
           <Field label="Account status"><select value={String(userForm.active)} onChange={e => setUserForm({ ...userForm, active: e.target.value === "true" })}><option value="true">Active</option><option value="false">Disabled</option></select></Field>
           <label className="inline-check"><input type="checkbox" checked={!!userForm.isSpoc} onChange={e => setUserForm({ ...userForm, isSpoc: e.target.checked })} /> Designate as team SPOC</label>
           <div className="field-wide"><FormActions busy={busy} onCancel={() => setUserForm(null)} /></div>
