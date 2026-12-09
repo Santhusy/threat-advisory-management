@@ -441,7 +441,7 @@ test('deferred PostgreSQL response marks the route as handled before flush compl
  const start=source.indexOf('function send(res,status,payload,headers)');
  const end=source.indexOf('const SESSION_TTL_MS',start);
  const wrapper=source.slice(start,end);
- assert.match(wrapper,/postgresStateStore\\.flush\\(\\)\\.then\\(/);
+ assert.match(wrapper,/postgresStateStore\.flush\(\)\.then\(/);
  assert.match(wrapper,/return true;/);
  assert.ok(wrapper.indexOf('return true;')>wrapper.indexOf('postgresStateStore.flush()'));
 });
