@@ -2178,8 +2178,6 @@ function CriticalAdvisoryPage({ user }) {
   const [inventoryStatus,setInventoryStatus]=useState(null);
   const [teams,setTeams]=useState([]);
   const [users,setUsers]=useState([]);
-  const [advisorySettings,setAdvisorySettings]=useState({year:new Date().getFullYear(),lastIssuedNumber:0,nextAdvisoryId:''});
-  const [selectedId,setSelectedId]=useState('');
   const [searchTerm,setSearchTerm]=useState('');
   const [filterTeamId,setFilterTeamId]=useState('');
   const [filterStatus,setFilterStatus]=useState('All');
@@ -2192,11 +2190,7 @@ function CriticalAdvisoryPage({ user }) {
   const [showForm,setShowForm]=useState(false);
   const [error,setError]=useState('');
   const [notice,setNotice]=useState('');
-  const [details,setDetails]=useState({});
   const [form,setForm]=useState({cve:'',component:'',cvss:'',epss:'',kev:false,vendorExploited:false,publicExploit:false,deployment:'Unknown',onPremComponentType:'unknown',teamId:'',assignedTo:''});
-  const [publicationStatus,setPublicationStatus]=useState('Under Investigation');
-  const [publicationDraft,setPublicationDraft]=useState({deploymentScope:'Both',shortenedDescription:'',explanation:'',affectedProductsVersions:'',fixedVersion:'',customerAction:'',workaround:'',impactSummary:''});
-  const [emailDraft,setEmailDraft]=useState({affectedVersions:'',fixedVersion:'',impactSummary:'',upgradeSteps:'',downloadLink:'',restartVerification:'',workaround:'',advisoryUrl:'',bccRecipients:''});
 
   const load=useCallback(async()=>{
     setLoading(true);setError('');
@@ -2221,15 +2215,9 @@ function CriticalAdvisoryPage({ user }) {
       setLoading(false);
       return;
     }
-    const isAdmin=['admin','superadmin'].includes(String(user?.role||'').toLowerCase());
-    const supporting=await Promise.allSettled([
-      api('/api/teams'),
-      api('/api/assignees'),
-      isAdmin?api('/api/critical-advisory-settings'):Promise.resolve(null)
-    ]);
+    const supporting=await Promise.allSettled([api('/api/teams'),api('/api/assignees')]);
     if(supporting[0].status==='fulfilled')setTeams(Array.isArray(supporting[0].value.teams)?supporting[0].value.teams:[]);
     if(supporting[1].status==='fulfilled')setUsers(Array.isArray(supporting[1].value.users)?supporting[1].value.users:[]);
-    if(supporting[2].status==='fulfilled'&&supporting[2].value)setAdvisorySettings(supporting[2].value);
     const failed=supporting.filter(result=>result.status==='rejected');
     if(failed.length)setError('Critical cases loaded, but some supporting details could not be refreshed. Use Retry to reload them.');
     setLoading(false);
@@ -2237,7 +2225,6 @@ function CriticalAdvisoryPage({ user }) {
 
   useEffect(()=>{void load();},[load]);
 
-  const selected=items.find(item=>item.id===selectedId)||null;
   // One dashboard row per component: retain the CVE with the highest numeric CVSS.
   // When scores tie, prefer the most recently reported record for a deterministic representative.
   const highestCvssByComponent=[...items.reduce((groups,item)=>{
@@ -2252,12 +2239,6 @@ function CriticalAdvisoryPage({ user }) {
     return groups;
   },new Map()).values()];
   const visibleItems=highestCvssByComponent.filter(item=>{const q=searchTerm.trim().toLowerCase();const matchesSearch=!q||[item.cve,item.component,item.title,...(item.products||[]).map(product=>product.product)].some(value=>String(value||'').toLowerCase().includes(q));const matchesTeam=!filterTeamId||(item.teamIds||[]).map(String).includes(String(filterTeamId))||String(item.teamId||'')===String(filterTeamId);const matchesStatus=filterStatus==='All'||item.status===filterStatus;const reported=new Date(item.reportedAt||item.t0At||item.createdAt||0);const day=Number.isNaN(reported.getTime())?'':reported.toLocaleDateString('en-CA');const matchesFrom=!reportedFrom||day>=reportedFrom;const matchesTo=!reportedTo||day<=reportedTo;return matchesSearch&&matchesTeam&&matchesStatus&&matchesFrom&&matchesTo;}).sort((a,b)=>{const da=new Date(a.reportedAt||a.t0At||a.createdAt||0).getTime()||0;const db=new Date(b.reportedAt||b.t0At||b.createdAt||0).getTime()||0;return reportedSort==='reported-asc'?da-db:db-da;});
-  useEffect(()=>{
-    if(!selected)return;
-    setPublicationStatus(selected.publication?.status||'Under Investigation');
-    setPublicationDraft({deploymentScope:selected.publication?.deploymentScope||((selected.deployment==='Both'||selected.deployment==='Cloud'||selected.deployment==='SaaS')?'Both':selected.deployment),shortenedDescription:selected.publication?.shortenedDescription||'',explanation:selected.publication?.explanation||'',affectedProductsVersions:selected.publication?.affectedProductsVersions||selected.affectedVersions||'',fixedVersion:selected.publication?.fixedVersion||'',customerAction:selected.publication?.customerAction||'',workaround:selected.publication?.workaround||selected.workaround||'',impactSummary:''});
-    setEmailDraft({affectedVersions:selected.onPremEmail?.affectedVersions||selected.affectedVersions||'',fixedVersion:selected.fixedVersionOnPrem||'',impactSummary:selected.onPremEmail?.impactSummary||'',upgradeSteps:selected.onPremEmail?.upgradeSteps||'',downloadLink:selected.onPremEmail?.downloadLink||'',restartVerification:'',workaround:selected.onPremEmail?.workaround||selected.workaround||'',advisoryUrl:'',bccRecipients:''});
-  },[selectedId]);
   // Dashboard KPIs count distinct components, not CVE records. Keep individual CVE rows below for case-level work.
   const componentGroups=[...items.reduce((groups,item)=>{
     const component=String(item.component||'').trim().toLowerCase().replace(/\s+/g,' ');
@@ -2290,7 +2271,7 @@ function CriticalAdvisoryPage({ user }) {
     try {
       const payload={...form,cvss:Number(form.cvss),epss:form.epss===''?null:Number(form.epss)};
       const result=await api('/api/critical-advisories',{method:'POST',body:payload});
-      setShowForm(false);setSelectedId(result.item.id);
+      setShowForm(false);
       setNotice('Critical advisory case created.');
       setForm({cve:'',component:'',cvss:'',epss:'',kev:false,vendorExploited:false,publicExploit:false,deployment:'Unknown',onPremComponentType:'unknown',teamId:'',assignedTo:''});
       await load();
@@ -2298,94 +2279,7 @@ function CriticalAdvisoryPage({ user }) {
     finally { setBusy(false); }
   }
 
-  async function updateCase(patch) {
-    if(!selected)return;
-    setBusy(true);setError('');
-    try {
-      const result=await api('/api/critical-advisories/'+encodeURIComponent(selected.id),{method:'PUT',body:patch});
-      setItems(current=>current.map(item=>item.id===result.item.id?{...item,...result.item,assignedToName:result.item.assignedToName||item.assignedToName}:item));
-      setNotice('Case updated.');
-    } catch(requestError) { setError(shortError(requestError)); }
-    finally { setBusy(false); }
-  }
-
-  async function updateDeploymentTrack(track,patch) {
-    if(!selected||!track)return;
-    setBusy(true);setError('');
-    try {
-      const result=await api('/api/critical-advisories/'+encodeURIComponent(selected.id)+'/tracks/'+encodeURIComponent(track.deployment)+'/'+encodeURIComponent(track.teamId||''),{method:'PUT',body:patch});
-      setItems(current=>current.map(item=>item.id===result.item.id?result.item:item));
-      setNotice(track.deployment+' track for '+teamName(track.teamId)+' updated.');
-    } catch(requestError) { setError(shortError(requestError)); }
-    finally { setBusy(false); }
-  }
-
-  async function caseAction(path,body={},method='POST') {
-    if(!selected)return;
-    setBusy(true);setError('');setNotice('');
-    try {
-      const result=await api('/api/critical-advisories/'+encodeURIComponent(selected.id)+'/'+path,{method,body});
-      setItems(current=>current.map(item=>item.id===result.item.id?result.item:item));
-      setNotice('Critical advisory workflow updated.');
-    } catch(requestError) { setError(shortError(requestError)); }
-    finally { setBusy(false); }
-  }
-  async function saveAdvisorySequence(event) {
-    event.preventDefault();setBusy(true);setError('');setNotice('');
-    try {const result=await api('/api/critical-advisory-settings',{method:'PUT',body:{lastIssuedNumber:Number(advisorySettings.lastIssuedNumber)}});setAdvisorySettings(result);setNotice('Public advisory ID sequence updated. Next ID: '+result.nextAdvisoryId);}
-    catch(requestError){setError(shortError(requestError));}
-    finally{setBusy(false);}
-  }
-  async function saveApproverAssignments(event) {
-    event.preventDefault();
-    const assignments=Object.fromEntries(['productOwner','marketing','engineeringSPOCHead','productHead','legal','onPremSender'].map(role=>[role,details[selected.id+'-approver-'+role]??selected.approvalAssignments?.[role]??'']).filter(([,value])=>value));
-    await caseAction('approver-assignments',{assignments},'PUT');
-  }
-  async function createPublicationDraft(event) {
-    event.preventDefault();
-    await caseAction('advisory-draft',{status:publicationStatus,...publicationDraft});
-  }
-  async function createOnPremEmailDraft(event) {
-    event.preventDefault();
-    await caseAction('onprem-email/draft',emailDraft);
-  }
-  async function approveDocument(documentType,reviewerRole,decision) {
-    await caseAction('approvals',{documentType,reviewerRole,decision,comments:''});
-  }
-  async function publishAdvisory() { await caseAction('advisory/publish',{}); }
-  async function completeArtEmailCheck() { await caseAction('onprem-email/art-check',{}); }
-  async function markEmailSent() {
-    if(!window.confirm('Confirm that the approved customer email has already been sent to the on-premise customer contacts?'))return;
-    await caseAction('onprem-email/mark-sent',{confirmSent:true});
-  }
-  const reviewerLabels={productOwner:'Product Owner',marketing:'Marketing',engineeringSPOCHead:'Engineering SPOC head',productHead:'Product head',legal:'Legal',onPremSender:'On-prem team / Tech Support sender'};
-  const assignedReviewer=role=>users.find(person=>person.id===(selected?.approvalAssignments||{})[role]);
-  const canSendCustomerEmail=canEdit(user)||user?.role==='admin'||user?.role==='superadmin';
-  const onPremApprovalIds=['engineeringSPOCHead','productHead','marketing','legal'].map(role=>selected?.approvalAssignments?.[role]).filter(Boolean);
-  const hasFourDistinctOnPremApprovers=onPremApprovalIds.length===4&&new Set(onPremApprovalIds).size===4;
-  const onPremEmailApproved=hasFourDistinctOnPremApprovers&&Boolean(selected?.onPremEmail?.artCheckedAt)&&['engineeringSPOCHead','productHead','marketing','legal'].every(role=>selected?.onPremEmail?.approvals?.[role]?.decision==='Approved');
-  const canDraftOnPrem=canSendCustomerEmail&&(['Fix Available (On-premise)','Customer action required (On-premise)','Fix available','Customer action required'].includes(String(selected?.onPremStatus||''))||['Fix Available (On-premise)','Customer action required (On-premise)'].includes(String(selected?.status||''))||(selected?.deploymentTracks||[]).some(track=>track.deployment==='On-premise'&&['Fix available','Fix Available (On-premise)','Customer action required'].includes(String(track.status||''))));
-  const canPublishAdvisory=canEdit(user)||user?.role==='superadmin'||selected?.approvalAssignments?.marketing===user?.id;
-  const approvalButton=(type,role)=> {
-    const doc=type==='advisory'?selected?.publication:selected?.onPremEmail;
-    const approval=doc?.approvals?.[role];
-    const assigned=(selected?.approvalAssignments||{})[role];
-    if(!assigned)return <span className="critical-approval-pending">Not assigned</span>;
-    if(type==='onprem-email'&&!doc?.artCheckedAt)return <span className="critical-approval-pending">Waiting for ART check</span>;
-    if(approval?.decision==='Approved')return <StatusTag value="Approved"/>;
-    if(approval?.decision==='Rejected')return <StatusTag value="Rejected"/>;
-    if(type==='onprem-email'){
-      const ordered=['engineeringSPOCHead','productHead','marketing','legal'];
-      const previous=ordered.slice(0,ordered.indexOf(role));
-      const pending=previous.find(previousRole=>doc?.approvals?.[previousRole]?.decision!=='Approved');
-      if(pending)return <span className="critical-approval-pending">Waiting for {reviewerLabels[pending]}</span>;
-    }
-    if(assigned!==user?.id)return <span className="critical-approval-pending">Awaiting {assignedReviewer(role)?.displayName||'assigned reviewer'}</span>;
-    return <span className="critical-approval-actions"><button type="button" className="secondary-button" disabled={busy} onClick={()=>approveDocument(type,role,'Approved')}>Approve</button><button type="button" className="secondary-button" disabled={busy} onClick={()=>approveDocument(type,role,'Rejected')}>Reject</button></span>;
-  };
-
   const teamName=id=>teams.find(team=>String(team.id)===String(id))?.name||'Unassigned';
-  const canEditCritical=canEdit(user)||Boolean(selected&&(selected.teamIds||[]).some(id=>(user?.teamIds||[]).map(String).includes(String(id))));
 
   return <section className="module-page critical-advisory-page">
     <PageHeading eyebrow="SECURITY RESPONSE" title="Critical Advisory Management"
@@ -2418,7 +2312,7 @@ function CriticalAdvisoryPage({ user }) {
       </div>
       {loading?<ModuleLoading label="Loading critical advisory cases…"/>:<DataTable empty={items.length?"No critical cases match these filters.":inventoryStatus&&!inventoryStatus.ready?"No eligible inventory components are configured.":"Eligible inventory exists, but no feed advisory currently matches it."}
         columns={[
-          {key:'cve',label:'CVE / Advisory',render:item=><button type="button" className="critical-case-link" onClick={()=>setSelectedId(item.id)}>{item.cve}</button>},
+          {key:'cve',label:'CVE / Advisory',render:item=>item.sourceUrl?<a className="critical-case-link" href={item.sourceUrl} target="_blank" rel="noopener noreferrer" title="Open the original advisory source">{item.cve}</a>:<span title="No source URL was supplied by the advisory feed">{item.cve}</span>},
           {key:'component',label:'Component'},
           {key:'reportedAt',label:'Reported date',render:item=>dateLabel(item.reportedAt||item.t0At||item.createdAt).split(',')[0]},
           {key:'cvss',label:'CVSS',render:item=>item.cvss==null?'—':<strong>{Number(item.cvss).toFixed(1)}</strong>},
@@ -2433,114 +2327,5 @@ function CriticalAdvisoryPage({ user }) {
         ]} rows={visibleItems}/>}
     </Card>
 
-    {['admin','superadmin'].includes(String(user?.role||'').toLowerCase())&&<Card title="Public advisory ID sequence" description="Admins can manually set or correct the last public advisory number. Threavise assigns the next number when a public advisory draft is created.">
-      {!advisorySettings.sequenceConfirmed&&<p className="critical-public-warning">Review the last public advisory number for this year, change it below if needed, then save. Enter 0 only if no public advisory has been issued this year.</p>}
-      <form className="module-form" onSubmit={saveAdvisorySequence}>
-        <Field label={'Last issued public advisory number ('+advisorySettings.year+')'}><input type="number" min="0" max="9999" step="1" required value={advisorySettings.lastIssuedNumber??0} onChange={e=>setAdvisorySettings({...advisorySettings,lastIssuedNumber:e.target.value})}/></Field>
-        <Field label="Next public advisory ID"><input value={(()=>{const current=Number(advisorySettings.lastIssuedNumber);const preview=advisorySettings.nextAdvisoryId||('42G-'+advisorySettings.year+'-001');return Number.isInteger(current)&&current>=0?preview.replace(/\d+$/,String(current+1).padStart(3,'0')):preview;})()} readOnly/></Field>
-        <div className="field-wide module-form-actions"><button type="submit" className="primary-button" disabled={busy}>Save sequence</button></div>
-      </form>
-      <p className="module-muted">You can increase or correct the number manually. To avoid duplicate IDs, Threavise will not accept a number lower than an advisory ID already allocated in this workspace.</p>
-    </Card>}
-
-
-    {selected&&<Card title={selected.cve+' — Case details'} description={selected.component||selected.title}
-      actions={<button type="button" className="secondary-button" onClick={()=>setSelectedId('')}>Close details</button>}>
-      <div className="critical-detail-grid">
-        <div><span>CVSS</span><strong>{selected.cvss==null?'—':Number(selected.cvss).toFixed(1)}</strong></div>
-        <div><span>Exploitability</span><strong>{selected.highExploitability?'High':'Low'}</strong></div>
-      </div>
-      <div className="module-form critical-edit-form">
-        <Field label="On-premise component type"><select value={selected.onPremComponentType||'unknown'} disabled={!canEdit(user)||busy} onChange={e=>updateCase({onPremComponentType:e.target.value})}><option value="bundled">Bundled with installer</option><option value="customer-managed">Customer-managed</option><option value="unknown">Not classified</option></select></Field>
-        <p className="module-muted">Impact decisions, affected versions, reachability, patch path and remediation are recorded independently in each team's deployment assessment below.</p>
-      </div>
-      <div className="critical-product-list"><strong>Matched inventory</strong>{(selected.products||[]).some(product=>product.source!=='manual'&&product.inventoryItemId)?(selected.products||[]).filter(product=>product.source!=='manual'&&product.inventoryItemId).map((product,index)=><div key={product.inventoryItemId+'-'+product.deployment+'-'+index}>{product.product} · {product.component} {product.version} · {product.deployment} · {teamName(product.teamId)}</div>):<p>No inventory match found. Engineering / ART must confirm whether the component is used.</p>}</div>
-      <div className="critical-product-list"><strong>Deployment ownership and progress</strong>
-        {(selected.deploymentTracks||[]).map(track=><div className="critical-deployment-track" key={track.id||track.deployment+'::'+track.teamId}>
-          <h3>{track.deployment} · {teamName(track.teamId)}</h3>
-          <p>{(track.products||[]).map(product=>product.product+' · '+product.component+' '+product.version).join('; ')||'No products or components recorded yet.'}</p>
-          <div className="module-form critical-edit-form">
-            <div className="field-wide"><strong>Inventory owner:</strong> {teamName(track.teamId)} · <strong>SPOC:</strong> {users.find(person=>String(person.id)===String(track.assignedTo))?.displayName||users.find(person=>String(person.id)===String(track.assignedTo))?.username||'Unassigned'}<p className="module-muted">Ownership is synchronized from Product Inventory. Change the component's team or SPOC in inventory, not here.</p></div>
-            <Field label="Impact assessment"><select value={track.impactStatus||'Suspected'} disabled={!canEditCritical||busy} onChange={e=>{const impactStatus=e.target.value;updateDeploymentTrack(track,{impactStatus,...(['Not used','Not Affected'].includes(impactStatus)?{status:'Not Affected'}:impactStatus==='Affected'?{status:'Affected'}:{})});}}>{['Unknown','Suspected','Confirmed used','Not used','Affected','Not Affected','More time required'].map(value=><option key={value}>{value}</option>)}</select></Field>
-            <Field label="Track status"><select value={track.status||'Under Investigation'} disabled={!canEditCritical||busy} onChange={e=>{const status=e.target.value;updateDeploymentTrack(track,{status,...(status==='Not Affected'?{impactStatus:'Not Affected'}:status==='Affected'?{impactStatus:'Affected'}:{})});}}>{['Under Investigation','Affected','Not Affected','Mitigation in progress','Mitigated','Fix in progress','Fix available','Resolved','Customer action required'].map(value=><option key={value}>{value}</option>)}</select></Field>
-            <Field label="Affected versions"><input defaultValue={track.affectedVersions||''} disabled={!canEditCritical||busy} onBlur={e=>updateDeploymentTrack(track,{affectedVersions:e.target.value})}/></Field>
-            <Field label="Reachability"><select value={track.reachable||''} disabled={!canEditCritical||busy} onChange={e=>updateDeploymentTrack(track,{reachable:e.target.value})}><option value="">Not assessed</option><option>Internet reachable</option><option>Internal only</option><option>Not reachable</option><option>Unknown</option></select></Field>
-            <Field label="Patch path"><input defaultValue={track.patchPath||''} disabled={!canEditCritical||busy} onBlur={e=>updateDeploymentTrack(track,{patchPath:e.target.value})}/></Field>
-            <Field label="Workaround"><input defaultValue={track.workaround||''} disabled={!canEditCritical||busy} onBlur={e=>updateDeploymentTrack(track,{workaround:e.target.value})}/></Field>
-            <Field label="Fixed version"><input defaultValue={track.fixedVersion||''} disabled={!canEditCritical||busy} onBlur={e=>updateDeploymentTrack(track,{fixedVersion:e.target.value})}/></Field>
-            <Field label="Engineering ETA"><input type="datetime-local" defaultValue={track.engineeringEta?new Date(track.engineeringEta).toISOString().slice(0,16):''} disabled={!canEditCritical||busy} onBlur={e=>updateDeploymentTrack(track,{engineeringEta:e.target.value?new Date(e.target.value).toISOString():''})}/></Field>
-            <Field label="Engineering assessment" wide><textarea rows="2" defaultValue={track.engineeringAssessment||''} disabled={!canEditCritical||busy} onBlur={e=>updateDeploymentTrack(track,{engineeringAssessment:e.target.value})}/></Field>
-          </div>
-        </div>)}
-      </div>
-      <Card title="Public advisory page" description="Draft the customer-facing advisory using the playbook template. Internal engineering notes are never copied into this draft.">
-        <div className="critical-detail-grid"><div><span>Advisory ID</span><strong>{selected.publicAdvisoryId||'—'}</strong></div><div><span>Publication status</span><strong>{selected.publication?.published?'Published':'Draft / not published'}</strong></div><div><span>Issue date</span><strong>{dateLabel(selected.publication?.issueDate||selected.createdAt)}</strong></div><div><span>Updated on</span><strong>{dateLabel(selected.publication?.updatedOn||selected.updatedAt)}</strong></div></div>
-        <form className="module-form" onSubmit={createPublicationDraft}>
-          <Field label="Advisory status"><select value={publicationStatus} onChange={e=>setPublicationStatus(e.target.value)}>{['Under Investigation','Affected','Not Affected','Resolved (SaaS)','Fix Available (On-premise)','Customer action required (On-premise)'].map(status=><option key={status}>{status}</option>)}</select></Field>
-          <Field label="Deployment covered by this update"><select value={publicationDraft.deploymentScope||'Both'} onChange={e=>setPublicationDraft({...publicationDraft,deploymentScope:e.target.value})}><option>SaaS</option><option>On-premise</option><option>Both</option></select></Field>
-          <Field label="Affected products and versions"><input value={publicationDraft.affectedProductsVersions||selected.affectedVersions||''} onChange={e=>setPublicationDraft({...publicationDraft,affectedProductsVersions:e.target.value})} /></Field>
-          <Field label="Shortened description"><input value={publicationDraft.shortenedDescription} onChange={e=>setPublicationDraft({...publicationDraft,shortenedDescription:e.target.value})} placeholder="Component: type of flaw"/></Field>
-          <Field label="Fixed version"><input value={publicationDraft.fixedVersion} onChange={e=>setPublicationDraft({...publicationDraft,fixedVersion:e.target.value})}/></Field>
-          <Field label="Impact summary (plain language)"><input value={publicationDraft.impactSummary} onChange={e=>setPublicationDraft({...publicationDraft,impactSummary:e.target.value})}/></Field>
-          <Field label="Customer action"><input value={publicationDraft.customerAction} onChange={e=>setPublicationDraft({...publicationDraft,customerAction:e.target.value})}/></Field>
-          <Field label="Workaround"><input value={publicationDraft.workaround||selected.workaround||''} onChange={e=>setPublicationDraft({...publicationDraft,workaround:e.target.value})}/></Field>
-          <Field label="Public explanation" wide><textarea rows="4" value={publicationDraft.explanation} onChange={e=>setPublicationDraft({...publicationDraft,explanation:e.target.value})} placeholder="Generated from the selected status when left blank."/></Field>
-          <div className="field-wide"><p className="critical-public-warning">Do not include exploit details, internal analysis, internal notes or confidential engineering information in public advisory content.</p></div>
-          <div className="field-wide module-form-actions"><button type="submit" className="primary-button" disabled={busy||!canEditCritical}>Generate / update advisory draft</button></div>
-        </form>
-        {selected.publication&&<div className="critical-document-preview">
-          <div className="critical-document-heading"><strong>{selected.publication.advisoryId} · {selected.publication.status}</strong><StatusTag value={selected.publication.published?'Published':'Draft'}/></div>
-          <p><strong>{selected.publication.shortenedDescription}</strong></p><p>{selected.publication.explanation}</p>
-          <p><strong>Severity:</strong> {selected.publication.severity} · <strong>Products:</strong> {selected.publication.products}</p>
-          <p><strong>Affected versions:</strong> {selected.publication.affectedProductsVersions}</p>
-          <p><strong>SaaS:</strong> {selected.publication.saasStatus||'Not in scope'} · Fixed version: {selected.publication.saasFixedVersion||'Not yet available'}</p>
-          <p><strong>On-premise:</strong> {selected.publication.onPremStatus||'Not in scope'} · Fixed version: {selected.publication.onPremFixedVersion||'Not yet available'}</p>
-          <p><strong>Customer action:</strong> {selected.publication.customerAction}</p>
-          <p><strong>Workaround:</strong> {selected.publication.workaround}</p><p><strong>Reference:</strong> {selected.publication.reference}</p><p><strong>Contact:</strong> {selected.publication.contact}</p>
-          <div className="critical-approval-list">{['productOwner','marketing'].map(role=><div key={role}><span>{reviewerLabels[role]} · {assignedReviewer(role)?.displayName||'Reviewer not assigned'}</span>{approvalButton('advisory',role)}</div>)}</div>
-          <button type="button" className="primary-button" disabled={busy||!canPublishAdvisory||selected.publication.published||!['productOwner','marketing'].every(role=>selected.publication.approvals?.[role]?.decision==='Approved')} onClick={publishAdvisory}>Publish advisory after approvals</button>
-          {selected.publication.publishedAt&&<small>Published {dateLabel(selected.publication.publishedAt)}</small>}
-        </div>}
-      </Card>
-
-      {['On-premise','Both'].includes(selected.deployment)&&<Card title="On-premise customer email" description="Generate the On-premise customer email draft. Record external approval outcomes here for audit tracking; approvals happen outside Threavise.">
-        <form className="module-form" onSubmit={createOnPremEmailDraft}>
-          <Field label="Affected On-premise versions"><input value={emailDraft.affectedVersions||selected.affectedVersions||''} onChange={e=>setEmailDraft({...emailDraft,affectedVersions:e.target.value})}/></Field>
-          <Field label="Fixed component / product version"><input required value={emailDraft.fixedVersion||selected.fixedVersionOnPrem||''} onChange={e=>setEmailDraft({...emailDraft,fixedVersion:e.target.value})}/></Field>
-          <Field label="Download link"><input required type="url" value={emailDraft.downloadLink} onChange={e=>setEmailDraft({...emailDraft,downloadLink:e.target.value})} placeholder="https://…"/></Field>
-          <Field label="Impact summary"><input value={emailDraft.impactSummary} onChange={e=>setEmailDraft({...emailDraft,impactSummary:e.target.value})}/></Field>
-          <Field label="Upgrade steps" wide><textarea rows="3" value={emailDraft.upgradeSteps} onChange={e=>setEmailDraft({...emailDraft,upgradeSteps:e.target.value})} placeholder="Leave blank to generate default steps."/></Field>
-          <Field label="Restart / verification step"><input value={emailDraft.restartVerification} onChange={e=>setEmailDraft({...emailDraft,restartVerification:e.target.value})}/></Field>
-          <Field label="Workaround"><input value={emailDraft.workaround||selected.workaround||''} onChange={e=>setEmailDraft({...emailDraft,workaround:e.target.value})}/></Field>
-          <Field label="Advisory URL"><input value={emailDraft.advisoryUrl} onChange={e=>setEmailDraft({...emailDraft,advisoryUrl:e.target.value})}/></Field>
-          <Field label="Customer Bcc addresses" wide><textarea rows="3" value={emailDraft.bccRecipients} onChange={e=>setEmailDraft({...emailDraft,bccRecipients:e.target.value})} placeholder="customer1@example.com, customer2@example.com"/></Field>
-          <div className="field-wide module-form-actions"><button type="submit" className="primary-button" disabled={busy||!canDraftOnPrem}>Generate customer email draft</button></div>
-        </form>
-        {selected.onPremEmail&&<div className="critical-document-preview">
-          <div className="critical-document-heading"><strong>{selected.onPremEmail.subject}</strong><StatusTag value={selected.onPremEmail.sentAt?'Sent':'Draft'}/></div>
-          <p><strong>To / Bcc:</strong> {selected.onPremEmail.to} · <strong>From:</strong> {selected.onPremEmail.from}</p>
-          <pre className="critical-email-body">{selected.onPremEmail.body}</pre>
-          <p className="module-muted">Copy this draft and complete the review through your existing external process. Do not send it from Threavise. Record each external decision below after it is received.</p>
-          <div className="critical-approval-list">{['engineeringSPOCHead','productHead','marketing','legal'].map(role=>{
-            const current=selected.approvalTracking?.['On-premise']?.[role]||{};
-            return <div key={role} className="critical-approval-tracking-row">
-              <strong>{reviewerLabels[role]}</strong>
-              <Field label="External approval status"><select value={current.status||'Pending'} disabled={!canEdit(user)||busy} onChange={e=>updateCase({approvalTracking:{...(selected.approvalTracking||{}),'On-premise':{...(selected.approvalTracking?.['On-premise']||{}),[role]:{...current,status:e.target.value}}},eventMessage:reviewerLabels[role]+' approval status updated.'})}>{['Pending','Approved','Rejected','Changes Requested','Not Applicable'].map(status=><option key={status}>{status}</option>)}</select></Field>
-              <Field label="Comments"><input value={details[selected.id+'-approval-'+role]??current.comments??''} disabled={!canEdit(user)||busy} onChange={e=>setDetails(value=>({...value,[selected.id+'-approval-'+role]:e.target.value}))}/></Field>
-              <Field label="Evidence URL / reference"><input value={details[selected.id+'-approval-evidence-'+role]??current.evidence??''} disabled={!canEdit(user)||busy} onChange={e=>setDetails(value=>({...value,[selected.id+'-approval-evidence-'+role]:e.target.value}))}/></Field>
-              <button type="button" className="secondary-button" disabled={!canEditCritical||busy} onClick={()=>updateCase({approvalTracking:{...(selected.approvalTracking||{}),'On-premise':{...(selected.approvalTracking?.['On-premise']||{}),[role]:{...current,status:current.status||'Pending',comments:details[selected.id+'-approval-'+role]??current.comments??'',evidence:details[selected.id+'-approval-evidence-'+role]??current.evidence??''}}},eventMessage:reviewerLabels[role]+' external approval record saved.'})}>Save record</button>
-              <small>{current.updatedAt?'Updated '+dateLabel(current.updatedAt)+' by '+(current.updatedBy||'user'):'No external approval update recorded'}</small>
-            </div>;
-          })}</div>
-          <p className="module-muted">Approval tracking only. Threavise does not assign approvers, request approvals, send notifications or route documents.</p>
-          <Field label="Customer communication status"><select value={selected.communicationTracking?.['On-premise']?.status||'Not Started'} disabled={!canEdit(user)||busy} onChange={e=>updateCase({communicationTracking:{...(selected.communicationTracking||{}),'On-premise':{...(selected.communicationTracking?.['On-premise']||{}),status:e.target.value}}})}>{['Not Started','Draft Prepared','Communicated','Not Required'].map(status=><option key={status}>{status}</option>)}</select></Field>
-          <Field label="Communication reference / evidence"><input value={details[selected.id+'-communication-ref']??selected.communicationTracking?.['On-premise']?.reference??''} disabled={!canEdit(user)||busy} onChange={e=>setDetails(value=>({...value,[selected.id+'-communication-ref']:e.target.value}))}/></Field>
-          <Field label="Communication notes"><input value={details[selected.id+'-communication-notes']??selected.communicationTracking?.['On-premise']?.comments??''} disabled={!canEdit(user)||busy} onChange={e=>setDetails(value=>({...value,[selected.id+'-communication-notes']:e.target.value}))}/></Field>
-          <button type="button" className="secondary-button" disabled={!canEditCritical||busy} onClick={()=>updateCase({communicationTracking:{...(selected.communicationTracking||{}),'On-premise':{...(selected.communicationTracking?.['On-premise']||{}),status:selected.communicationTracking?.['On-premise']?.status||'Not Started',reference:details[selected.id+'-communication-ref']??selected.communicationTracking?.['On-premise']?.reference??'',comments:details[selected.id+'-communication-notes']??selected.communicationTracking?.['On-premise']?.comments??''}}})}>Save communication record</button>
-        </div>}
-      </Card>}
-
-      
-    </Card>}
   </section>;
 }
