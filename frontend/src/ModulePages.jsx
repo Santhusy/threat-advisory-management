@@ -2140,6 +2140,9 @@ function CriticalAdvisoryPage({ user }) {
   const [users,setUsers]=useState([]);
   const [subscriptions,setSubscriptions]=useState([]);
   const [selectedId,setSelectedId]=useState('');
+  const [searchTerm,setSearchTerm]=useState('');
+  const [filterTeamId,setFilterTeamId]=useState('');
+  const [filterStatus,setFilterStatus]=useState('All');
   const [loading,setLoading]=useState(true);
   const [busy,setBusy]=useState(false);
   const [discovering,setDiscovering]=useState(false);
@@ -2167,6 +2170,7 @@ function CriticalAdvisoryPage({ user }) {
   useEffect(()=>{void load();},[load]);
 
   const selected=items.find(item=>item.id===selectedId)||null;
+  const visibleItems=items.filter(item=>{const q=searchTerm.trim().toLowerCase();const matchesSearch=!q||[item.cve,item.component,item.title,...(item.products||[]).map(product=>product.product)].some(value=>String(value||'').toLowerCase().includes(q));const matchesTeam=!filterTeamId||(item.teamIds||[]).includes(filterTeamId)||String(item.teamId||'')===filterTeamId;const matchesStatus=filterStatus==='All'||item.status===filterStatus;return matchesSearch&&matchesTeam&&matchesStatus;});
   useEffect(()=>{
     if(!selected)return;
     setPublicationStatus(selected.publication?.status||'Under Investigation');
@@ -2322,7 +2326,12 @@ function CriticalAdvisoryPage({ user }) {
     </Card>}
 
     <Card title="Critical cases" description="Cases are visible according to the user's team access.">
-      {loading?<ModuleLoading label="Loading critical advisory cases…"/>:<DataTable empty="No critical cases yet. Use Discover critical advisories to scan existing threat-feed records."
+      <div className="critical-case-filters">
+        <Field label="Search CVE / component / product"><input value={searchTerm} onChange={e=>setSearchTerm(e.target.value)} placeholder="Search critical cases"/></Field>
+        <Field label="Team"><select value={filterTeamId} onChange={e=>setFilterTeamId(e.target.value)}><option value="">All teams</option>{teams.map(team=><option key={team.id} value={team.id}>{team.name}</option>)}</select></Field>
+        <Field label="Case status"><select value={filterStatus} onChange={e=>setFilterStatus(e.target.value)}><option>All</option>{['Impact assessment required','Open','Under Investigation','Affected','Not Affected','Resolved (Cloud)','Fix Available (On-premise)','Customer action required (On-premise)','Not Applicable','Closed'].map(status=><option key={status}>{status}</option>)}</select></Field>
+      </div>
+      {loading?<ModuleLoading label="Loading critical advisory cases…"/>:<DataTable empty={items.length?"No critical cases match these filters.":"No critical cases yet. Use Discover critical advisories to scan existing threat-feed records."}
         columns={[
           {key:'cve',label:'CVE / Advisory',render:item=><button type="button" className="critical-case-link" onClick={()=>setSelectedId(item.id)}>{item.cve}</button>},
           {key:'component',label:'Component'},
@@ -2336,7 +2345,7 @@ function CriticalAdvisoryPage({ user }) {
           {key:'status',label:'Case status',render:item=><StatusTag value={item.status}/>},
           {key:'t0At',label:'T0',render:item=>dateLabel(item.t0At)},
           {key:'next',label:'Next milestone',render:item=>{const step=nextMilestone(item);return step?<span>{step.label}<small className="critical-due-label">{formatDuration(step.dueAt)}</small></span>:'All timed milestones complete';}}
-        ]} rows={items}/>}
+        ]} rows={visibleItems}/>}
     </Card>
 
     {subscriptions.length>0&&<Card title="Required threat source subscriptions" description="Track the subscriptions required by the Critical Advisory Playbook. These entries record ownership; external vendor subscriptions are managed by the named teams.">
