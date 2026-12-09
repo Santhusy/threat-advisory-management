@@ -314,6 +314,7 @@ function makeAdvisoryDraft(item,status,payload,now){
  };
  return {advisoryId:item.publicAdvisoryId,cve:item.cve,deploymentScope:scope,shortenedDescription:text(payload.shortenedDescription)||((item.component||'Component')+': '+text(payload.flawType||'security vulnerability')),status,severity:String(item.cvss)+' - Critical',products:text(payload.products)||product,issueDate:item.publication?.issueDate||playbookDate(item.t0At||item.createdAt||now,item.clockTimeZone),updatedOn:playbookDate(now,item.clockTimeZone),explanation:text(payload.explanation)||explanations[status],affectedProductsVersions:versions,fixedVersion,customerAction:text(payload.customerAction)||(status==='Resolved (Cloud)'?'None. No customer action required.':status==='Under Investigation'?'None at this time':status==='Not Affected'?'None.':status==='Affected'?'No customer action required at this time.':status==='Fix Available (On-premise)'?'Upgrade to '+fixedVersion+' as per the customer email sent.':'Upgrade the customer-managed component to '+fixedVersion+' as per the customer email sent.'),workaround:text(payload.workaround??item.workaround)||'None',reference:text(payload.reference)||'https://www.cve.org/CVERecord?id='+encodeURIComponent(item.cve)+' ; https://nvd.nist.gov/vuln/detail/'+encodeURIComponent(item.cve),contact:'security-advisories@42gears.com',draftedAt:now,draftedBy:''};
 }
+function cloudFixMilestoneComplete(item){const milestoneId=String(item.responsePath||'').startsWith('Standard response')?'low-exploitability-fix':'saas-fix';return (item.milestones||[]).some(step=>step.id===milestoneId&&step.status==='Completed')}
 function approvalIsApproved(item,type,role){const a=type==='advisory'?item.publication?.approvals:item.onPremEmail?.approvals;return a?.[role]?.decision==='Approved'}
 function allApprovalsApproved(item,type){const roles=type==='advisory'?ADVISORY_REVIEWERS:EMAIL_REVIEWERS;return roles.every(role=>approvalIsApproved(item,type,role))}
 function distinctEmailApprovers(assignments={}){const ids=EMAIL_REVIEWERS.map(role=>text(assignments[role])).filter(Boolean);return new Set(ids).size===ids.length}
@@ -426,7 +427,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
     if(status==='Under Investigation'&&!['Confirmed used','Affected'].includes(item.impactStatus))return send(res,409,{error:'Engineering must confirm component usage before drafting an Under Investigation advisory.'});
     if(status==='Affected'&&!['Affected','Confirmed used'].includes(item.impactStatus))return send(res,409,{error:'Confirm affected status with Engineering first.'});
     if(status==='Not Affected'&&!['Not Affected','Not used'].includes(item.impactStatus))return send(res,409,{error:'Record Engineering’s Not Affected / Not used assessment first.'});
-    if(status==='Resolved (Cloud)'&&!(item.milestones||[]).some(step=>step.id==='saas-fix'&&step.status==='Completed'))return send(res,409,{error:'Verify the Cloud fixed version and complete the SaaS fix milestone first.'});
+    if(status==='Resolved (Cloud)'&&!cloudFixMilestoneComplete(item))return send(res,409,{error:'Verify the Cloud fixed version and complete the SaaS fix milestone first.'});
     if(['Fix Available (On-premise)','Customer action required (On-premise)'].includes(status)&&!item.onPremEmail?.sentAt)return send(res,409,{error:'The on-premise customer email must be approved and marked as sent first.'});
     if(status==='Fix Available (On-premise)'&&item.onPremComponentType==='customer-managed')return send(res,409,{error:'Use Customer action required (On-premise) for a customer-managed component.'});
     if(status==='Customer action required (On-premise)'&&item.onPremComponentType!=='customer-managed')return send(res,409,{error:'Use Fix Available (On-premise) for a bundled component.'});
@@ -550,7 +551,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
       if (nextItem.status==='Under Investigation' && !['Confirmed used','Affected'].includes(nextItem.impactStatus)) return send(res,409,{error:'Confirm component usage before moving the advisory to Under Investigation.'});
       if (nextItem.status==='Affected' && !(nextItem.milestones||[]).some(step=>step.id==='under-investigation'&&step.status==='Completed')) return send(res,409,{error:'Complete the Under Investigation milestone before publishing Affected status.'});
       if (nextItem.status==='Not Affected' && !['Not Affected','Not used'].includes(nextItem.impactStatus)) return send(res,409,{error:'Record Engineering’s Not Affected / Not used assessment before updating this status.'});
-      if (nextItem.status==='Resolved (Cloud)' && !(nextItem.milestones||[]).some(step=>step.id==='saas-fix'&&step.status==='Completed')) return send(res,409,{error:'Complete the SaaS fix verification milestone before marking Cloud resolved.'});
+      if (nextItem.status==='Resolved (Cloud)' && !cloudFixMilestoneComplete(nextItem)) return send(res,409,{error:'Complete the SaaS fix verification milestone before marking Cloud resolved.'});
       if (nextItem.status==='Not Applicable' && nextItem.impactStatus!=='Not used') return send(res,409,{error:'Mark the component as Not used before closing the case as Not Applicable.'});
       if (nextItem.impactStatus==='Not used') nextItem.warRoomStatus='Not required';
       if (nextItem.status==='Closed') {
@@ -604,5 +605,5 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
 
 module.exports = {
   CRITICAL_CVSS, MILESTONES, DEFAULT_SUBSCRIPTIONS, normalizeClockStart, resolveT0, buildMilestones, nextMondayAtNine, nextPublicAdvisoryId,
-  normalizeEpss, exploitabilitySignals, inventoryMatches, createCriticalCase, discoverCriticalCases, refreshCriticalCase, makeAdvisoryDraft, approvalIsApproved, allApprovalsApproved, distinctEmailApprovers, onPremEmailReadyToSend, handleCriticalAdvisoryRoutes
+  normalizeEpss, exploitabilitySignals, inventoryMatches, createCriticalCase, discoverCriticalCases, refreshCriticalCase, makeAdvisoryDraft, approvalIsApproved, allApprovalsApproved, distinctEmailApprovers, onPremEmailReadyToSend, cloudFixMilestoneComplete, handleCriticalAdvisoryRoutes
 };
