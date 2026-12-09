@@ -240,6 +240,7 @@ function createCriticalCase({ advisory={}, db={}, user={}, crypto, timeZone='Asi
     assignedTo:matches.find(match=>match.spocId)?.spocId || '',
     products:productEntries,
     deploymentTracks,
+    milestones:buildMilestones(t0.clockStartAt,hasSaasInventory,{highExploitability:signals.high,deployment:derivedDeployment,onPremComponentType,timeZone}),
     cloudStatus:derivedDeployment==='SaaS'||derivedDeployment==='Cloud'||derivedDeployment==='Both'?'Under Investigation':'Not in scope',
     saasStatus:derivedDeployment==='SaaS'||derivedDeployment==='Cloud'||derivedDeployment==='Both'?'Under Investigation':'Not in scope',
     onPremStatus:derivedDeployment==='On-premise'||derivedDeployment==='Both'?'Under Investigation':'Not in scope',
@@ -532,13 +533,14 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
     return send(res,200,{ok:true,item});
   }
 
-  const workflowAction=pathname.match(/^\/api\/critical-advisories\/([^/]+)\/workflow\/(stage|email-draft|communication|public-draft)$/);
+  const workflowAction=pathname.match(/^\/api\/critical-advisories\/([^/]+)\/workflow\/(stage|email-draft|communication|public-draft|milestone)$/);
   if(workflowAction){
     const item=(db.criticalAdvisories||[]).find(row=>String(row.id)===decodeURIComponent(workflowAction[1]));
     if(!item)return send(res,404,{error:'Critical advisory case not found.'});
     if(!visibleToUser(item,a.user,isCrossTeamUser,userTeamSet,teams,db))return send(res,403,{error:'You do not have access to this critical advisory case.'});
     if(!requireRole(a,res,['admin','analyst']))return true;
     if(workflowAction[2]==='stage'&&req.method!=='POST')return send(res,405,{error:'Method not allowed.'});
+    if(workflowAction[2]==='milestone'&&req.method!=='POST')return send(res,405,{error:'Method not allowed.'});
     if(workflowAction[2]==='communication'&&req.method!=='POST')return send(res,405,{error:'Method not allowed.'});
     if(workflowAction[2]==='public-draft'&&req.method!=='PUT')return send(res,405,{error:'Method not allowed.'});
     if(workflowAction[2]==='email-draft'&&!['POST','PUT'].includes(req.method))return send(res,405,{error:'Method not allowed.'});
@@ -549,7 +551,16 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
     if(!track)return send(res,404,{error:'The requested deployment track was not found.'});
     if(!isCrossTeamUser(a.user)&&!userTeamSet(a.user).has(String(track.teamId||'')))return send(res,403,{error:'You can only update deployment tracks assigned to your team.'});
     try{
-      if(workflowAction[2]==='public-draft'){
+      if(workflowAction[2]==='milestone'){
+        const milestoneId=text(payload.milestoneId);
+        const milestone=(item.milestones||[]).find(row=>row.id===milestoneId);
+        if(!milestone)return send(res,404,{error:'TAT milestone not found.'});
+        const status=text(payload.status);
+        if(!['Pending','Completed','Blocked','Not applicable'].includes(status))return send(res,400,{error:'Milestone status must be Pending, Completed, Blocked or Not applicable.'});
+        if(status==='Completed'){milestone.completedAt=now;milestone.completedBy=actor;}else{milestone.completedAt=null;milestone.completedBy='';}
+        milestone.status=status;milestone.notes=text(payload.notes).slice(0,2000);
+        item.events.unshift({id:crypto.randomUUID(),type:'TAT milestone updated',message:milestone.label+' · '+status,teamId:track.teamId,createdAt:now,actor});
+      }else if(workflowAction[2]==='public-draft'){
         if(!item.playbookAdvisoryDraft)return send(res,409,{error:'Generate an advisory stage draft before editing it.'});
         const fields={shortenedDescription:250,explanation:5000,affectedProductsVersions:1500,fixedVersion:500,customerAction:1500,workaround:1500,reference:1000,issueDate:40,updatedOn:40};
         for(const [key,max] of Object.entries(fields))if(payload[key]!==undefined)item.playbookAdvisoryDraft[key]=String(payload[key]).trim().slice(0,max);
@@ -592,7 +603,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
         item.events.unshift({id:crypto.randomUUID(),type:'On-premise customer email draft generated',message:'Draft prepared for '+(draft.product||'the affected product')+'. No email was sent.',teamId:track.teamId,createdAt:now,actor});
       }else{
         updateManualCommunication(track,payload,actor,now);
-        item.events.unshift({id:crypto.randomUUID(),type:'On-premise customer communication completed',message:'Customer communication was manually sent and marked complete.',teamId:track.teamId,createdAt:now,actor});
+        item.events.unshift({id:crypto.randomUUID(),type:'On-premise customer communication completed',message:'Customer communication was manually sent, evidenced and marked complete.',teamId:track.teamId,createdAt:now,actor});
       }
       track.updatedAt=now;item.updatedAt=now;
       syncParentStatus(item);
