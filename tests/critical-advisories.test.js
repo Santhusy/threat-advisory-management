@@ -63,6 +63,20 @@ test('same CVE creates independent ownership tracks for multiple teams in one de
 });
 
 
+
+test('a case loses its inventory ownership tracks when its component is changed to an ineligible scope',()=>{
+ const db={inventory:[{id:'inv-scope-change',component:'Exchange Server',deployment:'SaaS',teamId:'team-a',spocId:'spoc-a'}],onPremInventory:[],criticalAdvisories:[],advisories:[]};
+ const advisory={cve:'CVE-2026-SCOPE',component:'Exchange Server',cvss:9.9};
+ const created=createCriticalCase({advisory,db,crypto});
+ db.inventory[0].deployment='Unknown';
+ db.advisories=[advisory];
+ const result=discoverCriticalCases({db,crypto});
+ assert.equal(result.updated,1);
+ assert.equal(created.item.products.length,0);
+ assert.equal(created.item.deploymentTracks.length,0);
+ assert.deepEqual(created.item.teamIds,[]);
+});
+
 test('inventory ownership changes synchronize the existing CVE track to the new team and SPOC',()=>{
  const db={inventory:[{id:'inv-owner-change',component:'Exchange Server',deployment:'SaaS',teamId:'team-old',spocId:'spoc-old'}],onPremInventory:[],criticalAdvisories:[],advisories:[]};
  const advisory={cve:'CVE-2026-OWNER',component:'Exchange Server',cvss:5.4};
