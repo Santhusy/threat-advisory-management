@@ -489,6 +489,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
         if (key==='deployment' && !['Cloud','On-premise','Both','Unknown'].includes(String(value))) return send(res,400,{error:'Invalid deployment scope.'});
         if (key==='onPremComponentType' && !['bundled','customer-managed','unknown'].includes(String(value))) return send(res,400,{error:'On-premise component type must be bundled, customer-managed or not determined.'});
         if (key==='warRoomStatus' && !['Not required','Pending impact assessment','Required','Started','Closed'].includes(String(value))) return send(res,400,{error:'Invalid internal war room status.'});
+        if (key==='warRoomStatus' && value==='Not required' && item.highExploitability && item.impactStatus!=='Not used') return send(res,409,{error:'A high-exploitability case requires an internal war room unless Engineering confirms the component is not used.'});
         updates[key]=typeof value==='string'?value.slice(0,key==='internalNotes'?10000:4000):value;
       }
       const nextItem={...item,...updates};
