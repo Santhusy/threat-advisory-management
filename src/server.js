@@ -336,7 +336,7 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
    send,authAttempt,authFailed,authSucceeded,body,safeSecretEqual,
    setupToken:process.env.INITIAL_ADMIN_SETUP_TOKEN,
    getUsers:()=>users,setUsers:value=>{users=value},writeUsers:()=>write(USERS,users),
-   hash,crypto,createSession,cleanUser,norm,verify,ssoExchangeCodes,
+   hash,crypto,createSession,cleanUser:user=>cleanAuthenticatedUser(user,teams),norm,verify,ssoExchangeCodes,
    googleSsoIsConfigured:googleSsoIsConfigured,smtpIsConfigured:smtpIsConfigured,
    sessionTtlDays:Math.round(SESSION_TTL_MS/86400000),
    sessionIdleTimeoutMinutes:Math.round(SESSION_IDLE_TIMEOUT_MS/60000)
