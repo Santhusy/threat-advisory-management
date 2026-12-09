@@ -2213,7 +2213,7 @@ function CriticalAdvisoryPage({ user }) {
     setBusy(true);setError('');
     try {
       const result=await api('/api/critical-advisories/'+encodeURIComponent(selected.id),{method:'PUT',body:patch});
-      setItems(current=>current.map(item=>item.id===result.item.id?result.item:item));
+      setItems(current=>current.map(item=>item.id===result.item.id?{...item,...result.item,assignedToName:result.item.assignedToName||item.assignedToName}:item));
       setNotice('Case updated.');
     } catch(requestError) { setError(shortError(requestError)); }
     finally { setBusy(false); }
