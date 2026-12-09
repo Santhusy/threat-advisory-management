@@ -242,7 +242,7 @@ function buildOnPremCommunicationDraft({ stepId, item, track, payload = {}, now,
     toGuidance:'On-premises customer security and administrator contacts',
     bccGuidance:'Use Bcc for customer recipients',
     product, affectedVersions:versions, fixedVersion, fixedComponentVersion:fixedComponent,
-    draftedAt:now, draftedBy:'', updatedAt:now, status:'Draft Ready'
+    draftedAt:now, draftedBy:'', updatedAt:now, status:'Draft Ready', sentAt:null, sentBy:'', evidence:'', comments:''
   };
 }
 
