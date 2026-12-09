@@ -460,14 +460,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
       if(result.unmatched)return send(res,409,{error:'This component is not assigned in Product Inventory as SaaS or On-premise. Add the eligible component to inventory first.'});
       if (!result.created) return send(res,409,{error:'A critical advisory case already exists for this CVE.',item:result.item});
       const item=result.item;
-      if (teamId) { item.teamId=teamId; item.teamIds=[...new Set([...(item.teamIds||[]),teamId])]; }
-      if (payload.assignedTo) item.assignedTo=text(payload.assignedTo);
       if (payload.onPremComponentType && ['bundled','customer-managed','unknown'].includes(payload.onPremComponentType)) item.onPremComponentType=payload.onPremComponentType;
-      if (payload.deployment && ['Cloud','On-premise','Both','Unknown'].includes(payload.deployment)) {
-        item.deployment=payload.deployment;
-        if (payload.deployment==='Cloud'||payload.deployment==='Both') item.cloudStatus='Under Investigation';
-        if (payload.deployment==='On-premise'||payload.deployment==='Both') item.onPremStatus='Under Investigation';
-      }
       if (payload.onPremComponentType && ['bundled','customer-managed'].includes(payload.onPremComponentType)) item.onPremComponentType=payload.onPremComponentType;
       if (payload.internalNotes) item.internalNotes=text(payload.internalNotes).slice(0,10000);
       saveDb();
