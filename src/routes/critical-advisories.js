@@ -246,6 +246,7 @@ function refreshCriticalCase(existing,advisory,{db,crypto,timeZone='Asia/Kolkata
       changed=true;
     }
   }
+  if(nowHigh&&existing.impactStatus!=='Not used'&&(matches.length||existing.products?.length)&&existing.warRoomStatus==='Pending impact assessment'){existing.warRoomStatus='Required';changed=true;}
   const deploymentChanged=(existing.deployment||'Unknown')!==previousDeployment;
   if((!wasHigh&&nowHigh||deploymentChanged)&&existing.impactStatus!=='Not used'){
     const deployment=existing.deployment||inferredDeployment||'Unknown';
