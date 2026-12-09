@@ -1,6 +1,6 @@
 'use strict';
 
-const CRITICAL_CVSS = 9;
+const CRITICAL_CVSS = 0; // Advisory eligibility is determined by matching SaaS / On-premise inventory, not CVSS.
 const PUBLICATION_STATUSES = ['Under Investigation','Affected','Not Affected','Resolved (SaaS)','Resolved (Cloud)','Fix Available (On-premise)','Customer action required (On-premise)'];
 const ADVISORY_REVIEWERS = ['productOwner','marketing'];
 const EMAIL_REVIEWERS = ['engineeringSPOCHead','productHead','marketing','legal'];
@@ -109,14 +109,30 @@ function exploitabilitySignals(advisory={}) {
   return { epss, kev, vendorExploited, publicExploit, high:kev || (epss !== null && epss >= 0.1) || vendorExploited || publicExploit };
 }
 
+function inventoryDeploymentScopes(item, source='inventory') {
+  const raw=text(item.deployment || item.deploymentType || item.scope || item.environment);
+  const value=normalized(raw);
+  if(['saas','cloud','cloud hosted','software as a service'].includes(value))return ['SaaS'];
+  if(['on premise','onpremise','on prem','onprem','on premises'].includes(value))return ['On-premise'];
+  if(value==='both')return ['SaaS','On-premise'];
+  // The dedicated On-prem inventory collection is itself an explicit On-premise declaration.
+  if(source==='onPremInventory'&&!raw)return ['On-premise'];
+  return [];
+}
+
 function inventoryMatches(db, advisory) {
   const component = normalized(advisory.component || advisory.packageName || advisory.product || advisory.vendorProduct);
   if (!component) return [];
-  const inventory = [...(db.inventory || []), ...(db.onPremInventory || [])];
-  return inventory.filter(item => {
+  const inventory = [
+    ...(db.inventory || []).map(item=>({item,source:'inventory'})),
+    ...(db.onPremInventory || []).map(item=>({item,source:'onPremInventory'}))
+  ];
+  return inventory.filter(({item,source}) => {
+    const scopes=inventoryDeploymentScopes(item,source);
+    if(!scopes.length||!text(item.teamId))return false;
     const names = [item.component, ...(Array.isArray(item.componentAliases) ? item.componentAliases : [])].map(normalized).filter(Boolean);
     return names.includes(component);
-  });
+  }).map(({item,source})=>({...item,criticalDeploymentScopes:inventoryDeploymentScopes(item,source)}));
 }
 
 function nextPublicAdvisoryId(db,date=new Date(),timeZone='Asia/Kolkata') {
@@ -133,11 +149,11 @@ function createCriticalCase({ advisory={}, db={}, user={}, crypto, timeZone='Asi
   const cve = text(advisory.cve || advisory.advisoryId || advisory.id).toUpperCase();
   if (!cve) throw new Error('CVE or advisory identifier is required.');
   const cvss = numberOrNull(advisory.cvss ?? advisory.cvssScore ?? advisory.baseScore);
-  if (cvss === null || cvss < CRITICAL_CVSS) throw new Error('Only advisories with CVSS 9.0 or higher qualify for this module.');
   const existing = (db.criticalAdvisories || []).find(item => text(item.cve).toUpperCase() === cve);
   if (existing) return { item:existing, created:false };
   const signals = exploitabilitySignals(advisory);
   const matches = inventoryMatches(db, advisory);
+  if(!matches.length)return {item:null,created:false,unmatched:true};
   const t0 = resolveT0({
     publishedAt:advisory.publishedDate || advisory.publishedAt || advisory.datePublished,
     firstSeenAt:advisory.firstSeenAt || advisory.ingestedAt || advisory.createdAt,
@@ -145,17 +161,16 @@ function createCriticalCase({ advisory={}, db={}, user={}, crypto, timeZone='Asi
     now, timeZone
   });
   const teamIds = [...new Set(matches.map(item => text(item.teamId)).filter(Boolean))];
-  const productEntries = matches.flatMap(item => {
-    const declared=text(item.deployment||(item.scope==='onprem'||/on.?prem/i.test(item.environment||'')?'On-premise':'SaaS'));
-    const scopes=declared==='Both'?['SaaS','On-premise']:[declared==='On-premise'?'On-premise':'SaaS'];
-    return scopes.map(deployment=>({inventoryItemId:item.id||'',product:item.product||'',component:item.component||advisory.component||'',version:item.version||'',deployment,teamId:item.teamId||'',spocId:item.spocId||'',impactStatus:'Suspected',source:'inventory'}));
-  });
+  const productEntries = matches.flatMap(item => (item.criticalDeploymentScopes||[]).map(deployment=>({inventoryItemId:item.id||'',product:item.product||'',component:item.component||advisory.component||'',version:item.version||'',deployment,teamId:item.teamId||'',spocId:item.spocId||'',impactStatus:'Suspected',assessmentStatus:'Pending',assessmentNotes:'',assessmentEvidence:'',assessedBy:'',assessedAt:'',source:'inventory'})));
   const sourceDeployment=advisory.deployment==='Cloud'?'SaaS':advisory.deployment;
   const derivedDeployment=sourceDeployment&&['SaaS','On-premise','Both','Unknown'].includes(sourceDeployment)?sourceDeployment:(productEntries.some(entry=>entry.deployment==='SaaS')&&productEntries.some(entry=>entry.deployment==='On-premise')?'Both':productEntries.some(entry=>entry.deployment==='SaaS')?'SaaS':productEntries.some(entry=>entry.deployment==='On-premise')?'On-premise':'Unknown');
-  const deploymentTracks=['SaaS','On-premise'].filter(scope=>productEntries.some(entry=>(entry.deployment==='Cloud'?'SaaS':entry.deployment)===scope)).map(scope=>{
-    const rows=productEntries.filter(entry=>(entry.deployment==='Cloud'?'SaaS':entry.deployment)===scope);
-    const teamIds=[...new Set(rows.map(row=>String(row.teamId||'')).filter(Boolean))];
-    return {deployment:scope,teamId:teamIds.length===1?teamIds[0]:'',assignedTo:rows.find(row=>row.spocId)?.spocId||'',inventoryItemIds:rows.map(row=>row.inventoryItemId).filter(Boolean),products:rows.map(row=>({...row,deployment:scope})),impactStatus:'Suspected',status:'Under Investigation',affectedVersions:[...new Set(rows.map(row=>text(row.version)).filter(Boolean))].join(', '),fixedVersion:'',workaround:'',engineeringAssessment:'',updatedAt:now};
+  const deploymentTracks=[...new Map(productEntries.map(row=>[row.deployment+'::'+row.teamId,{deployment:row.deployment,teamId:row.teamId,assignedTo:row.spocId||'',inventoryItemIds:[],products:[],impactStatus:'Suspected',assessmentStatus:'Pending',status:'Under Investigation',affectedVersions:'',fixedVersion:'',workaround:'',engineeringAssessment:'',updatedAt:now}])).values()].map(track=>{
+    const rows=productEntries.filter(row=>row.deployment===track.deployment&&String(row.teamId)===String(track.teamId));
+    track.inventoryItemIds=rows.map(row=>row.inventoryItemId).filter(Boolean);
+    track.products=rows.map(row=>({...row}));
+    track.affectedVersions=[...new Set(rows.map(row=>text(row.version)).filter(Boolean))].join(', ');
+    track.id=track.deployment+'::'+track.teamId;
+    return track;
   });
   const onPremComponentType=['bundled','customer-managed'].includes(advisory.onPremComponentType)?advisory.onPremComponentType:'unknown';
   const item = {
