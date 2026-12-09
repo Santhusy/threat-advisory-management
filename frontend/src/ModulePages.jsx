@@ -2317,6 +2317,19 @@ function CriticalAdvisoryPage({ user }) {
           {emailDraft.status==='Completed'&&<p className="success-banner">Communication completed by {emailDraft.sentBy||'user'} on {dateLabel(emailDraft.sentAt)}.</p>}
         </>}
       </>}
+      {selectedCase.playbookAdvisoryDraft&&<Card title={'Public advisory draft · '+selectedCase.playbookAdvisoryDraft.status} description="Draft content only. No automatic publishing or approval request is performed.">
+        <p><strong>Advisory ID:</strong> {selectedCase.playbookAdvisoryDraft.advisoryId}</p>
+        <p><strong>Description:</strong> {selectedCase.playbookAdvisoryDraft.shortenedDescription}</p>
+        <p><strong>Severity:</strong> {selectedCase.playbookAdvisoryDraft.severity}</p>
+        <p><strong>Explanation:</strong> {selectedCase.playbookAdvisoryDraft.explanation}</p>
+        <p><strong>Affected products and versions:</strong> {selectedCase.playbookAdvisoryDraft.affectedProductsVersions}</p>
+        <p><strong>Fixed version:</strong> {selectedCase.playbookAdvisoryDraft.fixedVersion}</p>
+        <p><strong>Customer action:</strong> {selectedCase.playbookAdvisoryDraft.customerAction}</p>
+        <p><strong>Workaround:</strong> {selectedCase.playbookAdvisoryDraft.workaround}</p>
+        <p><strong>Reference:</strong> {selectedCase.playbookAdvisoryDraft.reference}</p>
+        <p><strong>Contact:</strong> {selectedCase.playbookAdvisoryDraft.contact}</p>
+        <p><strong>Stage 1 target (T0 + 6 hours):</strong> {dateLabel(selectedCase.playbookAdvisoryDraft.stage1DueAt)} · {selectedCase.playbookAdvisoryDraft.stage1TATStatus}</p>
+      </Card>}
       <button type="button" className="text-button" onClick={()=>{setSelectedCase(null);setWorkflowTrack(null);setEmailDraft(null);}}>Close workflow</button>
     </Card>}
     <div className="critical-summary-grid">
