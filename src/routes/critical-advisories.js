@@ -213,6 +213,9 @@ function createCriticalCase({ advisory={}, db={}, user={}, crypto, timeZone='Asi
     advisoryId:text(advisory.id || advisory.advisoryId || cve),
     publicAdvisoryId:'',
     title:text(advisory.title || advisory.description || advisory.shortDescription || cve),
+    url:text(advisory.url || advisory.sourceUrl || advisory.advisoryUrl || ''),
+    source:text(advisory.source || advisory.feedSource || ''),
+    references:Array.isArray(advisory.references)?advisory.references.filter(reference=>reference&&typeof reference.url==='string'&&/^https?:\\/\\//i.test(reference.url)).map(reference=>({url:reference.url,name:text(reference.name||reference.source||''),tags:Array.isArray(reference.tags)?reference.tags:[]})):[],
     component:text(advisory.component || advisory.packageName || advisory.product || ''),
     vendor:text(advisory.vendor || ''),
     cvss,
@@ -267,6 +270,12 @@ function createCriticalCase({ advisory={}, db={}, user={}, crypto, timeZone='Asi
 
 function refreshCriticalCase(existing,advisory,{db,crypto,timeZone='Asia/Kolkata',now=new Date().toISOString()}={}) {
   let changed=false;
+  const incomingUrl=text(advisory.url || advisory.sourceUrl || advisory.advisoryUrl || '');
+  if(incomingUrl&&existing.url!==incomingUrl){existing.url=incomingUrl;changed=true;}
+  const incomingReferences=Array.isArray(advisory.references)?advisory.references.filter(reference=>reference&&typeof reference.url==='string'&&/^https?:\\/\\//i.test(reference.url)).map(reference=>({url:reference.url,name:text(reference.name||reference.source||''),tags:Array.isArray(reference.tags)?reference.tags:[]})):[];
+  if(incomingReferences.length){const merged=[...(existing.references||[]),...incomingReferences];const unique=merged.filter((reference,index,array)=>array.findIndex(candidate=>candidate.url===reference.url)===index);if(JSON.stringify(unique)!==JSON.stringify(existing.references||[])){existing.references=unique;changed=true;}}
+  const incomingSource=text(advisory.source || advisory.feedSource || '');
+  if(incomingSource&&existing.source!==incomingSource){existing.source=incomingSource;changed=true;}
   const signals=exploitabilitySignals(advisory);
   if(advisory.severity!==undefined&&advisory.severity!==null&&text(advisory.severity)){existing.reportedSeverity=text(advisory.severity);changed=true;}
   if(signals.epss!==null&&signals.epss!==existing.epss){existing.epss=signals.epss;changed=true;}
