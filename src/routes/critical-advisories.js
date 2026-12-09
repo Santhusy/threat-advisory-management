@@ -191,7 +191,7 @@ function createCriticalCase({ advisory={}, db={}, user={}, crypto, timeZone='Asi
     clockTimeZone:timeZone,
     status:matches.length?'Impact assessment required':'Impact assessment required',
     impactStatus:matches.length?'Suspected':'Unknown',
-    responsePath:signals.high?(matches.length?'Full critical response':'High exploitability - impact unclear'):'Standard response (P2 priority; no war room)',
+    responsePath:signals.high?(matches.length?'Full critical response':'High exploitability - impact unclear'):'Standard response (P2 priority)',
 
     deployment:derivedDeployment,
     teamIds,
