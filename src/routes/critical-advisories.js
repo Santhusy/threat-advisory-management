@@ -97,9 +97,9 @@ function buildMilestones(clockStartAt,includeSaas=true,options={highExploitabili
     base.push({id:'kev-weekly-recheck',label:'Re-check CISA KEV listing (weekly Monday review)',owner:'ART duty officer',dueAt:nextMondayAtNine(clockStartAt,timeZone),status:'Pending',completedAt:null,completedBy:'',notes:''});
   }
   if(options.deployment==='On-premise'||options.deployment==='Both'){
-    if(options.onPremComponentType==='customer-managed')base.push({id:'customer-managed-compatibility',label:'Confirm supported and tested customer-managed component version',owner:'Engineering SPOC',dueAt:new Date(start+3*60*60*1000).toISOString(),status:'Pending',completedAt:null,completedBy:'',notes:''});
-    else if(options.onPremComponentType==='bundled')base.push({id:'onprem-patch-ready',label:'Prepare and verify patched On-premise build',owner:'Engineering / On-prem team',dueAt:new Date(start+7*24*60*60*1000).toISOString(),status:'Pending',completedAt:null,completedBy:'',notes:''});
-    else base.push({id:'classify-onprem-component',label:'Confirm whether the On-premise component is bundled or customer-managed',owner:'Engineering SPOC',dueAt:new Date(start+3*60*60*1000).toISOString(),status:'Pending',completedAt:null,completedBy:'',notes:''});
+    if(options.onPremComponentType==='customer-managed')base.push({id:'customer-managed-compatibility',deployment:'On-premise',label:'Confirm supported and tested customer-managed component version',owner:'Engineering SPOC',dueAt:new Date(start+3*60*60*1000).toISOString(),status:'Pending',completedAt:null,completedBy:'',notes:''});
+    else if(options.onPremComponentType==='bundled')base.push({id:'onprem-patch-ready',deployment:'On-premise',label:'Prepare and verify patched On-premise build',owner:'Engineering / On-prem team',dueAt:new Date(start+7*24*60*60*1000).toISOString(),status:'Pending',completedAt:null,completedBy:'',notes:''});
+    else base.push({id:'classify-onprem-component',deployment:'On-premise',label:'Confirm whether the On-premise component is bundled or customer-managed',owner:'Engineering SPOC',dueAt:new Date(start+3*60*60*1000).toISOString(),status:'Pending',completedAt:null,completedBy:'',notes:''});
   }
   return base;
 }
@@ -555,6 +555,8 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
         const milestoneId=text(payload.milestoneId);
         const milestone=(item.milestones||[]).find(row=>row.id===milestoneId);
         if(!milestone)return send(res,404,{error:'TAT milestone not found.'});
+        if(milestone.deployment==='Cloud'&&track.deployment!=='SaaS')return send(res,403,{error:'This milestone belongs to the SaaS deployment track.'});
+        if(milestone.deployment==='On-premise'&&track.deployment!=='On-premise')return send(res,403,{error:'This milestone belongs to the On-premises deployment track.'});
         const status=text(payload.status);
         if(!['Pending','Completed','Blocked','Not applicable'].includes(status))return send(res,400,{error:'Milestone status must be Pending, Completed, Blocked or Not applicable.'});
         if(status==='Completed'){milestone.completedAt=now;milestone.completedBy=actor;}else{milestone.completedAt=null;milestone.completedBy='';}
