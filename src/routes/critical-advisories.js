@@ -443,6 +443,6 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
 }
 
 module.exports = {
-  CRITICAL_CVSS, MILESTONES, normalizeClockStart, resolveT0, buildMilestones, nextMondayAtNine,
+  CRITICAL_CVSS, MILESTONES, normalizeClockStart, resolveT0, buildMilestones, nextMondayAtNine, nextPublicAdvisoryId,
   normalizeEpss, exploitabilitySignals, inventoryMatches, createCriticalCase, discoverCriticalCases, makeAdvisoryDraft, approvalIsApproved, allApprovalsApproved, handleCriticalAdvisoryRoutes
 };
