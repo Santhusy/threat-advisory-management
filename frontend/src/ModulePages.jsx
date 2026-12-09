@@ -2282,7 +2282,7 @@ function CriticalAdvisoryPage({ user }) {
   const deploymentTracks=items.flatMap(item=>item.deploymentTracks||[]);
   const affectedDeployments=deploymentTracks.filter(track=>track.impactStatus==='Affected'||track.status==='Affected').length;
   const pendingEmails=deploymentTracks.filter(track=>track.deployment==='On-premise'&&(track.impactStatus==='Affected'||track.status==='Affected')&&track.communicationStatus!=='Completed').length;
-  const overdueTAT=items.filter(item=>item.playbookAdvisoryDraft?.status==='Under Investigation'&&item.playbookAdvisoryDraft.stage1DueAt&&new Date(item.playbookAdvisoryDraft.stage1DueAt).getTime()<Date.now()).length;
+  const overdueTAT=items.reduce((count,item)=>count+(item.milestones||[]).filter(step=>step.status==='Pending'&&step.dueAt&&new Date(step.dueAt).getTime()<Date.now()).length,0);
   const resolvedSaas=deploymentTracks.filter(track=>track.deployment==='SaaS'&&['Resolved','Resolved (Cloud)','Resolved (SaaS)'].includes(track.status)).length;
 
   async function discover() {
@@ -2360,7 +2360,7 @@ function CriticalAdvisoryPage({ user }) {
         <DataTable empty="No TAT milestones are configured for this case." columns={[
           {key:'label',label:'Milestone',render:row=><><strong>{row.label}</strong><div className="table-sub">Owner: {row.owner}</div></>},
           {key:'dueAt',label:'Target',render:row=>dateLabel(row.dueAt)},
-          {key:'status',label:'Status',render:row=><StatusTag value={row.status}/>},
+          {key:'status',label:'Status',render:row=><StatusTag value={row.status==='Pending'&&new Date(row.dueAt).getTime()<Date.now()?'Overdue':row.status}/>},
           {key:'completedAt',label:'Completed',render:row=>row.completedAt?dateLabel(row.completedAt)+' · '+(row.completedBy||''):'—'},
           {key:'actions',label:'Update',render:row=><div className="table-actions"><button type="button" className="text-button" disabled={!!milestoneBusy} onClick={()=>updateMilestone(row,'Completed')}>Complete</button><button type="button" className="text-button" disabled={!!milestoneBusy} onClick={()=>updateMilestone(row,'Blocked')}>Block</button><button type="button" className="text-button" disabled={!!milestoneBusy} onClick={()=>updateMilestone(row,'Pending')}>Reset</button></div>}
         ]} rows={selectedCase.milestones||[]}/>
@@ -2383,7 +2383,7 @@ function CriticalAdvisoryPage({ user }) {
       <div className="critical-summary-card"><span>Resolved / closed</span><strong>{resolved}</strong></div>
       <div className="critical-summary-card"><span>Affected deployments</span><strong>{affectedDeployments}</strong></div>
       <div className="critical-summary-card"><span>On-premise emails pending</span><strong>{pendingEmails}</strong></div>
-      <div className="critical-summary-card"><span>Stage 1 TAT overdue</span><strong>{overdueTAT}</strong></div>
+      <div className="critical-summary-card"><span>TAT milestones overdue</span><strong>{overdueTAT}</strong></div>
       <div className="critical-summary-card"><span>SaaS resolved tracks</span><strong>{resolvedSaas}</strong></div>
     </div>
     <p className="module-description">Dashboard rows are deduplicated by component: only the CVE with the highest CVSS score is shown for each component. All underlying CVE case records remain stored; this dashboard view displays only the highest-scoring record per component. “Highly exploited” requires confirmed exploitation (CISA KEV or vendor confirmation); EPSS and public exploit availability are not treated as proof of exploitation.</p>
