@@ -556,7 +556,7 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
    if(!spoc)return send(res,400,{error:'The product must have an active SPOC belonging to its owning team.'});
    const existing=new Set(db.inventory.filter(i=>norm(i.product)===norm(product.name)).map(i=>norm(i.component)));
    const batch=new Set();
-   for(const x of items){const component=String(x.component||'').trim();if(!component)return send(res,400,{error:'Every component must have a name.'});const k=norm(component);if(existing.has(k)||batch.has(k))return send(res,409,{error:`Duplicate component "${component}" for ${product.name}.`});batch.add(k);}
+   for(const x of items){const component=String(x.component||'').trim();if(!component)return send(res,400,{error:'Every component must have a name.'});if(x.deployment!==undefined&&!['SaaS','On-premise','Both'].includes(String(x.deployment)))return send(res,400,{error:'Deployment must be SaaS, On-premise or Both.'});const k=norm(component);if(existing.has(k)||batch.has(k))return send(res,409,{error:`Duplicate component "${component}" for ${product.name}.`});batch.add(k);}
    const added=items.map(x=>({id:crypto.randomUUID(),productId:product.id,product:product.name,component:String(x.component).trim(),version:String(x.version||'').trim(),usedFor:String(x.usedFor||'').trim(),environment:String(x.environment||'').trim(),deployment:['SaaS','On-premise','Both'].includes(String(x.deployment||''))?String(x.deployment):'SaaS',teamId:team.id,spocId:spoc.id}));
    db.inventory.push(...added);const analysisJobs=await persistInventoryAndQueueImpact(added,'inventory-add');return send(res,201,{ok:true,imported:added.length,analysisQueued:true,analysisJobs,items:added});
   }
