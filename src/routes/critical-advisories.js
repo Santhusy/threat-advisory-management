@@ -210,18 +210,60 @@ function createCriticalCase({ advisory={}, db={}, user={}, crypto, timeZone='Asi
   return { item, created:true };
 }
 
+function refreshCriticalCase(existing,advisory,{db,crypto,timeZone='Asia/Kolkata',now=new Date().toISOString()}={}) {
+  let changed=false;
+  const signals=exploitabilitySignals(advisory);
+  if(signals.epss!==null&&signals.epss!==existing.epss){existing.epss=signals.epss;changed=true;}
+  const kevKeys=['kev','isKev','inCisaKev','cisaKev'];
+  if(kevKeys.some(key=>Object.prototype.hasOwnProperty.call(advisory,key))&&existing.kev!==signals.kev){existing.kev=signals.kev;changed=true;}
+  const vendorKeys=['vendorExploited','exploitedInWild'];
+  if(vendorKeys.some(key=>Object.prototype.hasOwnProperty.call(advisory,key))&&existing.vendorExploited!==signals.vendorExploited){existing.vendorExploited=signals.vendorExploited;changed=true;}
+  const exploitKeys=['publicExploit','exploitAvailable'];
+  if(exploitKeys.some(key=>Object.prototype.hasOwnProperty.call(advisory,key))&&existing.publicExploit!==signals.publicExploit){existing.publicExploit=signals.publicExploit;changed=true;}
+  const wasHigh=existing.highExploitability===true;
+  const nowHigh=wasHigh||signals.high;
+  if(existing.highExploitability!==nowHigh){existing.highExploitability=nowHigh;changed=true;}
+  existing.exploitabilityReason=[existing.kev?'CISA KEV':null,existing.epss!==null&&existing.epss>=0.1?'EPSS ≥ 10%':null,existing.vendorExploited?'Vendor-confirmed exploitation':null,existing.publicExploit?'Public exploit available':null].filter(Boolean);
+  const matches=inventoryMatches(db,advisory),known=new Set((existing.products||[]).map(item=>String(item.inventoryItemId||'')));
+  for(const match of matches){
+    const id=String(match.id||'');
+    if(known.has(id))continue;
+    existing.products=existing.products||[];
+    existing.products.push({inventoryItemId:id,product:match.product||'',component:match.component||advisory.component||'',version:match.version||'',deployment:match.scope==='onprem'||/on.?prem/i.test(match.environment||'')?'On-premise':'Cloud',teamId:match.teamId||'',spocId:match.spocId||'',impactStatus:'Suspected'});
+    if(match.teamId){existing.teamIds=[...new Set([...(existing.teamIds||[]),String(match.teamId)])];if(!existing.teamId)existing.teamId=String(match.teamId);}
+    if(match.spocId&&!existing.assignedTo)existing.assignedTo=match.spocId;
+    known.add(id);changed=true;
+  }
+  if(!wasHigh&&nowHigh&&existing.impactStatus!=='Not used'){
+    const deployment=existing.deployment||((existing.products||[]).some(p=>p.deployment==='Cloud')&&(existing.products||[]).some(p=>p.deployment==='On-premise')?'Both':(existing.products||[]).some(p=>p.deployment==='Cloud')?'Cloud':(existing.products||[]).some(p=>p.deployment==='On-premise')?'On-premise':'Unknown');
+    const generated=buildMilestones(existing.clockStartAt,deployment==='Cloud'||deployment==='Both',{deployment,highExploitability:true,onPremComponentType:existing.onPremComponentType||'unknown',timeZone:existing.clockTimeZone||timeZone});
+    const prior=new Map((existing.milestones||[]).map(step=>[step.id,step]));
+    const activeIds=new Set(generated.map(step=>step.id));
+    existing.milestones=generated.map(step=>prior.has(step.id)?{...step,...prior.get(step.id)}:step).concat((existing.milestones||[]).filter(step=>!activeIds.has(step.id)).map(step=>({...step,status:'Not applicable'})));
+    existing.responsePath=matches.length?'Full critical response':'High exploitability - impact unclear';
+    existing.events=existing.events||[];
+    existing.events.unshift({id:crypto.randomUUID(),type:'Exploitability escalated',message:'Exploitability became high based on updated KEV / EPSS / exploit intelligence. Full critical response path activated.',createdAt:now,actor:'System'});
+    changed=true;
+  }
+  if(changed){existing.updatedAt=now;existing.events=existing.events||[];existing.events.unshift({id:crypto.randomUUID(),type:'Feed intelligence refreshed',message:'EPSS, KEV, exploitability or inventory matching was refreshed from threat feed data.',createdAt:now,actor:'System'});}
+  return changed;
+}
+
 function discoverCriticalCases({ db, crypto, user={id:'system',displayName:'System'}, timeZone='Asia/Kolkata' }) {
   const candidates=(db.advisories||[]).filter(row=>{
     const score=numberOrNull(row.cvss??row.cvssScore??row.baseScore);
     return score!==null&&score>=CRITICAL_CVSS;
   });
-  let created=0,existing=0;
+  let created=0,existing=0,updated=0;
   const ids=[];
   for(const advisory of candidates){
+    const cve=text(advisory.cve||advisory.advisoryId||advisory.id).toUpperCase();
+    const prior=(db.criticalAdvisories||[]).find(item=>text(item.cve).toUpperCase()===cve);
     const result=createCriticalCase({advisory,db,user,crypto,timeZone});
-    if(result.created){created++;ids.push(result.item.id);}else existing++;
+    if(result.created){created++;ids.push(result.item.id);}
+    else {existing++;if(refreshCriticalCase(prior,advisory,{db,crypto,timeZone})){updated++;ids.push(prior.id);}}
   }
-  return {created,existing,scanned:candidates.length,ids};
+  return {created,existing,updated,scanned:candidates.length,ids};
 }
 
 function visibleToUser(item, user, isCrossTeamUser, userTeamSet) {
@@ -280,7 +322,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
     if (!requireRole(a,res,['admin','superadmin','analyst'])) return true;
     const timeZone = process.env.CRITICAL_ADVISORY_TIME_ZONE || 'Asia/Kolkata';
     const result=discoverCriticalCases({db,crypto,user:a.user,timeZone});
-    if (result.created) saveDb();
+    if (result.created||result.updated) saveDb();
     return send(res,200,{ok:true,...result});
   }
 
@@ -475,5 +517,5 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
 
 module.exports = {
   CRITICAL_CVSS, MILESTONES, DEFAULT_SUBSCRIPTIONS, normalizeClockStart, resolveT0, buildMilestones, nextMondayAtNine, nextPublicAdvisoryId,
-  normalizeEpss, exploitabilitySignals, inventoryMatches, createCriticalCase, discoverCriticalCases, makeAdvisoryDraft, approvalIsApproved, allApprovalsApproved, handleCriticalAdvisoryRoutes
+  normalizeEpss, exploitabilitySignals, inventoryMatches, createCriticalCase, discoverCriticalCases, refreshCriticalCase, makeAdvisoryDraft, approvalIsApproved, allApprovalsApproved, handleCriticalAdvisoryRoutes
 };
