@@ -809,7 +809,7 @@ function ThreatIntelligencePage({ user, section = "feeds" }) {
         <button className={priorityTab === "general" ? "active" : ""} onClick={() => setPriorityTab("general")} type="button" role="tab" aria-selected={priorityTab === "general"}>Risk Prioritization</button>
         <button className={priorityTab === "critical-advisory" ? "active" : ""} onClick={() => setPriorityTab("critical-advisory")} type="button" role="tab" aria-selected={priorityTab === "critical-advisory"}>Critical Advisory Management Risk Prioritization</button>
       </div>}
-      {isPriority && admin && priorityTab === "critical-advisory" && <Card title="Critical Advisory Management Risk Prioritization" description="Only advisories that meet both conditions are displayed in Critical Advisory Management. Other advisories remain in the threat advisory data and are not deleted.">
+      {isPriority && admin && priorityTab === "critical-advisory" && <Card title="Critical Advisory Management Risk Prioritization" description="SaaS / On-premises inventory matching determines Critical Advisory Management eligibility. These dedicated thresholds prioritize cases inside this module and do not exclude inventory-matched cases.">
         <form className="module-form" onSubmit={saveCriticalRiskSettings}>
           <Field label="Minimum CVSS score">
             <input type="number" min="0" max="10" step="0.1" required value={criticalRiskSettings.cvssThreshold} onChange={e=>setCriticalRiskSettings(value=>({...value,cvssThreshold:e.target.value}))}/>
@@ -2324,7 +2324,7 @@ function CriticalAdvisoryPage({ user }) {
 
   return <section className="module-page critical-advisory-page">
     <PageHeading eyebrow="SECURITY RESPONSE" title="Critical Advisory Management"
-      description="Manage high-risk advisories matched to SaaS and On-premise inventory using the configured Critical severity and CVSS threshold."
+      description="Manage advisories matched to explicitly eligible SaaS and On-premises inventory. The dedicated risk model prioritizes cases without controlling module eligibility."
       actions={<>{elevated(user)&&<button type="button" className="secondary-button" onClick={()=>setShowConfiguration(value=>!value)}>Configuration</button>}<button type="button" className="primary-button" onClick={discover} disabled={discovering||Boolean(inventoryStatus&&!inventoryStatus.ready)}>{discovering?'Scanning…':inventoryStatus&&!inventoryStatus.ready?'Awaiting eligible inventory':'Discover critical advisories'}</button></>} />
     <ModuleError error={error} retry={load}/>
     {notice&&<div className="success-banner" role="status">{notice}</div>}
