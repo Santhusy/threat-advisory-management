@@ -210,16 +210,25 @@ async function fetchJsonWithHeaders(url,headers={}){
  const host=new URL(url).host;let lastError;
  for(let attempt=0;attempt<4;attempt++){
   try{
-   const r=await fetch(url,{headers:{'user-agent':'ThreatAdvisoryImpactScanner/3.5','accept':'application/json',...headers},signal:AbortSignal.timeout(30000)});
+   // NVD responses can be large and occasionally slow. Use a longer timeout
+   // and bounded retries so one transient timeout does not abort feed collection.
+   const r=await fetch(url,{headers:{'user-agent':'ThreatAdvisoryImpactScanner/3.5','accept':'application/json',...headers},signal:AbortSignal.timeout(60000)});
    if(r.ok)return await r.json();
    if(r.status!==429&&r.status<500)throw Error('HTTP '+r.status+' from '+host);
    const retryAfter=Number(r.headers.get('retry-after'))||0;
-   const wait=Math.min(60000,Math.max(retryAfter*1000,[7000,14000,28000,45000][attempt]));
-   lastError=Error('HTTP '+r.status+' from '+host+(attempt<3?`; retry ${attempt+1}/3 in ${Math.ceil(wait/1000)}s`:''));
+   const wait=Math.min(60000,Math.max(retryAfter*1000,[7000,14000,28000][attempt]));
+   lastError=Error('HTTP '+r.status+' from '+host);
    if(attempt<3){setFeedRefreshPhase(`Retrying ${host} after HTTP ${r.status} (attempt ${attempt+2}/4)`);await new Promise(resolve=>setTimeout(resolve,wait));}
-  }catch(e){lastError=e;if(attempt<3&&/fetch failed|ECONNRESET|ETIMEDOUT|socket/i.test(e.message))await new Promise(resolve=>setTimeout(resolve,[2000,5000,10000][attempt]));else if(attempt===3)break;else if(!/retry \d/.test(e.message))throw e}
+  }catch(e){
+   lastError=e;
+   const retryable=e?.name==='AbortError'||e?.name==='TimeoutError'||/timeout|aborted|fetch failed|ECONNRESET|ETIMEDOUT|socket|network/i.test(String(e?.message||e));
+   if(!retryable||attempt===3)break;
+   const wait=[3000,8000,15000][attempt];
+   setFeedRefreshPhase(`${host} request timed out or disconnected; retrying in ${Math.ceil(wait/1000)}s (${attempt+1}/3)`);
+   await new Promise(resolve=>setTimeout(resolve,wait));
+  }
  }
- throw lastError||Error('Request failed: '+host);
+ throw Error(host+' request failed after 4 attempts: '+String(lastError?.message||lastError||'unknown error'));
 }
 function isMajorComponent(comps){const hay=' '+String(comps||'').toLowerCase().replace(/[^a-z0-9.+#]+/g,' ').replace(/\s+/g,' ').trim()+' ';return String(settings.majorList||'').split(/[,;\n]+/).some(x=>{const n=' '+x.toLowerCase().trim()+' ';return n.trim()&&hay.includes(n)})}
 function trackRecord(r,kev,euvd){const score=Number(r.cvss),has=Number.isFinite(score),critical=has&&score>=Number(settings.minCvss??9);return {passes:true,watch:!critical,why:critical?'CVSS threshold':euvd?'ENISA EUVD critical list':kev?'CISA KEV':'Below configured CVSS threshold; retained for tracking'}}
@@ -465,7 +474,12 @@ async function runAllFeeds(forceSources=false){const runStartedAt=Date.now(),log
   log.push('Retention cleanup skipped: at least one enabled core feed did not complete successfully. Existing advisory data was retained.');
  }
  setFeedRefreshPhase('Queueing inventory impact analysis');
- db.feedLog.unshift({source:'Integrated feed refresh',time:new Date().toISOString(),added,updated,removed:retention.removedAdvisories||0,candidates:ids.length,log});db.feedLog=db.feedLog.slice(0,100);saveSettings();saveDb();const impactScan=queueFeedImpactScan();setFeedRefreshPhase('Persisting feed results to PostgreSQL');await flushPersistence();setFeedRefreshPhase('Threat feed collection complete');const failedCoreSources=enabledCoreSources.filter(id=>!successfulCoreSources.includes(id));if(failedCoreSources.length){const detail=failedCoreSources.map(id=>id+': '+(settings.sourceMeta?.[id]?.lastError||'source did not complete successfully')).join('; ');throw Error('Threat-feed collection incomplete. Failed enabled core source(s): '+detail+'. Successfully collected data was saved; existing inventory was preserved.')}return {ok:true,candidates:ids.length,added,updated,removed:retention.removedAdvisories||0,removedResults:retention.removedResults||0,scanned:impactScan.scanned,scanQueued:impactScan.scanQueued,scanJobId:impactScan.scanJobId,log,completedAt:db.updatedAt}}
+ db.feedLog.unshift({source:'Integrated feed refresh',time:new Date().toISOString(),added,updated,removed:retention.removedAdvisories||0,candidates:ids.length,log});db.feedLog=db.feedLog.slice(0,100);saveSettings();saveDb();const impactScan=queueFeedImpactScan();setFeedRefreshPhase('Persisting feed results to PostgreSQL');await flushPersistence();setFeedRefreshPhase('Threat feed collection complete');const requiredCoreSources=enabledCoreSources.filter(id=>id!=='nvd');
+ const failedCoreSources=requiredCoreSources.filter(id=>!successfulCoreSources.includes(id));
+ const optionalSourceFailures=enabledCoreSources.filter(id=>id==='nvd'&&!successfulCoreSources.includes(id));
+ if(optionalSourceFailures.length)log.push('Optional enrichment warning: NIST NVD did not complete; other feeds and cached advisory data were processed. NVD will be retried on the next refresh. Existing inventory was preserved.');
+ if(failedCoreSources.length){const detail=failedCoreSources.map(id=>id+': '+(settings.sourceMeta?.[id]?.lastError||'source did not complete successfully')).join('; ');throw Error('Threat-feed collection incomplete. Failed enabled core source(s): '+detail+'. Successfully collected data was saved; existing inventory was preserved.')}
+ return {ok:true,partial:optionalSourceFailures.length>0,warnings:optionalSourceFailures,candidates:ids.length,added,updated,removed:retention.removedAdvisories||0,removedResults:retention.removedResults||0,scanned:impactScan.scanned,scanQueued:impactScan.scanQueued,scanJobId:impactScan.scanJobId,log,completedAt:db.updatedAt}}
 
   return {
     URLS,
