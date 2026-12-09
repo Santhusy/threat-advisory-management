@@ -127,7 +127,7 @@ function inventoryMatches(db, advisory) {
 }
 
 function nextPublicAdvisoryId(db,date=new Date(),timeZone='Asia/Kolkata') {
- const year=localParts(date,timeZone).year,prefix=(text(process.env.PUBLIC_ADVISORY_ID_PREFIX)||'ADV')+'-'+year+'-';
+ const year=localParts(date,timeZone).year,prefix=(text(process.env.PUBLIC_ADVISORY_ID_PREFIX)||'42G')+'-'+year+'-';
  db.criticalAdvisorySettings=db.criticalAdvisorySettings||{lastIssuedNumberByYear:{}};
  db.criticalAdvisorySettings.lastIssuedNumberByYear=db.criticalAdvisorySettings.lastIssuedNumberByYear||{};
  if(!Object.prototype.hasOwnProperty.call(db.criticalAdvisorySettings.lastIssuedNumberByYear,year))throw new Error('Admin must confirm the existing public advisory sequence before creating the first public draft. Enter the last used number, or 0 if there are no previous advisories.');
