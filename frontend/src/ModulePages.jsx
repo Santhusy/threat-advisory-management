@@ -2160,7 +2160,7 @@ function CriticalAdvisoryPage({ user }) {
   useEffect(()=>{void load();},[load]);
 
   const selected=items.find(item=>item.id===selectedId)||null;
-  const overdue=items.filter(item=>(item.milestones||[]).some(step=>step.status!=='Completed'&&new Date(step.dueAt).getTime()<Date.now())).length;
+  const overdue=items.filter(item=>(item.milestones||[]).some(step=>!['Completed','Not applicable'].includes(step.status)&&new Date(step.dueAt).getTime()<Date.now())).length;
   const awaiting=items.filter(item=>['Impact assessment required','Under Investigation'].includes(item.status)).length;
   const resolved=items.filter(item=>['Closed','Not Applicable','Resolved (Cloud)'].includes(item.status)).length;
 
@@ -2209,7 +2209,7 @@ function CriticalAdvisoryPage({ user }) {
     finally { setBusy(false); }
   }
 
-  const nextMilestone=item=>(item.milestones||[]).filter(step=>step.status!=='Completed').sort((a,b)=>new Date(a.dueAt)-new Date(b.dueAt))[0];
+  const nextMilestone=item=>(item.milestones||[]).filter(step=>!['Completed','Not applicable'].includes(step.status)).sort((a,b)=>new Date(a.dueAt)-new Date(b.dueAt))[0];
   const teamName=id=>teams.find(team=>String(team.id)===String(id))?.name||'Unassigned';
   const formatDuration=due=>{
     const ms=new Date(due).getTime()-Date.now();
@@ -2282,7 +2282,7 @@ function CriticalAdvisoryPage({ user }) {
       <Card title="Critical Clock" description={'Deadlines are calculated from T0. Time zone: '+(selected.clockTimeZone||'configured timezone')+'.'}>
         <div className="critical-milestone-list">{(selected.milestones||[]).map(step=><div className="critical-milestone" key={step.id}>
           <div className="critical-milestone-main"><strong>{step.label}</strong><span>{dateLabel(step.dueAt)} · {step.owner}</span>{step.completedAt&&<small>Completed {dateLabel(step.completedAt)} by {step.completedBy}</small>}</div>
-          <div className="critical-milestone-action">{step.status==='Completed'?<StatusTag value="Completed"/>:<><span className={new Date(step.dueAt)<new Date()?'critical-overdue':''}>{formatDuration(step.dueAt)}</span><button type="button" className="secondary-button" disabled={busy||!canEdit(user)} onClick={()=>completeMilestone(step)}>Mark complete</button></>}</div>
+          <div className="critical-milestone-action">{['Completed','Not applicable'].includes(step.status)?<StatusTag value={step.status}/>:<><span className={new Date(step.dueAt)<new Date()?'critical-overdue':''}>{formatDuration(step.dueAt)}</span><button type="button" className="secondary-button" disabled={busy||!canEdit(user)} onClick={()=>completeMilestone(step)}>Mark complete</button></>}</div>
         </div>)}</div>
       </Card>
       <Card title="Engineering assessment" description="Keep internal investigation details here; do not copy them into public advisory content.">
