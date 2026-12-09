@@ -86,6 +86,7 @@ export default function ModulePage({ pageId, user }) {
     case "priority": return admin ? <ThreatIntelligencePage user={user} section="priority" /> : <EmptyRows>Administrator access is required for Risk Prioritization.</EmptyRows>;
     case "news": return <ThreatIntelligenceNewsPage />;
     case "results": return <ImpactResultsPage user={user} />;
+    case "critical-advisories": return <CriticalAdvisoryPage user={user} />;
     case "remediation": return <RemediationPage user={user} section="remediation" />;
     case "notifications": return admin ? <RemediationPage user={user} section="notifications" /> : <EmptyRows>Administrator access is required for Notifications &amp; Reminders.</EmptyRows>;
     case "teams": return admin ? <AdministrationPage user={user} initialTab="teams" /> : <EmptyRows>Administrator access is required for Team Management.</EmptyRows>;
@@ -2130,4 +2131,164 @@ function AdministrationPage({ user, initialTab = "users" }) {
       </Card>}
     </section>
   );
+}
+
+
+function CriticalAdvisoryPage({ user }) {
+  const [items,setItems]=useState([]);
+  const [teams,setTeams]=useState([]);
+  const [selectedId,setSelectedId]=useState('');
+  const [loading,setLoading]=useState(true);
+  const [busy,setBusy]=useState(false);
+  const [discovering,setDiscovering]=useState(false);
+  const [showForm,setShowForm]=useState(false);
+  const [error,setError]=useState('');
+  const [notice,setNotice]=useState('');
+  const [details,setDetails]=useState({});
+  const [form,setForm]=useState({cve:'',component:'',cvss:'9.0',epss:'',kev:false,vendorExploited:false,publicExploit:false,deployment:'Unknown',teamId:''});
+
+  const load=useCallback(async()=>{
+    setLoading(true);setError('');
+    try {
+      const [caseData,teamData]=await Promise.all([api('/api/critical-advisories'),api('/api/teams')]);
+      setItems(Array.isArray(caseData.items)?caseData.items:[]);
+      setTeams(Array.isArray(teamData.teams)?teamData.teams:[]);
+    } catch(requestError) { setError(shortError(requestError)); }
+    finally { setLoading(false); }
+  },[]);
+
+  useEffect(()=>{void load();},[load]);
+
+  const selected=items.find(item=>item.id===selectedId)||null;
+  const overdue=items.filter(item=>(item.milestones||[]).some(step=>step.status!=='Completed'&&new Date(step.dueAt).getTime()<Date.now())).length;
+  const awaiting=items.filter(item=>['Impact assessment required','Under Investigation'].includes(item.status)).length;
+  const resolved=items.filter(item=>['Closed','Not Applicable','Resolved (Cloud)'].includes(item.status)).length;
+
+  async function discover() {
+    setDiscovering(true);setError('');setNotice('');
+    try {
+      const result=await api('/api/critical-advisories/discover',{method:'POST',body:{}});
+      setNotice('Scanned '+result.scanned+' qualifying advisory record(s): '+result.created+' new case(s), '+result.existing+' already tracked.');
+      await load();
+    } catch(requestError) { setError(shortError(requestError)); }
+    finally { setDiscovering(false); }
+  }
+
+  async function createCase(event) {
+    event.preventDefault();setBusy(true);setError('');setNotice('');
+    try {
+      const payload={...form,cvss:Number(form.cvss),epss:form.epss===''?null:Number(form.epss)};
+      const result=await api('/api/critical-advisories',{method:'POST',body:payload});
+      setShowForm(false);setSelectedId(result.item.id);
+      setNotice('Critical advisory case created.');
+      setForm({cve:'',component:'',cvss:'9.0',epss:'',kev:false,vendorExploited:false,publicExploit:false,deployment:'Unknown',teamId:''});
+      await load();
+    } catch(requestError) { setError(shortError(requestError)); }
+    finally { setBusy(false); }
+  }
+
+  async function updateCase(patch) {
+    if(!selected)return;
+    setBusy(true);setError('');
+    try {
+      const result=await api('/api/critical-advisories/'+encodeURIComponent(selected.id),{method:'PUT',body:patch});
+      setItems(current=>current.map(item=>item.id===result.item.id?result.item:item));
+      setNotice('Case updated.');
+    } catch(requestError) { setError(shortError(requestError)); }
+    finally { setBusy(false); }
+  }
+
+  async function completeMilestone(step) {
+    if(!selected)return;
+    setBusy(true);setError('');
+    try {
+      const result=await api('/api/critical-advisories/'+encodeURIComponent(selected.id)+'/milestones/'+encodeURIComponent(step.id)+'/complete',{method:'POST',body:{notes:''}});
+      setItems(current=>current.map(item=>item.id===result.item.id?result.item:item));
+      setNotice('Milestone marked complete.');
+    } catch(requestError) { setError(shortError(requestError)); }
+    finally { setBusy(false); }
+  }
+
+  const nextMilestone=item=>(item.milestones||[]).filter(step=>step.status!=='Completed').sort((a,b)=>new Date(a.dueAt)-new Date(b.dueAt))[0];
+  const teamName=id=>teams.find(team=>String(team.id)===String(id))?.name||'Unassigned';
+  const formatDuration=due=>{
+    const ms=new Date(due).getTime()-Date.now();
+    if(!Number.isFinite(ms))return '—';
+    if(ms<0)return Math.floor(Math.abs(ms)/3600000)+'h overdue';
+    if(ms<3600000)return Math.max(1,Math.ceil(ms/60000))+'m left';
+    return Math.floor(ms/3600000)+'h left';
+  };
+
+  return <section className="module-page critical-advisory-page">
+    <PageHeading eyebrow="SECURITY RESPONSE" title="Critical Advisory Management"
+      description="Manage CVSS 9.0+ vulnerabilities from detection through investigation, mitigation and closure."
+      actions={<><button type="button" className="secondary-button" onClick={()=>setShowForm(value=>!value)}>{showForm?'Close form':'Create case'}</button><button type="button" className="primary-button" onClick={discover} disabled={discovering}>{discovering?'Scanning…':'Discover critical advisories'}</button></>} />
+    <ModuleError error={error} retry={load}/>
+    {notice&&<div className="success-banner" role="status">{notice}</div>}
+    <div className="critical-summary-grid">
+      <div className="critical-summary-card"><span>Active cases</span><strong>{items.filter(item=>!['Closed','Not Applicable'].includes(item.status)).length}</strong></div>
+      <div className="critical-summary-card"><span>Overdue milestones</span><strong className={overdue?'critical-number':''}>{overdue}</strong></div>
+      <div className="critical-summary-card"><span>Under investigation</span><strong>{awaiting}</strong></div>
+      <div className="critical-summary-card"><span>Resolved / closed</span><strong>{resolved}</strong></div>
+    </div>
+
+    {showForm&&<Card title="Create critical advisory case" description="Only CVSS 9.0 or higher is accepted.">
+      <form className="module-form" onSubmit={createCase}>
+        <Field label="CVE / advisory ID"><input required value={form.cve} onChange={e=>setForm({...form,cve:e.target.value})} placeholder="CVE-2026-XXXXX"/></Field>
+        <Field label="Component"><input required value={form.component} onChange={e=>setForm({...form,component:e.target.value})} placeholder="Node.js, OpenSSL…"/></Field>
+        <Field label="CVSS score"><input required type="number" min="9" max="10" step="0.1" value={form.cvss} onChange={e=>setForm({...form,cvss:e.target.value})}/></Field>
+        <Field label="EPSS score (0–1)"><input type="number" min="0" max="1" step="0.001" value={form.epss} onChange={e=>setForm({...form,epss:e.target.value})} placeholder="0.10 = 10%"/></Field>
+        <Field label="Deployment"><select value={form.deployment} onChange={e=>setForm({...form,deployment:e.target.value})}><option>Unknown</option><option>Cloud</option><option>On-premise</option><option>Both</option></select></Field>
+        <Field label="Team"><select value={form.teamId} onChange={e=>setForm({...form,teamId:e.target.value})}><option value="">Unassigned</option>{teams.map(team=><option key={team.id} value={team.id}>{team.name}</option>)}</select></Field>
+        <div className="field-wide critical-signal-options">
+          <label className="inline-check"><input type="checkbox" checked={form.kev} onChange={e=>setForm({...form,kev:e.target.checked})}/> Listed in CISA KEV</label>
+          <label className="inline-check"><input type="checkbox" checked={form.vendorExploited} onChange={e=>setForm({...form,vendorExploited:e.target.checked})}/> Vendor confirms exploitation</label>
+          <label className="inline-check"><input type="checkbox" checked={form.publicExploit} onChange={e=>setForm({...form,publicExploit:e.target.checked})}/> Public exploit available</label>
+        </div>
+        <div className="field-wide"><FormActions busy={busy} onCancel={()=>setShowForm(false)} saveLabel="Create critical case"/></div>
+      </form>
+    </Card>}
+
+    <Card title="Critical cases" description="Cases are visible according to the user's team access.">
+      {loading?<ModuleLoading label="Loading critical advisory cases…"/>:<DataTable empty="No critical cases yet. Use Discover critical advisories to scan existing threat-feed records."
+        columns={[
+          {key:'cve',label:'CVE / Advisory',render:item=><button type="button" className="critical-case-link" onClick={()=>setSelectedId(item.id)}>{item.cve}</button>},
+          {key:'component',label:'Component'},
+          {key:'cvss',label:'CVSS',render:item=><strong>{Number(item.cvss).toFixed(1)}</strong>},
+          {key:'epss',label:'EPSS',render:item=>item.epss==null?'—':(Number(item.epss)*100).toFixed(1)+'%'},
+          {key:'highExploitability',label:'Exploitability',render:item=><StatusTag value={item.highExploitability?'High':'Low'}/>},
+          {key:'teamId',label:'Team',render:item=>teamName(item.teamId)},
+          {key:'status',label:'Status',render:item=><StatusTag value={item.status}/>},
+          {key:'t0At',label:'T0',render:item=>dateLabel(item.clockStartAt)},
+          {key:'next',label:'Next milestone',render:item=>{const step=nextMilestone(item);return step?<span>{step.label}<small className="critical-due-label">{formatDuration(step.dueAt)}</small></span>:'All timed milestones complete';}}
+        ]} rows={items}/>}
+    </Card>
+
+    {selected&&<Card title={selected.cve+' — Case details'} description={selected.component||selected.title}
+      actions={<button type="button" className="secondary-button" onClick={()=>setSelectedId('')}>Close details</button>}>
+      <div className="critical-detail-grid">
+        <div><span>CVSS</span><strong>{Number(selected.cvss).toFixed(1)}</strong></div>
+        <div><span>Exploitability</span><strong>{selected.highExploitability?'High':'Low'}</strong></div>
+        <div><span>T0</span><strong>{dateLabel(selected.t0At)}</strong></div>
+        <div><span>Clock started</span><strong>{dateLabel(selected.clockStartAt)}</strong></div>
+      </div>
+      <div className="module-form critical-edit-form">
+        <Field label="Case status"><select value={selected.status} disabled={!canEdit(user)||busy} onChange={e=>updateCase({status:e.target.value})}>{['Open','Impact assessment required','Under Investigation','Affected','Not Affected','Resolved (Cloud)','Fix Available (On-premise)','Customer action required (On-premise)','Not Applicable','Closed'].map(status=><option key={status}>{status}</option>)}</select></Field>
+        <Field label="Impact status"><select value={selected.impactStatus||'Unknown'} disabled={!canEdit(user)||busy} onChange={e=>updateCase({impactStatus:e.target.value})}>{['Unknown','Suspected','Confirmed used','Not used','Affected','Not Affected','More time required'].map(status=><option key={status}>{status}</option>)}</select></Field>
+        <Field label="Cloud status"><select value={selected.cloudStatus||'Not in scope'} disabled={!canEdit(user)||busy} onChange={e=>updateCase({cloudStatus:e.target.value})}>{['Not in scope','Under Investigation','Affected','Mitigated','Resolved (Cloud)'].map(status=><option key={status}>{status}</option>)}</select></Field>
+        <Field label="On-premise status"><select value={selected.onPremStatus||'Not in scope'} disabled={!canEdit(user)||busy} onChange={e=>updateCase({onPremStatus:e.target.value})}>{['Not in scope','Under Investigation','Affected','Fix Available (On-premise)','Customer action required (On-premise)'].map(status=><option key={status}>{status}</option>)}</select></Field>
+      </div>
+      <div className="critical-product-list"><strong>Matched inventory</strong>{(selected.products||[]).length?(selected.products||[]).map((product,index)=><div key={product.inventoryItemId||index}>{product.product} · {product.component} {product.version} · {product.deployment} · {teamName(product.teamId)}</div>):<p>No inventory match found. Engineering / ART must confirm whether the component is used.</p>}</div>
+      <Card title="Critical Clock" description={'Deadlines are calculated from T0. Time zone: '+(selected.clockTimeZone||'configured timezone')+'.'}>
+        <div className="critical-milestone-list">{(selected.milestones||[]).map(step=><div className="critical-milestone" key={step.id}>
+          <div className="critical-milestone-main"><strong>{step.label}</strong><span>{dateLabel(step.dueAt)} · {step.owner}</span>{step.completedAt&&<small>Completed {dateLabel(step.completedAt)} by {step.completedBy}</small>}</div>
+          <div className="critical-milestone-action">{step.status==='Completed'?<StatusTag value="Completed"/>:<><span className={new Date(step.dueAt)<new Date()?'critical-overdue':''}>{formatDuration(step.dueAt)}</span><button type="button" className="secondary-button" disabled={busy||!canEdit(user)} onClick={()=>completeMilestone(step)}>Mark complete</button></>}</div>
+        </div>)}</div>
+      </Card>
+      <Card title="Engineering assessment" description="Keep internal investigation details here; do not copy them into public advisory content.">
+        <Field label="Assessment notes" wide><textarea rows="4" value={details[selected.id]??selected.engineeringAssessment??''} onChange={e=>setDetails(current=>({...current,[selected.id]:e.target.value}))} disabled={!canEdit(user)}/></Field>
+        <div className="module-form-actions"><button type="button" className="primary-button" disabled={!canEdit(user)||busy} onClick={()=>updateCase({engineeringAssessment:details[selected.id]??selected.engineeringAssessment??'',eventMessage:'Engineering assessment updated.'})}>Save assessment</button></div>
+      </Card>
+    </Card>}
+  </section>;
 }
