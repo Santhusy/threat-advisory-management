@@ -3,7 +3,7 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const crypto=require('node:crypto');
 const fs=require('node:fs');
-const {createCriticalCase,discoverCriticalCases,criticalAdvisorySourceUrl,normalizeClockStart,resolveT0,normalizeEpss,exploitabilitySignals,buildMilestones,nextMondayAtNine,nextPublicAdvisoryId,makeAdvisoryDraft,allApprovalsApproved,priorApprovalsComplete,distinctEmailApprovers,onPremEmailReadyToSend,cloudFixMilestoneComplete,inventoryMatches,isCriticalRiskEligible,handleCriticalAdvisoryRoutes}=require('../src/routes/critical-advisories');
+const {createCriticalCase,refreshCriticalCase,discoverCriticalCases,criticalAdvisorySourceUrl,normalizeClockStart,resolveT0,normalizeEpss,exploitabilitySignals,buildMilestones,nextMondayAtNine,nextPublicAdvisoryId,makeAdvisoryDraft,allApprovalsApproved,priorApprovalsComplete,distinctEmailApprovers,onPremEmailReadyToSend,cloudFixMilestoneComplete,inventoryMatches,isCriticalRiskEligible,handleCriticalAdvisoryRoutes}=require('../src/routes/critical-advisories');
 
 
 test('critical advisory source URL resolves the original feed reference and rejects unsafe schemes',()=>{
@@ -32,6 +32,36 @@ test('critical case stores source-reported severity separately from computed sev
  assert.equal(result.item.reportedSeverity,'Critical');
 });
 
+test('new critical cases immediately receive a Stage 1 public advisory draft and six-hour TAT',()=>{
+ const db={inventory:[{id:'inv-stage1',product:'Device Manager',component:'OpenSSL',version:'3.2',deployment:'Both',teamId:'team-a'}],onPremInventory:[],criticalAdvisories:[],criticalAdvisorySettings:{lastIssuedNumberByYear:{2026:0}}};
+ const result=createCriticalCase({advisory:{cve:'CVE-2026-STAGE1',component:'OpenSSL',cvss:9.8},db,crypto,now:'2026-12-09T00:00:00.000Z',timeZone:'Asia/Kolkata'});
+ assert.equal(result.item.publicAdvisoryId,'42G-2026-001');
+ assert.equal(result.item.playbookAdvisoryDraft.status,'Under Investigation');
+ assert.equal(result.item.playbookAdvisoryDraft.stage1DueAt,'2026-12-09T08:30:00.000Z');
+ assert.equal(result.item.playbookAdvisoryDraft.stage1TATStatus,'Within target');
+ assert.equal(db.criticalAdvisorySettings.lastIssuedNumberByYear[2026],1);
+});
+
+test('new critical cases still get a Stage 1 draft when the advisory ID sequence awaits Admin confirmation',()=>{
+ const db={inventory:[{id:'inv-stage1-no-seq',product:'Device Manager',component:'OpenSSL',version:'3.2',deployment:'SaaS',teamId:'team-a'}],onPremInventory:[],criticalAdvisories:[],criticalAdvisorySettings:{products:[]}};
+ const result=createCriticalCase({advisory:{cve:'CVE-2026-STAGE1-PENDING',component:'OpenSSL',cvss:9.8},db,crypto,now:'2026-12-09T00:00:00.000Z',timeZone:'Asia/Kolkata'});
+ assert.equal(result.item.publicAdvisoryId,'');
+ assert.equal(result.item.playbookAdvisoryDraft.status,'Under Investigation');
+ assert.equal(result.item.playbookAdvisoryDraft.advisoryId,'Pending advisory ID allocation');
+ assert.equal(result.item.playbookAdvisoryDraft.stage1DueAt,'2026-12-09T08:30:00.000Z');
+});
+
+test('existing critical cases are backfilled with Stage 1 drafts during discovery refresh',()=>{
+ const existing={id:'existing-stage1',cve:'CVE-2026-EXISTING-STAGE1',component:'OpenSSL',cvss:9.8,severity:'Critical',reportedAt:'2026-12-09T00:00:00.000Z',t0At:'2026-12-09T00:00:00.000Z',clockStartAt:'2026-12-09T00:00:00.000Z',products:[{inventoryItemId:'inv-existing-stage1',product:'Device Manager',component:'OpenSSL',version:'3.2',deployment:'SaaS',teamId:'team-a',spocId:'spoc-a',source:'inventory'}],deploymentTracks:[{id:'SaaS::team-a',deployment:'SaaS',teamId:'team-a',assignedTo:'spoc-a',inventoryItemIds:['inv-existing-stage1'],products:[],status:'Under Investigation',impactStatus:'Suspected',affectedVersions:'3.2'}],events:[]};
+ const db={inventory:[{id:'inv-existing-stage1',product:'Device Manager',component:'OpenSSL',version:'3.2',deployment:'SaaS',teamId:'team-a',spocId:'spoc-a'}],onPremInventory:[],criticalAdvisories:[existing],criticalAdvisorySettings:{lastIssuedNumberByYear:{2026:4}}};
+ const changed=refreshCriticalCase(existing,{cve:existing.cve,component:'OpenSSL'}, {db,crypto,now:'2026-12-09T01:00:00.000Z',timeZone:'Asia/Kolkata'});
+ assert.equal(changed,true);
+ assert.equal(existing.publicAdvisoryId,'42G-2026-005');
+ assert.equal(existing.playbookAdvisoryDraft.status,'Under Investigation');
+ assert.equal(existing.playbookAdvisoryDraft.stage1DueAt,'2026-12-09T06:00:00.000Z');
+ assert.equal(db.criticalAdvisorySettings.lastIssuedNumberByYear[2026],5);
+});
+
 test('critical case creation is inventory-driven regardless of CVSS score',()=>{
  const db={inventory:[{id:'inv-1',product:'Console',component:'Node.js',version:'20.1',deployment:'SaaS',teamId:'team-a',spocId:'user-a'}],onPremInventory:[],criticalAdvisories:[]};
  const result=createCriticalCase({advisory:{cve:'CVE-2026-1',component:'Node.js',cvss:4.2,epss:0.01,kev:false},db,user:{id:'admin'},crypto});
@@ -44,7 +74,8 @@ test('critical case creation is inventory-driven regardless of CVSS score',()=>{
  assert.equal(result.item.deploymentTracks[0].deployment,'SaaS');
  assert.equal(result.item.deploymentTracks[0].assignedTo,'user-a');
  assert.equal(Object.hasOwn(result.item,'warRoomStatus'),false);
- assert.equal(Object.hasOwn(result.item,'milestones'),false);
+ assert.equal(Object.hasOwn(result.item,'milestones'),true);
+ assert.ok(result.item.milestones.some(step=>step.id==='engineering-assessment'));
 });
 
 test('inventory components marked Both create independent SaaS and On-premise tracks',()=>{
@@ -310,7 +341,11 @@ test('automatic discovery refreshes existing EPSS and KEV data and upgrades the 
  assert.deepEqual(created.item.deploymentTracks.map(track=>track.deployment).sort(),['On-premise','SaaS']);
  assert.ok(created.item.deploymentTracks.some(track=>track.deployment==='On-premise'&&track.teamId==='team-onprem'));
  assert.ok(created.item.products.some(product=>product.inventoryItemId==='inv-onprem'));
- assert.equal(Object.hasOwn(created.item,'milestones'),false);
+ assert.equal(Object.hasOwn(created.item,'milestones'),true);
+ assert.ok(created.item.milestones.some(step=>step.id==='under-investigation'));
+ assert.ok(created.item.milestones.every(step=>step.status==='Pending'||step.status==='Not applicable'));
+ assert.equal(created.item.milestones.find(step=>step.id==='under-investigation').status,'Pending');
+ assert.ok(created.item.milestones.some(step=>step.id==='low-exploitability-fix'&&step.status==='Not applicable'));
 });
 
 test('public advisory sequence honors the administrator-seeded last issued number',()=>{

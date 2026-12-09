@@ -2188,6 +2188,34 @@ function CriticalAdvisoryPage({ user }) {
   const [discovering,setDiscovering]=useState(false);
   const [error,setError]=useState('');
   const [notice,setNotice]=useState('');
+  const [showConfiguration,setShowConfiguration]=useState(false);
+  const [catalogProducts,setCatalogProducts]=useState([]);
+  const [catalogName,setCatalogName]=useState('');
+  const [editingCatalogId,setEditingCatalogId]=useState('');
+  const [catalogBusy,setCatalogBusy]=useState(false);
+  const [advisorySequence,setAdvisorySequence]=useState(null);
+  const [sequenceInput,setSequenceInput]=useState('');
+  const [sequenceBusy,setSequenceBusy]=useState(false);
+  const [milestoneBusy,setMilestoneBusy]=useState('');
+  const [manualSendConfirmed,setManualSendConfirmed]=useState(false);
+  const [selectedCase,setSelectedCase]=useState(null);
+  const [workflowTrack,setWorkflowTrack]=useState(null);
+  const [workflowForm,setWorkflowForm]=useState({status:'Under Investigation',fixedVersion:'',affectedVersions:'',impactSummary:'',workaround:'',downloadLink:'',productName:'',restartVerification:'',evidence:'',comments:''});
+  const [emailDraft,setEmailDraft]=useState(null);
+  const loadCatalog=useCallback(async()=>{try{const result=await api('/api/critical-advisory-products');setCatalogProducts(result.products||[]);}catch(requestError){setError('Unable to load Critical Advisory Product Management: '+shortError(requestError));}},[]);
+  const loadAdvisorySequence=useCallback(async()=>{try{const result=await api('/api/critical-advisory-settings');setAdvisorySequence(result);setSequenceInput(String(result.lastIssuedNumber??0));}catch(requestError){setError('Unable to load advisory ID sequence: '+shortError(requestError));}},[]);
+  useEffect(()=>{void loadCatalog();void loadAdvisorySequence();},[loadCatalog,loadAdvisorySequence]);
+  async function saveAdvisorySequence(event){event.preventDefault();setSequenceBusy(true);setError('');try{const result=await api('/api/critical-advisory-settings',{method:'PUT',body:{lastIssuedNumber:Number(sequenceInput)}});setAdvisorySequence({...result,sequenceConfirmed:true});setNotice('Annual public advisory ID sequence confirmed. Next ID: '+result.nextAdvisoryId);}catch(requestError){setError(shortError(requestError));}finally{setSequenceBusy(false);}}
+  async function updateMilestone(milestone,status){if(!selectedCase||!workflowTrack)return;setMilestoneBusy(milestone.id);setError('');try{const result=await api('/api/critical-advisories/'+selectedCase.id+'/workflow/milestone',{method:'POST',body:{deployment:workflowTrack.deployment,teamId:workflowTrack.teamId,milestoneId:milestone.id,status,notes:milestone.notes||''}});setSelectedCase(result.item);setWorkflowTrack(result.track);setNotice('TAT milestone updated: '+milestone.label);await load();}catch(requestError){setError(shortError(requestError));}finally{setMilestoneBusy('');}}
+  async function saveCatalogProduct(event){event.preventDefault();if(!catalogName.trim())return;setCatalogBusy(true);setError('');try{await api(editingCatalogId?'/api/critical-advisory-products/'+encodeURIComponent(editingCatalogId):'/api/critical-advisory-products',{method:editingCatalogId?'PUT':'POST',body:{name:catalogName.trim()}});setCatalogName('');setEditingCatalogId('');setNotice('Critical Advisory product saved.');await loadCatalog();}catch(requestError){setError(shortError(requestError));}finally{setCatalogBusy(false);}}
+  async function deactivateCatalogProduct(product){if(!window.confirm('Deactivate '+product.name+' from the Critical Advisory product catalogue?'))return;try{await api('/api/critical-advisory-products/'+encodeURIComponent(product.id),{method:'DELETE'});setNotice('Product deactivated. Existing advisory history is retained.');await loadCatalog();}catch(requestError){setError(shortError(requestError));}}
+  function openWorkflow(item,track){if(!track)return;setSelectedCase(item);setWorkflowTrack(track);setWorkflowForm({status:track.status||'Under Investigation',fixedVersion:track.fixedVersion||'',fixedComponentVersion:track.fixedComponentVersion||'',affectedVersions:track.affectedVersions||'',impactSummary:track.impactSummary||'',workaround:track.workaround||'',downloadLink:'',productName:(track.products||[]).map(row=>row.product).find(Boolean)||'',restartVerification:'',evidence:'',comments:''});setManualSendConfirmed(false);setEmailDraft(track.communicationDraft||null);}
+  async function updateWorkflowStage(){if(!selectedCase||!workflowTrack)return;try{const result=await api('/api/critical-advisories/'+selectedCase.id+'/workflow/stage',{method:'POST',body:{deployment:workflowTrack.deployment,teamId:workflowTrack.teamId,status:workflowForm.status,fixedVersion:workflowForm.fixedVersion,fixedComponentVersion:workflowForm.fixedComponentVersion,affectedVersions:workflowForm.affectedVersions,workaround:workflowForm.workaround}});setSelectedCase(result.item);setWorkflowTrack(result.track);setNotice('Deployment workflow stage updated.');await load();}catch(requestError){setError(shortError(requestError));}}
+  async function generateOnPremDraft(){if(!selectedCase||!workflowTrack)return;try{const result=await api('/api/critical-advisories/'+selectedCase.id+'/workflow/email-draft',{method:'POST',body:{deployment:workflowTrack.deployment,teamId:workflowTrack.teamId,productName:workflowForm.productName,affectedVersions:workflowForm.affectedVersions,fixedVersion:workflowForm.fixedVersion,fixedComponentVersion:workflowForm.fixedComponentVersion,impactSummary:workflowForm.impactSummary,downloadLink:workflowForm.downloadLink,workaround:workflowForm.workaround,restartVerification:workflowForm.restartVerification}});setSelectedCase(result.item);setWorkflowTrack(result.track);setEmailDraft(result.track.communicationDraft);setNotice('Email draft generated. No email was sent.');await load();}catch(requestError){setError(shortError(requestError));}}
+  async function savePublicAdvisoryDraft(){if(!selectedCase||!workflowTrack||!selectedCase.playbookAdvisoryDraft)return;try{const draft=selectedCase.playbookAdvisoryDraft;const result=await api('/api/critical-advisories/'+selectedCase.id+'/workflow/public-draft',{method:'PUT',body:{deployment:workflowTrack.deployment,teamId:workflowTrack.teamId,shortenedDescription:draft.shortenedDescription,explanation:draft.explanation,issueDate:draft.issueDate,updatedOn:draft.updatedOn,affectedProductsVersions:draft.affectedProductsVersions,fixedVersion:draft.fixedVersion,customerAction:draft.customerAction,workaround:draft.workaround,reference:draft.reference}});setSelectedCase(result.item);setNotice('Public advisory draft edits saved. No publication or approval request was triggered.');await load();}catch(requestError){setError(shortError(requestError));}}
+  async function saveEditedEmailDraft(){if(!selectedCase||!workflowTrack||!emailDraft)return;try{const result=await api('/api/critical-advisories/'+selectedCase.id+'/workflow/email-draft',{method:'PUT',body:{deployment:workflowTrack.deployment,teamId:workflowTrack.teamId,subject:emailDraft.subject,body:emailDraft.body}});setSelectedCase(result.item);setWorkflowTrack(result.track);setEmailDraft(result.track.communicationDraft);setNotice('Email draft edits saved.');await load();}catch(requestError){setError(shortError(requestError));}}
+  async function copyEmailDraft(){if(!emailDraft)return;try{await navigator.clipboard.writeText('Subject: '+(emailDraft.subject||'')+'\n\n'+(emailDraft.body||''));setNotice('Email draft copied to clipboard.');}catch{setError('Clipboard access is unavailable. Select and copy the email text manually.');}}
+  async function markCommunicationComplete(){if(!selectedCase||!workflowTrack)return;try{const result=await api('/api/critical-advisories/'+selectedCase.id+'/workflow/communication',{method:'POST',body:{deployment:workflowTrack.deployment,teamId:workflowTrack.teamId,status:'Completed',manualSendConfirmed,evidence:workflowForm.evidence,comments:workflowForm.comments}});setSelectedCase(result.item);setWorkflowTrack(result.track);setEmailDraft(result.track.communicationDraft);setNotice('On-premises communication marked complete.');await load();}catch(requestError){setError(shortError(requestError));}}
 
   const load=useCallback(async()=>{
     setLoading(true);setError('');
@@ -2251,6 +2279,11 @@ function CriticalAdvisoryPage({ user }) {
   // "Highly exploited" is reserved for confirmed exploitation signals; EPSS/public exploit availability alone is not proof of exploitation.
   const highlyExploited=componentGroups.filter(group=>group.some(item=>item.kev===true||item.vendorExploited===true)).length;
   const highCvss=componentGroups.filter(group=>group.some(item=>item.cvss!==null&&item.cvss!==undefined&&Number(item.cvss)>=9)).length;
+  const deploymentTracks=items.flatMap(item=>item.deploymentTracks||[]);
+  const affectedDeployments=deploymentTracks.filter(track=>track.impactStatus==='Affected'||track.status==='Affected').length;
+  const pendingEmails=deploymentTracks.filter(track=>track.deployment==='On-premise'&&(track.impactStatus==='Affected'||track.status==='Affected')&&track.communicationStatus!=='Completed').length;
+  const overdueTAT=items.reduce((count,item)=>count+(item.milestones||[]).filter(step=>step.status==='Pending'&&step.dueAt&&new Date(step.dueAt).getTime()<Date.now()).length,0);
+  const resolvedSaas=deploymentTracks.filter(track=>track.deployment==='SaaS'&&['Resolved','Resolved (Cloud)','Resolved (SaaS)'].includes(track.status)).length;
 
   async function discover() {
     if(inventoryStatus&&!inventoryStatus.ready){setNotice('No eligible SaaS or On-premise inventory is configured. Add an eligible component before discovery.');return;}
@@ -2269,15 +2302,89 @@ function CriticalAdvisoryPage({ user }) {
   return <section className="module-page critical-advisory-page">
     <PageHeading eyebrow="SECURITY RESPONSE" title="Critical Advisory Management"
       description="Manage high-risk advisories matched to SaaS and On-premise inventory using the configured Critical severity and CVSS threshold."
-      actions={<button type="button" className="primary-button" onClick={discover} disabled={discovering||Boolean(inventoryStatus&&!inventoryStatus.ready)}>{discovering?'Scanning…':inventoryStatus&&!inventoryStatus.ready?'Awaiting eligible inventory':'Discover critical advisories'}</button>} />
+      actions={<>{elevated(user)&&<button type="button" className="secondary-button" onClick={()=>setShowConfiguration(value=>!value)}>Configuration</button>}<button type="button" className="primary-button" onClick={discover} disabled={discovering||Boolean(inventoryStatus&&!inventoryStatus.ready)}>{discovering?'Scanning…':inventoryStatus&&!inventoryStatus.ready?'Awaiting eligible inventory':'Discover critical advisories'}</button></>} />
     <ModuleError error={error} retry={load}/>
     {notice&&<div className="success-banner" role="status">{notice}</div>}
+    {showConfiguration&&elevated(user)&&<Card title="Critical Advisory Configuration · Product Management" description="Maintain product names used in advisory and customer communication drafts. This catalogue is separate from Product Inventory.">
+      <form className="module-form" onSubmit={saveCatalogProduct}><Field label="Product name"><input value={catalogName} onChange={event=>setCatalogName(event.target.value)} placeholder="Enter product name" maxLength={160} required/></Field><div className="field-wide"><button className="primary-button" type="submit" disabled={catalogBusy||!catalogName.trim()}>{catalogBusy?'Saving…':editingCatalogId?'Save product':'Add product'}</button></div></form>
+      <DataTable empty="No Critical Advisory products configured." columns={[{key:'name',label:'Product name'},{key:'actions',label:'Actions',render:product=><><button type="button" className="text-button" onClick={()=>{setEditingCatalogId(product.id);setCatalogName(product.name);}}>Edit</button><button type="button" className="text-button danger-text" onClick={()=>deactivateCatalogProduct(product)}>Deactivate</button></>}]} rows={catalogProducts}/>
+    </Card>}
+    {showConfiguration&&elevated(user)&&<Card title="Public advisory ID sequence" description="Confirm the last number already issued this year. Threavise will allocate the next number only after this setting is saved.">
+      <form className="module-form" onSubmit={saveAdvisorySequence}>
+        <div className="details-grid field-wide"><div><span>Year</span><strong>{advisorySequence?.year||'—'}</strong></div><div><span>Sequence status</span><StatusTag value={advisorySequence?.sequenceConfirmed?'Confirmed':'Confirmation required'}/></div><div><span>Next advisory ID</span><strong>{advisorySequence?.nextAdvisoryId||'—'}</strong></div></div>
+        <Field label="Last issued number for this year"><input type="number" min="0" max="9999" step="1" value={sequenceInput} onChange={event=>setSequenceInput(event.target.value)} required/></Field>
+        <div className="field-wide"><button type="submit" className="primary-button" disabled={sequenceBusy||sequenceInput===''||!Number.isInteger(Number(sequenceInput))}>{sequenceBusy?'Saving…':'Confirm annual sequence'}</button></div>
+        <p className="module-muted">Enter 0 only if no advisory IDs have previously been issued this year. Existing IDs are checked to prevent the counter moving backwards.</p>
+      </form>
+    </Card>}
+    {selectedCase&&workflowTrack&&<Card title={'Advisory workflow · '+selectedCase.cve} description="SaaS remediation and On-premises customer communication are managed independently.">
+      <div className="module-tabs legacy-module-tabs" role="tablist" aria-label="Deployment tracks">{(selectedCase.deploymentTracks||[]).map(track=><button key={track.id||track.deployment+'-'+track.teamId} type="button" className={workflowTrack.id===track.id?'active':''} onClick={()=>openWorkflow(selectedCase,track)}>{track.deployment} · {track.status||'Under Investigation'}</button>)}</div>
+      <div className="module-form">
+        <Field label="Advisory lifecycle stage"><select value={workflowForm.status} onChange={event=>setWorkflowForm({...workflowForm,status:event.target.value})}>{['Under Investigation','Affected','Not Affected',...(workflowTrack.deployment==='SaaS'?['Resolved (Cloud)']:['Fix Available (On-premise)']),'Resolved'].map(value=><option key={value}>{value}</option>)}</select></Field>
+        <Field label="Affected versions"><input value={workflowForm.affectedVersions} onChange={event=>setWorkflowForm({...workflowForm,affectedVersions:event.target.value})}/></Field>
+        <Field label="Fixed component version (if required)"><input value={workflowForm.fixedComponentVersion} onChange={event=>setWorkflowForm({...workflowForm,fixedComponentVersion:event.target.value})}/></Field><Field label="Fixed version"><input value={workflowForm.fixedVersion} onChange={event=>setWorkflowForm({...workflowForm,fixedVersion:event.target.value})}/></Field>
+        <Field label="Workaround"><input value={workflowForm.workaround} onChange={event=>setWorkflowForm({...workflowForm,workaround:event.target.value})}/></Field>
+        <div className="field-wide"><button type="button" className="primary-button" onClick={updateWorkflowStage}>Save deployment stage</button></div>
+      </div>
+      {workflowTrack.deployment==='On-premise'&&<><h3>Customer email draft · On-premises only</h3>
+        <div className="module-form">
+          <Field label="Product"><select value={workflowForm.productName} onChange={event=>setWorkflowForm({...workflowForm,productName:event.target.value})}><option value="">Select product</option>{catalogProducts.map(product=><option key={product.id} value={product.name}>{product.name}</option>)}</select></Field>
+          <Field label="Download link"><input value={workflowForm.downloadLink} onChange={event=>setWorkflowForm({...workflowForm,downloadLink:event.target.value})}/></Field>
+          <Field label="Impact summary"><input value={workflowForm.impactSummary} onChange={event=>setWorkflowForm({...workflowForm,impactSummary:event.target.value})}/></Field>
+          <Field label="Restart / verification"><input value={workflowForm.restartVerification} onChange={event=>setWorkflowForm({...workflowForm,restartVerification:event.target.value})}/></Field>
+          <div className="field-wide"><button type="button" className="primary-button" onClick={generateOnPremDraft}>Generate email draft</button></div>
+        </div>
+        {emailDraft&&<><p><strong>From:</strong> {emailDraft.from} · <strong>To:</strong> {emailDraft.toGuidance} · <strong>Bcc:</strong> {emailDraft.bccGuidance}</p><Field label="Email subject"><input value={emailDraft.subject||''} onChange={event=>setEmailDraft({...emailDraft,subject:event.target.value})}/></Field><Field label="Email body"><textarea rows={12} value={emailDraft.body||''} onChange={event=>setEmailDraft({...emailDraft,body:event.target.value})}/></Field><div className="table-actions"><button type="button" className="primary-button" onClick={saveEditedEmailDraft}>Save draft edits</button><button type="button" className="secondary-button" onClick={copyEmailDraft}>Copy email draft</button></div><p className="module-muted">Three-step playbook: (1) prepare and validate the draft, (2) copy and send it manually through the approved external channel, and (3) record the send evidence in Threavise. Threavise never sends the email.</p>{(emailDraft.playbookSteps||[]).map(step=><div className="details-grid" key={step.id}><span>{step.label}</span><StatusTag value={step.status}/>{step.completedAt&&<small>{dateLabel(step.completedAt)} · {step.completedBy||'—'}</small>}</div>)}
+          {emailDraft.status!=='Completed'&&<div className="module-form"><Field label="Evidence / ticket reference"><input value={workflowForm.evidence} onChange={event=>setWorkflowForm({...workflowForm,evidence:event.target.value})}/></Field><Field label="Comments"><input value={workflowForm.comments} onChange={event=>setWorkflowForm({...workflowForm,comments:event.target.value})}/></Field><label className="inline-check field-wide"><input type="checkbox" checked={manualSendConfirmed} onChange={event=>setManualSendConfirmed(event.target.checked)}/> I confirm this email was sent manually through the approved external channel.</label><div className="field-wide"><button type="button" className="primary-button" onClick={markCommunicationComplete} disabled={!manualSendConfirmed||!workflowForm.evidence.trim()}>Confirm send and record evidence</button></div></div>}
+          {emailDraft.status==='Completed'&&<p className="success-banner">Communication completed by {emailDraft.sentBy||'user'} on {dateLabel(emailDraft.sentAt)}.</p>}
+        </>}
+      </>}
+      {selectedCase.playbookAdvisoryDraft&&<Card title={'Public advisory draft · '+selectedCase.playbookAdvisoryDraft.status} description="Draft content only. No automatic publishing or approval request is performed.">
+        <p><strong>Advisory ID:</strong> {selectedCase.playbookAdvisoryDraft.advisoryId}</p>
+        <div className="module-form">
+          <Field label="Shortened description"><input value={selectedCase.playbookAdvisoryDraft.shortenedDescription||''} onChange={event=>setSelectedCase({...selectedCase,playbookAdvisoryDraft:{...selectedCase.playbookAdvisoryDraft,shortenedDescription:event.target.value}})}/></Field>
+          <Field label="Issue date"><input value={selectedCase.playbookAdvisoryDraft.issueDate||''} onChange={event=>setSelectedCase({...selectedCase,playbookAdvisoryDraft:{...selectedCase.playbookAdvisoryDraft,issueDate:event.target.value}})}/></Field>
+          <Field label="Updated on"><input value={selectedCase.playbookAdvisoryDraft.updatedOn||''} onChange={event=>setSelectedCase({...selectedCase,playbookAdvisoryDraft:{...selectedCase.playbookAdvisoryDraft,updatedOn:event.target.value}})}/></Field>
+          <Field label="Explanation"><textarea rows={4} value={selectedCase.playbookAdvisoryDraft.explanation||''} onChange={event=>setSelectedCase({...selectedCase,playbookAdvisoryDraft:{...selectedCase.playbookAdvisoryDraft,explanation:event.target.value}})}/></Field>
+          <Field label="Affected products and versions"><input value={selectedCase.playbookAdvisoryDraft.affectedProductsVersions||''} onChange={event=>setSelectedCase({...selectedCase,playbookAdvisoryDraft:{...selectedCase.playbookAdvisoryDraft,affectedProductsVersions:event.target.value}})}/></Field>
+          <Field label="Fixed version"><input value={selectedCase.playbookAdvisoryDraft.fixedVersion||''} onChange={event=>setSelectedCase({...selectedCase,playbookAdvisoryDraft:{...selectedCase.playbookAdvisoryDraft,fixedVersion:event.target.value}})}/></Field>
+          <Field label="Customer action"><textarea rows={2} value={selectedCase.playbookAdvisoryDraft.customerAction||''} onChange={event=>setSelectedCase({...selectedCase,playbookAdvisoryDraft:{...selectedCase.playbookAdvisoryDraft,customerAction:event.target.value}})}/></Field>
+          <Field label="Workaround"><textarea rows={2} value={selectedCase.playbookAdvisoryDraft.workaround||''} onChange={event=>setSelectedCase({...selectedCase,playbookAdvisoryDraft:{...selectedCase.playbookAdvisoryDraft,workaround:event.target.value}})}/></Field>
+          <Field label="Reference"><input value={selectedCase.playbookAdvisoryDraft.reference||''} onChange={event=>setSelectedCase({...selectedCase,playbookAdvisoryDraft:{...selectedCase.playbookAdvisoryDraft,reference:event.target.value}})}/></Field>
+          <div className="field-wide"><button type="button" className="primary-button" onClick={savePublicAdvisoryDraft}>Save public advisory draft</button></div>
+        </div>
+        <p><strong>Severity:</strong> {selectedCase.playbookAdvisoryDraft.severity} · <strong>Contact:</strong> {selectedCase.playbookAdvisoryDraft.contact}</p>
+        <p><strong>Stage 1 target (T0 + 6 hours):</strong> {dateLabel(selectedCase.playbookAdvisoryDraft.stage1DueAt)} · {selectedCase.playbookAdvisoryDraft.stage1TATStatus}</p>
+      </Card>}
+      <Card title="TAT milestone tracking" description="Milestones are calculated from normalized T0 and retain completion actor, timestamp and notes.">
+        <DataTable empty="No TAT milestones are configured for this case." columns={[
+          {key:'label',label:'Milestone',render:row=><><strong>{row.label}</strong><div className="table-sub">Owner: {row.owner}</div></>},
+          {key:'dueAt',label:'Target',render:row=>dateLabel(row.dueAt)},
+          {key:'status',label:'Status',render:row=><StatusTag value={row.status==='Pending'&&new Date(row.dueAt).getTime()<Date.now()?'Overdue':row.status}/>},
+          {key:'completedAt',label:'Completed',render:row=>row.completedAt?dateLabel(row.completedAt)+' · '+(row.completedBy||''):'—'},
+          {key:'actions',label:'Update',render:row=><div className="table-actions"><button type="button" className="text-button" disabled={!!milestoneBusy} onClick={()=>updateMilestone(row,'Completed')}>Complete</button><button type="button" className="text-button" disabled={!!milestoneBusy} onClick={()=>updateMilestone(row,'Blocked')}>Block</button><button type="button" className="text-button" disabled={!!milestoneBusy} onClick={()=>updateMilestone(row,'Pending')}>Reset</button></div>}
+        ]} rows={(selectedCase.milestones||[]).filter(step=>!step.deployment||(step.deployment==='Cloud'&&workflowTrack.deployment==='SaaS')||(step.deployment==='On-premise'&&workflowTrack.deployment==='On-premise'))}/>
+      </Card>
+      <Card title="Workflow activity history" description="Recorded ownership, advisory stage, draft and communication actions.">
+        <DataTable empty="No workflow activity recorded yet." columns={[
+          {key:'type',label:'Action'},
+          {key:'message',label:'Details'},
+          {key:'actor',label:'Updated by'},
+          {key:'createdAt',label:'Date',render:event=>dateLabel(event.createdAt)}
+        ]} rows={selectedCase.events||[]}/>
+      </Card>
+      <button type="button" className="text-button" onClick={()=>{setSelectedCase(null);setWorkflowTrack(null);setEmailDraft(null);}}>Close workflow</button>
+    </Card>}
     <div className="critical-summary-grid">
       <div className="critical-summary-card"><span>Active components</span><strong>{activeComponents}</strong></div>
       <div className="critical-summary-card"><span>Highly exploited components</span><strong>{highlyExploited}</strong></div>
       <div className="critical-summary-card"><span>High CVSS components (≥ 9.0)</span><strong>{highCvss}</strong></div>
       <div className="critical-summary-card"><span>Under investigation</span><strong>{awaiting}</strong></div>
       <div className="critical-summary-card"><span>Resolved / closed</span><strong>{resolved}</strong></div>
+      <div className="critical-summary-card"><span>Affected deployments</span><strong>{affectedDeployments}</strong></div>
+      <div className="critical-summary-card"><span>On-premise emails pending</span><strong>{pendingEmails}</strong></div>
+      <div className="critical-summary-card"><span>TAT milestones overdue</span><strong>{overdueTAT}</strong></div>
+      <div className="critical-summary-card"><span>SaaS resolved tracks</span><strong>{resolvedSaas}</strong></div>
     </div>
     <p className="module-description">Dashboard rows are deduplicated by component: only the CVE with the highest CVSS score is shown for each component. All underlying CVE case records remain stored; this dashboard view displays only the highest-scoring record per component. “Highly exploited” requires confirmed exploitation (CISA KEV or vendor confirmation); EPSS and public exploit availability are not treated as proof of exploitation.</p>
 
@@ -2309,6 +2416,7 @@ function CriticalAdvisoryPage({ user }) {
           {key:'cloudStatus',label:'SaaS status',render:item=>item.saasStatus||item.cloudStatus||'Not in scope'},
           {key:'onPremStatus',label:'On-premise status',render:item=>item.onPremStatus||'Not in scope'},
           {key:'status',label:'Case status',render:item=><StatusTag value={item.status}/>},
+          {key:'workflow',label:'Workflow',render:item=><button type='button' className='text-button' onClick={()=>openWorkflow(item,(item.deploymentTracks||[])[0])} disabled={!(item.deploymentTracks||[]).length}>Open workflow</button>},
         ]} rows={visibleItems}/>}
     </Card>
 
