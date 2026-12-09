@@ -386,8 +386,6 @@ function createRelationalWorkspaceStore() {
         AND (${search} = '' OR LOWER(cve) LIKE '%' || ${search} || '%' OR LOWER(component) LIKE '%' || ${search} || '%' OR LOWER(product) LIKE '%' || ${search} || '%' OR LOWER(matched) LIKE '%' || ${search} || '%')
         AND (${dateFrom} = '' OR LEFT(COALESCE(NULLIF(payload->>'publishedDate',''), NULLIF(payload->>'reportedDate','')),10) >= ${dateFrom})
         AND (${dateTo} = '' OR LEFT(COALESCE(NULLIF(payload->>'publishedDate',''), NULLIF(payload->>'reportedDate','')),10) <= ${dateTo})
-        AND (${dateFrom} = '' OR LEFT(COALESCE(NULLIF(payload->>'publishedDate',''), NULLIF(payload->>'reportedDate','')),10) >= ${dateFrom})
-        AND (${dateTo} = '' OR LEFT(COALESCE(NULLIF(payload->>'publishedDate',''), NULLIF(payload->>'reportedDate','')),10) <= ${dateTo})
     `;
     const rows = await executor`
       SELECT payload
@@ -397,6 +395,8 @@ function createRelationalWorkspaceStore() {
         AND (${verdict} = '' OR verdict = ${verdict})
         AND (${status} = '' OR COALESCE(status, 'Open') = ${status})
         AND (${search} = '' OR LOWER(cve) LIKE '%' || ${search} || '%' OR LOWER(component) LIKE '%' || ${search} || '%' OR LOWER(product) LIKE '%' || ${search} || '%' OR LOWER(matched) LIKE '%' || ${search} || '%')
+        AND (${dateFrom} = '' OR LEFT(COALESCE(NULLIF(payload->>'publishedDate',''), NULLIF(payload->>'reportedDate','')),10) >= ${dateFrom})
+        AND (${dateTo} = '' OR LEFT(COALESCE(NULLIF(payload->>'publishedDate',''), NULLIF(payload->>'reportedDate','')),10) <= ${dateTo})
       ORDER BY
         CASE WHEN ${sort} = 'epss' AND ${direction} = 'asc' THEN epss END ASC NULLS LAST,
         CASE WHEN ${sort} = 'epss' AND ${direction} = 'desc' THEN epss END DESC NULLS LAST,
