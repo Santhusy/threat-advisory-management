@@ -241,6 +241,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
       const item=result.item;
       if (teamId) { item.teamId=teamId; item.teamIds=[...new Set([...(item.teamIds||[]),teamId])]; }
       if (payload.assignedTo) item.assignedTo=text(payload.assignedTo);
+      if (payload.onPremComponentType && ['bundled','customer-managed'].includes(payload.onPremComponentType)) item.onPremComponentType=payload.onPremComponentType;
       if (payload.deployment && ['Cloud','On-premise','Both','Unknown'].includes(payload.deployment)) {
         item.deployment=payload.deployment;
         if (payload.deployment==='Cloud'||payload.deployment==='Both') item.cloudStatus='Under Investigation';
@@ -324,13 +325,14 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
     if (req.method==='PUT' && !match[2]) {
       if (!requireRole(a,res,['admin','superadmin','analyst'])) return true;
       const payload=await body(req);
-      const allowedFields=['status','impactStatus','teamId','assignedTo','engineeringAssessment','affectedVersions','reachable','patchPath','workaround','fixedVersionCloud','fixedVersionOnPrem','internalNotes','cloudStatus','onPremStatus','deployment'];
+      const allowedFields=['status','impactStatus','teamId','assignedTo','engineeringAssessment','affectedVersions','reachable','patchPath','workaround','fixedVersionCloud','fixedVersionOnPrem','internalNotes','cloudStatus','onPremStatus','deployment','onPremComponentType'];
       for (const key of allowedFields) if (payload[key]!==undefined) {
         const value=payload[key];
         if (key==='status' && !ALLOWED_STATUSES.includes(String(value))) return send(res,400,{error:'Invalid critical advisory status.'});
         if (key==='teamId' && value && !teams.some(team=>String(team.id)===String(value))) return send(res,400,{error:'Selected team does not exist.'});
         item[key]=typeof value==='string'?value.slice(0,key==='internalNotes'?10000:4000):value;
       }
+      if (payload.onPremComponentType!==undefined && !['bundled','customer-managed'].includes(payload.onPremComponentType)) return send(res,400,{error:'On-premise component type must be bundled or customer-managed.'});
       if (payload.deployment!==undefined && ['Cloud','On-premise','Both','Unknown'].includes(payload.deployment)) {
         const includeSaas=payload.deployment==='Cloud'||payload.deployment==='Both';
         for (const step of item.milestones||[]) if (step.deployment==='Cloud') step.status=includeSaas?(step.status==='Not applicable'?'Pending':step.status):'Not applicable';
