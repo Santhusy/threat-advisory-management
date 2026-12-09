@@ -550,7 +550,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
         if(stage==='Resolved (Cloud)'&&!String(payload.fixedVersion||track.fixedVersion||'').trim())return send(res,409,{error:'Record the verified SaaS fixed version first.'});
         if(stage==='Fix Available (On-premise)'&&!String(payload.fixedVersion||track.fixedVersion||'').trim())return send(res,409,{error:'Record the tested On-premises fixed version first.'});
         if(stage==='Resolved'&&track.impactStatus==='Affected'&&!String(payload.fixedVersion||track.fixedVersion||'').trim())return send(res,409,{error:'Record the verified fixed version before resolving an affected deployment.'});
-        track.status=stage;track.impactStatus=stage==='Not Affected'?'Not Affected':stage==='Affected'?'Affected':track.impactStatus;
+        track.status=stage;track.impactStatus=stage==='Not Affected'?'Not Affected':stage==='Resolved'?'Resolved':stage==='Affected'?'Affected':track.impactStatus;
         if(payload.fixedVersion!==undefined)track.fixedVersion=String(payload.fixedVersion).slice(0,200);
         if(payload.fixedComponentVersion!==undefined)track.fixedComponentVersion=String(payload.fixedComponentVersion).slice(0,200);
         if(payload.affectedVersions!==undefined)track.affectedVersions=String(payload.affectedVersions).slice(0,1000);
