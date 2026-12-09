@@ -163,6 +163,11 @@ function createCriticalCase({ advisory={}, db={}, user={}, crypto, timeZone='Asi
     impactStatus:'Suspected'
   }));
   const derivedDeployment=advisory.deployment&&['Cloud','On-premise','Both','Unknown'].includes(advisory.deployment)?advisory.deployment:(productEntries.some(entry=>entry.deployment==='Cloud')&&productEntries.some(entry=>entry.deployment==='On-premise')?'Both':productEntries.some(entry=>entry.deployment==='Cloud')?'Cloud':productEntries.some(entry=>entry.deployment==='On-premise')?'On-premise':'Unknown');
+  const deploymentTracks=['SaaS','On-premise'].filter(scope=>productEntries.some(entry=>(entry.deployment==='Cloud'?'SaaS':entry.deployment)===scope)).map(scope=>{
+    const rows=productEntries.filter(entry=>(entry.deployment==='Cloud'?'SaaS':entry.deployment)===scope);
+    const teamIds=[...new Set(rows.map(row=>String(row.teamId||'')).filter(Boolean))];
+    return {deployment:scope,teamId:teamIds.length===1?teamIds[0]:'',assignedTo:rows.find(row=>row.spocId)?.spocId||'',inventoryItemIds:rows.map(row=>row.inventoryItemId).filter(Boolean),products:rows.map(row=>({...row,deployment:scope})),impactStatus:'Suspected',status:'Under Investigation',affectedVersions:[...new Set(rows.map(row=>text(row.version)).filter(Boolean))].join(', '),fixedVersion:'',workaround:'',engineeringAssessment:'',updatedAt:now};
+  });
   const onPremComponentType=['bundled','customer-managed'].includes(advisory.onPremComponentType)?advisory.onPremComponentType:'unknown';
   const item = {
     id:crypto.randomUUID(),
@@ -186,18 +191,19 @@ function createCriticalCase({ advisory={}, db={}, user={}, crypto, timeZone='Asi
     status:matches.length?'Impact assessment required':'Impact assessment required',
     impactStatus:matches.length?'Suspected':'Unknown',
     responsePath:signals.high?(matches.length?'Full critical response':'High exploitability - impact unclear'):'Standard response (P2 priority; no war room)',
-    warRoomStatus:signals.high?(matches.length?'Required':'Pending impact assessment'):'Not required',
+
     deployment:derivedDeployment,
     teamIds,
     teamId:teamIds.length===1?teamIds[0]:'',
     assignedTo:matches.find(match=>match.spocId)?.spocId || '',
     products:productEntries,
+    deploymentTracks,
     cloudStatus:derivedDeployment==='Cloud'||derivedDeployment==='Both'?'Under Investigation':'Not in scope',
     onPremStatus:derivedDeployment==='On-premise'||derivedDeployment==='Both'?'Under Investigation':'Not in scope',
     onPremComponentType, approvalAssignments:{}, publication:null, onPremEmail:null,
     engineeringAssessment:'',
     engineeringEta:'',
-    escalationStatus:'Not escalated',
+
     affectedVersions:'',
     reachable:'',
     patchPath:'',
@@ -205,7 +211,7 @@ function createCriticalCase({ advisory={}, db={}, user={}, crypto, timeZone='Asi
     fixedVersionCloud:'',
     fixedVersionOnPrem:'',
     internalNotes:'',
-    milestones:buildMilestones(t0.clockStartAt,derivedDeployment==='Cloud'||derivedDeployment==='Both',{deployment:derivedDeployment,highExploitability:signals.high,onPremComponentType,timeZone}),
+
     events:[{id:crypto.randomUUID(),type:'Created',message:'Critical advisory case created.',createdAt:now,actor:user.displayName||user.username||'System'}],
     createdAt:now,
     updatedAt:now,
@@ -241,7 +247,7 @@ function refreshCriticalCase(existing,advisory,{db,crypto,timeZone='Asia/Kolkata
     if(match.spocId&&!existing.assignedTo)existing.assignedTo=match.spocId;
     known.add(id);changed=true;
   }
-  const deploymentSet=new Set((existing.products||[]).map(product=>product.deployment).filter(value=>value==='Cloud'||value==='On-premise'));
+  const deploymentSet=new Set((existing.products||[]).map(product=>product.deployment).filter(value=>value==='Cloud'||value==='SaaS'||value==='On-premise'));
   const inferredDeployment=deploymentSet.size===2?'Both':deploymentSet.size===1?[...deploymentSet][0]:'Unknown';
   if(inferredDeployment!=='Unknown'&&inferredDeployment!==previousDeployment){
     existing.deployment=previousDeployment==='Unknown'||previousDeployment===inferredDeployment||inferredDeployment==='Both'?inferredDeployment:previousDeployment;
@@ -251,22 +257,8 @@ function refreshCriticalCase(existing,advisory,{db,crypto,timeZone='Asia/Kolkata
       changed=true;
     }
   }
-  if(nowHigh&&existing.impactStatus!=='Not used'&&(matches.length||existing.products?.length)&&existing.warRoomStatus==='Pending impact assessment'){existing.warRoomStatus='Required';changed=true;}
-  const deploymentChanged=(existing.deployment||'Unknown')!==previousDeployment;
-  if((!wasHigh&&nowHigh||deploymentChanged)&&existing.impactStatus!=='Not used'){
-    const deployment=existing.deployment||inferredDeployment||'Unknown';
-    const generated=buildMilestones(existing.clockStartAt,deployment==='Cloud'||deployment==='Both',{deployment,highExploitability:nowHigh,onPremComponentType:existing.onPremComponentType||'unknown',timeZone:existing.clockTimeZone||timeZone});
-    const prior=new Map((existing.milestones||[]).map(step=>[step.id,step]));
-    const activeIds=new Set(generated.map(step=>step.id));
-    existing.milestones=generated.map(step=>prior.has(step.id)?{...step,...prior.get(step.id)}:step).concat((existing.milestones||[]).filter(step=>!activeIds.has(step.id)).map(step=>({...step,status:'Not applicable'})));
-    if(!wasHigh&&nowHigh){
-      existing.responsePath=matches.length||existing.products?.length?'Full critical response':'High exploitability - impact unclear';
-      existing.warRoomStatus=matches.length||existing.products?.length?'Required':'Pending impact assessment';
-      existing.events=existing.events||[];
-      existing.events.unshift({id:crypto.randomUUID(),type:'Exploitability escalated',message:'Exploitability became high based on updated KEV / EPSS / exploit intelligence. Full critical response path activated.',createdAt:now,actor:'System'});
-    }
-    changed=true;
-  }
+  if(!Array.isArray(existing.deploymentTracks))existing.deploymentTracks=['SaaS','On-premise'].filter(scope=>(existing.products||[]).some(row=>(row.deployment==='Cloud'?'SaaS':row.deployment)===scope)).map(scope=>{const rows=(existing.products||[]).filter(row=>(row.deployment==='Cloud'?'SaaS':row.deployment)===scope);const teamIds=[...new Set(rows.map(row=>String(row.teamId||'')).filter(Boolean))];return {deployment:scope,teamId:teamIds.length===1?teamIds[0]:'',assignedTo:rows.find(row=>row.spocId)?.spocId||'',inventoryItemIds:rows.map(row=>row.inventoryItemId).filter(Boolean),products:rows.map(row=>({...row,deployment:scope})),impactStatus:'Suspected',status:'Under Investigation',affectedVersions:[...new Set(rows.map(row=>text(row.version)).filter(Boolean))].join(', '),fixedVersion:'',workaround:'',engineeringAssessment:'',updatedAt:now};});
+  if((existing.deployment||'Unknown')!==previousDeployment)changed=true;
   if(changed){existing.updatedAt=now;existing.events=existing.events||[];existing.events.unshift({id:crypto.randomUUID(),type:'Feed intelligence refreshed',message:'EPSS, KEV, exploitability or inventory matching was refreshed from threat feed data.',createdAt:now,actor:'System'});}
   return changed;
 }
@@ -431,28 +423,12 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
     if(status==='Under Investigation'&&!['Confirmed used','Affected'].includes(item.impactStatus))return send(res,409,{error:'Engineering must confirm component usage before drafting an Under Investigation advisory.'});
     if(status==='Affected'&&!['Affected','Confirmed used'].includes(item.impactStatus))return send(res,409,{error:'Confirm affected status with Engineering first.'});
     if(status==='Not Affected'&&!['Not Affected','Not used'].includes(item.impactStatus))return send(res,409,{error:'Record Engineering’s Not Affected / Not used assessment first.'});
-    if(status==='Resolved (Cloud)'&&!cloudFixMilestoneComplete(item))return send(res,409,{error:'Verify the Cloud fixed version and complete the SaaS fix milestone first.'});
+    if(status==='Resolved (Cloud)'&&!text(item.fixedVersionCloud))return send(res,409,{error:'Record the verified SaaS fixed version first.'});
     if(['Fix Available (On-premise)','Customer action required (On-premise)'].includes(status)&&!item.onPremEmail?.sentAt)return send(res,409,{error:'The on-premise customer email must be approved and marked as sent first.'});
     if(status==='Fix Available (On-premise)'&&item.onPremComponentType==='customer-managed')return send(res,409,{error:'Use Customer action required (On-premise) for a customer-managed component.'});
     if(status==='Customer action required (On-premise)'&&item.onPremComponentType!=='customer-managed')return send(res,409,{error:'Use Fix Available (On-premise) for a bundled component.'});
     if(!item.publicAdvisoryId){try{item.publicAdvisoryId=nextPublicAdvisoryId(db,new Date(),process.env.CRITICAL_ADVISORY_TIME_ZONE||'Asia/Kolkata');}catch(error){return send(res,409,{error:error.message});}}
     try{item.publication=makeAdvisoryDraft(item,status,payload,new Date().toISOString());item.publication.draftedBy=a.user.displayName||a.user.username||a.user.id;item.publication.approvals={};item.publication.published=false;item.publication.publishedAt=null;item.updatedAt=new Date().toISOString();item.events.unshift({id:crypto.randomUUID(),type:'Advisory draft created',message:'Public advisory draft created: '+status,createdAt:item.updatedAt,actor:item.publication.draftedBy});saveDb();return send(res,200,{ok:true,item})}catch(error){return send(res,400,{error:error.message})}
-   }
-   if(req.method==='POST'&&action==='escalate'){
-    if(!requireRole(a,res,['admin','analyst']))return true;
-    const assignedId=item.approvalAssignments?.engineeringSPOCHead;
-    const engineer=users.find(user=>String(user.id)===String(assignedId)&&user.active!==false);
-    if(!engineer||!text(engineer.email))return send(res,409,{error:'Assign an active Engineering SPOC head with a valid email address before escalating.'});
-    if(typeof smtpIsConfigured!=='function'||!smtpIsConfigured())return send(res,503,{error:'SMTP is not configured. Configure application email before sending an Engineering escalation.'});
-    const payload=await body(req),reason=text(payload.reason)||'Engineering impact assessment requires escalation or an updated ETA.';
-    const subject='Critical advisory escalation: '+item.cve+' · '+item.component;
-    const message=['Hello '+(engineer.displayName||engineer.username||'Engineering SPOC head')+',','', 'The following critical advisory requires Engineering attention.','', 'CVE: '+item.cve,'Component: '+(item.component||'Not specified'),'CVSS: '+item.cvss,'Exploitability: '+(item.highExploitability?'High':'Standard'),'T0: '+item.t0At,'Critical Clock start: '+item.clockStartAt,'Engineering ETA: '+(item.engineeringEta||'Not recorded'),'Reason: '+reason,'', 'Please review the impact assessment and update the Engineering ETA and findings in Threavise.'].join('\\n');
-    try{
-      await sendApplicationEmail(engineer.email,subject,message);
-      item.escalationStatus='Escalated';item.escalatedAt=new Date().toISOString();item.escalatedTo=engineer.email;item.escalationReason=reason;
-      item.updatedAt=item.escalatedAt;item.events.unshift({id:crypto.randomUUID(),type:'Engineering escalation sent',message:'Escalation email sent to the assigned Engineering SPOC head.',createdAt:item.updatedAt,actor:a.user.displayName||a.user.username||a.user.id});saveDb();
-      return send(res,200,{ok:true,item});
-    }catch(error){return send(res,502,{error:'Engineering escalation email failed: '+String(error.message||error).slice(0,300)});}
    }
    if(req.method==='POST'&&action==='onprem-email/draft'){
     if(!['admin','superadmin'].includes(a.user.role)&&item.approvalAssignments?.onPremSender!==a.user.id)return send(res,403,{error:'Only the assigned On-prem team / Tech Support drafter, Admin or Super Admin can create this email.'});
@@ -460,8 +436,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
     const payload=await body(req),fixed=text(payload.fixedVersion||item.fixedVersionOnPrem),downloadLink=text(payload.downloadLink);
     if(!fixed)return send(res,400,{error:'A tested fixed On-premise version is required.'});
     if(!['bundled','customer-managed'].includes(item.onPremComponentType))return send(res,409,{error:'Confirm whether the On-premise component is bundled or customer-managed first.'});
-    const requiredMilestone=item.onPremComponentType==='customer-managed'?'customer-managed-compatibility':'onprem-patch-ready';
-    if(!(item.milestones||[]).some(step=>step.id===requiredMilestone&&step.status==='Completed'))return send(res,409,{error:'Complete the On-premise patch / compatibility milestone before drafting customer communication.'});
+    if(!text(item.engineeringAssessment||payload.impactSummary))return send(res,409,{error:'Record the Engineering assessment before drafting On-premise customer communication.'});
     if(!downloadLink)return send(res,400,{error:'The On-premise download link is required.'});
     if(!item.publicAdvisoryId){try{item.publicAdvisoryId=nextPublicAdvisoryId(db,new Date(),process.env.CRITICAL_ADVISORY_TIME_ZONE||'Asia/Kolkata');}catch(error){return send(res,409,{error:error.message});}}
     const productNames=[...new Set((item.products||[]).map(product=>text(product.product)).filter(Boolean))];const productLabel=productNames.join(', ')||'the affected product';
@@ -512,7 +487,25 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
    }
   }
 
-  const match=u.pathname.match(/^\/api\/critical-advisories\/([^/]+)(?:\/milestones\/([^/]+)\/complete)?$/);
+  const trackMatch=u.pathname.match(/^\/api\/critical-advisories\/([^/]+)\/tracks\/(SaaS|On-premise)$/);
+  if(trackMatch&&req.method==='PUT'){
+    const item=(db.criticalAdvisories||[]).find(row=>String(row.id)===decodeURIComponent(trackMatch[1]));
+    if(!item)return send(res,404,{error:'Critical advisory case not found.'});
+    if(!visibleToUser(item,a.user,isCrossTeamUser,userTeamSet))return send(res,403,{error:'You do not have access to this critical advisory case.'});
+    if(!requireRole(a,res,['admin','superadmin','analyst']))return true;
+    const scope=trackMatch[2],track=(item.deploymentTracks||[]).find(row=>row.deployment===scope);
+    if(!track)return send(res,404,{error:'This deployment is not affected in the current case.'});
+    const payload=await body(req),allowed=['teamId','assignedTo','impactStatus','status','affectedVersions','fixedVersion','workaround','engineeringAssessment'];
+    for(const key of allowed)if(payload[key]!==undefined){const value=payload[key];
+      if(key==='teamId'&&value&&!teams.some(team=>String(team.id)===String(value)))return send(res,400,{error:'Selected team does not exist.'});
+      if(key==='assignedTo'&&value&&!users.some(person=>String(person.id)===String(value)&&person.active!==false))return send(res,400,{error:'Selected SPOC is not an active user.'});
+      if(key==='impactStatus'&&!['Unknown','Suspected','Confirmed used','Not used','Affected','Not Affected','More time required'].includes(String(value)))return send(res,400,{error:'Invalid deployment impact status.'});
+      if(key==='status'&&!['Under Investigation','Affected','Not Affected','Mitigation in progress','Mitigated','Fix in progress','Fix available','Resolved','Customer action required'].includes(String(value)))return send(res,400,{error:'Invalid deployment track status.'});
+      track[key]=typeof value==='string'?value.slice(0,4000):value;
+    }
+    track.updatedAt=new Date().toISOString();item.updatedAt=track.updatedAt;item.events.unshift({id:crypto.randomUUID(),type:'Deployment track updated',message:scope+' track updated.',createdAt:item.updatedAt,actor:a.user.displayName||a.user.username||a.user.id});saveDb();return send(res,200,{ok:true,item});
+  }
+  const match=u.pathname.match(/^\/api\/critical-advisories\/([^/]+)$/);
   if (match) {
     const item=(db.criticalAdvisories||[]).find(row=>String(row.id)===decodeURIComponent(match[1]));
     if (!item) return send(res,404,{error:'Critical advisory case not found.'});
@@ -520,7 +513,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
     if (req.method==='PUT' && !match[2]) {
       if (!requireRole(a,res,['admin','superadmin','analyst'])) return true;
       const payload=await body(req);
-      const allowedFields=['status','impactStatus','teamId','assignedTo','engineeringAssessment','engineeringEta','affectedVersions','reachable','patchPath','workaround','fixedVersionCloud','fixedVersionOnPrem','internalNotes','cloudStatus','onPremStatus','deployment','onPremComponentType','warRoomStatus'];
+      const allowedFields=['status','impactStatus','teamId','assignedTo','engineeringAssessment','engineeringEta','affectedVersions','reachable','patchPath','workaround','fixedVersionCloud','fixedVersionOnPrem','internalNotes','cloudStatus','onPremStatus','deployment','onPremComponentType'];
       const updates={};
       for (const key of allowedFields) if (payload[key]!==undefined) {
         const value=payload[key];
@@ -530,29 +523,22 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
         if (key==='impactStatus' && value==='Confirmed used' && !text(payload.engineeringAssessment||item.engineeringAssessment)) return send(res,400,{error:'Record Engineering assessment evidence before confirming component usage.'});
         if (key==='status' && ['Fix Available (On-premise)','Customer action required (On-premise)'].includes(String(value)) && !item.onPremEmail?.sentAt) return send(res,409,{error:'The approved On-premise customer email must be sent before setting the final customer-facing status.'});
         if (key==='cloudStatus' && !['Not in scope','Under Investigation','Affected','Mitigated','Resolved (Cloud)'].includes(String(value))) return send(res,400,{error:'Invalid Cloud status.'});
-        if (key==='cloudStatus' && value==='Resolved (Cloud)' && !cloudFixMilestoneComplete(item)) return send(res,409,{error:'Complete the SaaS fix verification milestone before marking Cloud resolved.'});
+        if (key==='cloudStatus' && value==='Resolved (Cloud)' && !text(payload.fixedVersionCloud||item.fixedVersionCloud)) return send(res,409,{error:'Record the verified SaaS fixed version before marking SaaS resolved.'});
         if (key==='onPremStatus' && !['Not in scope','Under Investigation','Affected','Fix Available (On-premise)','Customer action required (On-premise)'].includes(String(value))) return send(res,400,{error:'Invalid On-premise status.'});
         if (key==='onPremStatus' && ['Fix Available (On-premise)','Customer action required (On-premise)'].includes(String(value)) && !item.onPremEmail?.sentAt) return send(res,409,{error:'The approved On-premise customer email must be sent before setting the final customer-facing status.'});
         if (key==='teamId' && value && !teams.some(team=>String(team.id)===String(value))) return send(res,400,{error:'Selected team does not exist.'});
         if (key==='assignedTo' && value && !users.some(person=>person.id===String(value)&&person.active!==false)) return send(res,400,{error:'Selected SPOC is not an active user.'});
         if (key==='deployment' && !['Cloud','On-premise','Both','Unknown'].includes(String(value))) return send(res,400,{error:'Invalid deployment scope.'});
         if (key==='onPremComponentType' && !['bundled','customer-managed','unknown'].includes(String(value))) return send(res,400,{error:'On-premise component type must be bundled, customer-managed or not determined.'});
-        if (key==='warRoomStatus' && !['Not required','Pending impact assessment','Required','Started','Closed'].includes(String(value))) return send(res,400,{error:'Invalid internal war room status.'});
-        if (key==='warRoomStatus' && value==='Not required' && item.highExploitability && item.impactStatus!=='Not used') return send(res,409,{error:'A high-exploitability case requires an internal war room unless Engineering confirms the component is not used.'});
         updates[key]=typeof value==='string'?value.slice(0,key==='internalNotes'?10000:4000):value;
       }
       const nextItem={...item,...updates};
-      if (payload.deployment!==undefined || payload.onPremComponentType!==undefined) {
-        const regenerated=buildMilestones(nextItem.clockStartAt,nextItem.deployment==='Cloud'||nextItem.deployment==='Both',{deployment:nextItem.deployment,highExploitability:nextItem.highExploitability,onPremComponentType:nextItem.onPremComponentType,timeZone:nextItem.clockTimeZone});
-        const prior=new Map((item.milestones||[]).map(step=>[step.id,step]));
-        nextItem.milestones=regenerated.map(step=>prior.has(step.id)?{...step,...prior.get(step.id)}:step);
-      }
       if (nextItem.status==='Under Investigation' && !['Confirmed used','Affected'].includes(nextItem.impactStatus)) return send(res,409,{error:'Confirm component usage before moving the advisory to Under Investigation.'});
-      if (nextItem.status==='Affected' && !(nextItem.milestones||[]).some(step=>step.id==='under-investigation'&&step.status==='Completed')) return send(res,409,{error:'Complete the Under Investigation milestone before publishing Affected status.'});
+
       if (nextItem.status==='Not Affected' && !['Not Affected','Not used'].includes(nextItem.impactStatus)) return send(res,409,{error:'Record Engineering’s Not Affected / Not used assessment before updating this status.'});
-      if (nextItem.status==='Resolved (Cloud)' && !cloudFixMilestoneComplete(nextItem)) return send(res,409,{error:'Complete the SaaS fix verification milestone before marking Cloud resolved.'});
+      if (nextItem.status==='Resolved (Cloud)' && !text(nextItem.fixedVersionCloud)) return send(res,409,{error:'Record the verified SaaS fixed version before marking SaaS resolved.'});
       if (nextItem.status==='Not Applicable' && nextItem.impactStatus!=='Not used') return send(res,409,{error:'Mark the component as Not used before closing the case as Not Applicable.'});
-      if (nextItem.impactStatus==='Not used') nextItem.warRoomStatus='Not required';
+      if (nextItem.impactStatus==='Not used') nextItem.status='Not Applicable';
       if (nextItem.status==='Closed') {
         if (!['Not required','Closed'].includes(nextItem.warRoomStatus||'Not required')) return send(res,409,{error:'Close the internal war room before closing the critical advisory case.'});
         const cloudDone=['Not in scope','Resolved (Cloud)'].includes(nextItem.cloudStatus);
@@ -569,33 +555,6 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
       item.events=Array.isArray(item.events)?item.events:[];
       item.events.unshift({id:crypto.randomUUID(),type:'Updated',message:text(payload.eventMessage)||'Case details updated.',createdAt:now,actor:a.user.displayName||a.user.username||'User'});
       saveDb();
-      return send(res,200,{ok:true,item});
-    }
-    if (req.method==='POST' && match[2]) {
-      if (!requireRole(a,res,['admin','superadmin','analyst'])) return true;
-      const milestone=item.milestones?.find(row=>row.id===decodeURIComponent(match[2]));
-      if (!milestone) return send(res,404,{error:'Milestone not found.'});
-      if (milestone.status!=='Completed') {
-        if (milestone.id==='under-investigation' && !['Confirmed used','Affected'].includes(item.impactStatus)) return send(res,409,{error:'Engineering must confirm that the component is used before the Under Investigation advisory milestone can be completed.'});
-        if (milestone.id==='impact-status' && !(item.milestones||[]).some(step=>step.id==='under-investigation'&&step.status==='Completed')) return send(res,409,{error:'Complete the Under Investigation milestone before updating the impact status.'});
-        if (milestone.id==='low-exploitability-fix' && !text(item.patchPath||item.fixedVersionCloud||item.fixedVersionOnPrem)) return send(res,409,{error:'Record the fix path or fixed version before completing the low-exploitability fix milestone.'});
-        if (milestone.id==='classify-onprem-component' && !['bundled','customer-managed'].includes(item.onPremComponentType)) return send(res,409,{error:'Select whether the component is bundled or customer-managed before completing classification.'});
-        if (milestone.id==='customer-managed-compatibility' && !text(item.fixedVersionOnPrem)) return send(res,409,{error:'Record the supported and tested customer-managed version before completing compatibility validation.'});
-        if (milestone.id==='onprem-patch-ready' && !text(item.fixedVersionOnPrem)) return send(res,409,{error:'Record the patched On-premise build version before completing this milestone.'});
-        if (milestone.id==='saas-mitigation' && !['Mitigated','Resolved (Cloud)'].includes(item.cloudStatus)) return send(res,409,{error:'Record a live Cloud mitigation before completing this milestone.'});
-        if (milestone.id==='saas-fix' && !(item.milestones||[]).some(step=>step.id==='saas-mitigation'&&step.status==='Completed')) return send(res,409,{error:'Confirm SaaS mitigation before completing the SaaS fix milestone.'});
-        if (milestone.id==='saas-fix' && !text(item.fixedVersionCloud)) return send(res,409,{error:'Enter the fixed Cloud version before completing this milestone.'});
-        const payload=await body(req);
-        milestone.status='Completed';
-        milestone.completedAt=new Date().toISOString();
-        milestone.completedBy=a.user.displayName||a.user.username||a.user.id;
-        milestone.notes=text(payload.notes).slice(0,2000);
-        if(milestone.id.startsWith('kev-weekly-recheck')){const nextDue=nextMondayAtNine(milestone.completedAt,item.clockTimeZone||'Asia/Kolkata');item.milestones.push({...milestone,id:'kev-weekly-recheck-'+nextDue.slice(0,10),dueAt:nextDue,status:'Pending',completedAt:null,completedBy:'',notes:''});}
-        item.updatedAt=milestone.completedAt;
-        item.events=Array.isArray(item.events)?item.events:[];
-        item.events.unshift({id:crypto.randomUUID(),type:'Milestone completed',message:milestone.label,createdAt:milestone.completedAt,actor:milestone.completedBy});
-        saveDb();
-      }
       return send(res,200,{ok:true,item});
     }
   }
