@@ -2337,6 +2337,14 @@ function CriticalAdvisoryPage({ user }) {
         <p><strong>Contact:</strong> {selectedCase.playbookAdvisoryDraft.contact}</p>
         <p><strong>Stage 1 target (T0 + 6 hours):</strong> {dateLabel(selectedCase.playbookAdvisoryDraft.stage1DueAt)} · {selectedCase.playbookAdvisoryDraft.stage1TATStatus}</p>
       </Card>}
+      <Card title="Workflow activity history" description="Recorded ownership, advisory stage, draft and communication actions.">
+        <DataTable empty="No workflow activity recorded yet." columns={[
+          {key:'type',label:'Action'},
+          {key:'message',label:'Details'},
+          {key:'actor',label:'Updated by'},
+          {key:'createdAt',label:'Date',render:event=>dateLabel(event.createdAt)}
+        ]} rows={selectedCase.events||[]}/>
+      </Card>
       <button type="button" className="text-button" onClick={()=>{setSelectedCase(null);setWorkflowTrack(null);setEmailDraft(null);}}>Close workflow</button>
     </Card>}
     <div className="critical-summary-grid">
