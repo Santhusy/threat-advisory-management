@@ -2,7 +2,7 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const crypto=require('node:crypto');
-const {createCriticalCase,discoverCriticalCases,normalizeClockStart,resolveT0,exploitabilitySignals,buildMilestones}=require('../src/routes/critical-advisories');
+const {createCriticalCase,discoverCriticalCases,normalizeClockStart,resolveT0,normalizeEpss,exploitabilitySignals,buildMilestones,nextMondayAtNine,makeAdvisoryDraft,allApprovalsApproved}=require('../src/routes/critical-advisories');
 
 test('critical case creation enforces CVSS 9.0 threshold and matches inventory',()=>{
  const db={inventory:[{id:'inv-1',product:'Console',component:'Node.js',version:'20.1',teamId:'team-a',spocId:'user-a'}],onPremInventory:[],criticalAdvisories:[]};
@@ -58,4 +58,45 @@ test('automatic discovery creates only qualifying CVSS cases and remains idempot
  assert.equal(second.created,0);
  assert.equal(second.existing,1);
  assert.equal(db.criticalAdvisories.length,1);
+});
+
+test('EPSS accepts decimal and percentage formats',()=>{
+ assert.equal(normalizeEpss(0.45),0.45);
+ assert.equal(normalizeEpss('45%'),0.45);
+ assert.equal(normalizeEpss(45),0.45);
+ assert.equal(normalizeEpss('2%'),0.02);
+ assert.equal(normalizeEpss('unknown'),null);
+ assert.equal(exploitabilitySignals({epss:'10%'}).high,true);
+});
+
+test('low-exploitability and on-premise scenarios receive their own milestones',()=>{
+ const start='2026-12-09T02:30:00.000Z';
+ const low=buildMilestones(start,false,{deployment:'Cloud',highExploitability:false,timeZone:'Asia/Kolkata'});
+ assert.ok(low.some(step=>step.id==='low-exploitability-fix'&&step.dueAt==='2026-12-23T02:30:00.000Z'));
+ assert.ok(low.some(step=>step.id==='kev-weekly-recheck'));
+ const bundled=buildMilestones(start,false,{deployment:'On-premise',highExploitability:true,onPremComponentType:'bundled'});
+ assert.ok(bundled.some(step=>step.id==='onprem-patch-ready'));
+ const managed=buildMilestones(start,false,{deployment:'On-premise',highExploitability:true,onPremComponentType:'customer-managed'});
+ assert.ok(managed.some(step=>step.id==='customer-managed-compatibility'));
+ assert.ok(!managed.some(step=>step.id==='onprem-patch-ready'));
+});
+
+test('weekly KEV review is scheduled for the next Monday at 09:00 local time',()=>{
+ const due=nextMondayAtNine('2026-12-09T02:30:00.000Z','Asia/Kolkata');
+ const parts=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',weekday:'long',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(due));
+ assert.equal(parts,'Monday, 09:00');
+});
+
+test('public advisory template excludes internal notes and approval requires both reviewers',()=>{
+ const item={publicAdvisoryId:'42G-2026-004',cve:'CVE-2026-1234',component:'OpenSSL',cvss:9.8,createdAt:'2026-12-09T00:00:00.000Z',products:[{product:'SureMDM',version:'20',deployment:'Cloud'}],internalNotes:'SECRET INTERNAL EXPLOIT DETAILS',workaround:'Restrict access'};
+ const draft=makeAdvisoryDraft(item,'Under Investigation',{deploymentScope:'Cloud'},'2026-12-09T01:00:00.000Z');
+ assert.equal(draft.advisoryId,'42G-2026-004');
+ assert.equal(draft.status,'Under Investigation');
+ assert.equal(draft.issueDate,'12/09/2026');
+ assert.equal(draft.updatedOn,'12/09/2026');
+ assert.equal(draft.explanation.includes('SECRET'),false);
+ const caseItem={publication:{approvals:{productOwner:{decision:'Approved'},marketing:{decision:'Approved'}}}};
+ assert.equal(allApprovalsApproved(caseItem,'advisory'),true);
+ caseItem.publication.approvals.marketing.decision='Rejected';
+ assert.equal(allApprovalsApproved(caseItem,'advisory'),false);
 });
