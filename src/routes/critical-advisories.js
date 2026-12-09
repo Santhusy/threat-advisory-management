@@ -16,7 +16,7 @@ const DEFAULT_SUBSCRIPTIONS = [
 const REVIEWER_LABELS = {productOwner:'Product Owner',marketing:'Marketing',engineeringSPOCHead:'Engineering SPOC head',productHead:'Product head',legal:'Legal',onPremSender:'On-prem team / Tech Support'};
 const ALLOWED_STATUSES = [
   'Open', 'Impact assessment required', 'Under Investigation', 'Affected',
-  'Not Affected', 'Resolved (SaaS)', 'Resolved (Cloud)', 'Partially Resolved', 'Fix Available (On-premise)',
+  'Not Affected', 'Resolved', 'Resolved (SaaS)', 'Resolved (Cloud)', 'Partially Resolved', 'Fix Available (On-premise)',
   'Customer action required (On-premise)', 'Not Applicable', 'Closed'
 ];
 const MILESTONES = [
@@ -486,7 +486,8 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
    if(req.method==='POST'&&action==='onprem-email/draft'){
     if(!['admin','superadmin'].includes(a.user.role)&&item.approvalAssignments?.onPremSender!==a.user.id)return send(res,403,{error:'Only the assigned On-prem team / Tech Support drafter, Admin or Super Admin can create this email.'});
     if(!['On-premise','Both'].includes(item.deployment))return send(res,409,{error:'This case does not include an On-premise deployment.'});
-    const payload=await body(req),fixed=text(payload.fixedVersion||item.fixedVersionOnPrem),downloadLink=text(payload.downloadLink);
+    const onPremTrack=(item.deploymentTracks||[]).find(track=>track.deployment==='On-premise');
+    const payload=await body(req),fixed=text(payload.fixedVersion||onPremTrack?.fixedVersion||item.fixedVersionOnPrem),downloadLink=text(payload.downloadLink);
     if(!fixed)return send(res,400,{error:'A tested fixed On-premise version is required.'});
     if(!['bundled','customer-managed'].includes(item.onPremComponentType))return send(res,409,{error:'Confirm whether the On-premise component is bundled or customer-managed first.'});
     if(!text(item.engineeringAssessment||payload.impactSummary||(item.deploymentTracks||[]).find(track=>track.deployment==='On-premise')?.engineeringAssessment))return send(res,409,{error:'Record the On-premise Engineering assessment before drafting customer communication.'});
