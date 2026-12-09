@@ -675,12 +675,22 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
     .map(item=>String(item.id||'').trim()).filter(Boolean));
    const recentResults=[...results].filter(row=>
     ['IMPACTED','LIKELY IMPACTED','VERIFY MATCH'].includes(String(row.verdict||'').toUpperCase())||row.status==='Verified Patched'
-   ).sort((left,right)=>Date.parse(right.updatedAt||0)-Date.parse(left.updatedAt||0)).slice(0,30).map(row=>({
-    id:row.id,cve:row.cve||row.advisoryId||'',advisoryId:row.advisoryId||'',
-    component:row.component||'',product:row.product||'',verdict:row.verdict||'',
-    status:row.status||'Open',updatedAt:row.updatedAt||'',teamId:row.teamId||'',
-    teamName:teamById.get(String(row.teamId||''))||'Unassigned',notes:row.notes||''
-   }));
+   ).sort((left,right)=>Date.parse(right.updatedAt||0)-Date.parse(left.updatedAt||0)).slice(0,30).map(row=>{
+    const cve=String(row.cve||row.advisoryId||'').trim().toUpperCase();
+    const component=String(row.component||'').trim().toLowerCase();
+    const advisory=advisories.find(item=>
+     String(item.cve||item.advisoryId||'').trim().toUpperCase()===cve &&
+     String(item.component||'').trim().toLowerCase()===component
+    )||advisories.find(item=>String(item.cve||item.advisoryId||'').trim().toUpperCase()===cve);
+    return {
+     id:row.id,cve:row.cve||row.advisoryId||'',advisoryId:row.advisoryId||'',
+     component:row.component||'',product:row.product||'',severity:row.severity||advisory?.severity||'',
+     publishedDate:row.publishedDate||row.reportedDate||advisory?.publishedDate||advisory?.publishedAt||advisory?.reportedDate||'',
+     reportedDate:row.reportedDate||row.publishedDate||advisory?.reportedDate||advisory?.publishedDate||advisory?.publishedAt||'',
+     verdict:row.verdict||'',status:row.status||'Open',updatedAt:row.updatedAt||'',teamId:row.teamId||'',
+     teamName:teamById.get(String(row.teamId||''))||'Unassigned',notes:row.notes||''
+    };
+   });
 
    // The remediation chart follows the N/A KPI's current-inventory rule for every status.
    // Keep historical/orphaned findings in Impact Results, but exclude them from this dashboard chart.
