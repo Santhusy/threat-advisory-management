@@ -287,6 +287,7 @@ function discoverCriticalCases({ db, crypto, user={id:'system',displayName:'Syst
 function visibleToUser(item, user, isCrossTeamUser, userTeamSet) {
   if (isCrossTeamUser(user)) return true;
   const allowed = userTeamSet(user);
+  if(String(user?.role||'').toLowerCase()==='analyst'&&!(item.teamIds||[]).length&&!(item.deploymentTracks||[]).some(track=>track.teamId))return true;
   const tracks=item.deploymentTracks||[];
   const teams=[...(item.teamIds||[]),item.teamId,...tracks.map(track=>track.teamId)].filter(Boolean).map(String);
   return teams.some(teamId=>allowed.has(teamId))||item.assignedTo===user.id||tracks.some(track=>String(track.assignedTo||'')===String(user.id))||Object.values(item.approvalAssignments||{}).includes(user.id);
@@ -437,6 +438,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
       item.deploymentTracks.push(track);
       item.teamIds=[...new Set([...(item.teamIds||[]),teamId])];item.teamId=item.teamIds.length===1?teamId:'';
       item.deployment=item.deploymentTracks.length===2?'Both':scope;
+      item.products=[...(item.products||[]),...products];
       item.events.unshift({id:crypto.randomUUID(),type:'Deployment track created',message:scope+' deployment track assigned to '+team.name+'.',createdAt:track.updatedAt,actor:a.user.displayName||a.user.username||a.user.id});
       item.updatedAt=track.updatedAt;saveDb();return send(res,201,{ok:true,item});
     }
@@ -455,12 +457,16 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
         track.products=rows;track.productAssignments=rows;
       }else track[key]=typeof value==='string'?value.slice(0,4000):value;
       if(key==='teamId'&&value){
-        item.teamIds=[...new Set([...(item.teamIds||[]),String(value)])];
         if(track.assignedTo&&!users.some(person=>String(person.id)===String(track.assignedTo)&&person.active!==false&&(person.teamIds||[]).some(id=>String(id)===String(value))))track.assignedTo='';
         for(const product of track.products||[]){product.teamId=String(value);product.spocId=track.assignedTo||'';}
       }
       if(key==='assignedTo'&&value)for(const product of track.products||[]){product.spocId=String(value);product.teamId=track.teamId||'';}
+      if(key==='teamId'||key==='assignedTo'||key==='products'||key==='productAssignments'){
+        item.products=[...(item.products||[]).filter(product=>!(product.source==='manual'&&product.deployment===scope)),...(track.products||[]).filter(product=>product.source==='manual')];
+      }
     }
+    const assignedTeams=[...(item.products||[]).map(product=>String(product.teamId||'')),...(item.deploymentTracks||[]).map(row=>String(row.teamId||''))].filter(Boolean);
+    item.teamIds=[...new Set(assignedTeams)];item.teamId=item.teamIds.length===1?item.teamIds[0]:'';
     track.updatedAt=new Date().toISOString();syncParentStatus(item);item.updatedAt=track.updatedAt;item.events.unshift({id:crypto.randomUUID(),type:'Deployment track updated',message:scope+' track updated.',createdAt:item.updatedAt,actor:a.user.displayName||a.user.username||a.user.id});saveDb();return send(res,200,{ok:true,item});
   }
   const actionMatch=u.pathname.match(/^\/api\/critical-advisories\/([^/]+)\/(.+)$/);
