@@ -520,6 +520,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
     if(!item)return send(res,404,{error:'Critical advisory case not found.'});
     if(!visibleToUser(item,a.user,isCrossTeamUser,userTeamSet,teams,db))return send(res,403,{error:'You do not have access to this critical advisory case.'});
     if(!requireRole(a,res,['admin','superadmin','analyst']))return true;
+    if(req.method==='POST')return send(res,409,{error:'Deployment ownership is generated automatically from Product Inventory. Add or update the component and its team/SPOC in inventory.'});
     const scope=trackMatch[2],payload=await body(req);
     item.deploymentTracks=Array.isArray(item.deploymentTracks)?item.deploymentTracks:[];
     const requestedTeamId=trackMatch[3]?decodeURIComponent(trackMatch[3]):text(payload.teamId);
