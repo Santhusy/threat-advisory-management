@@ -614,7 +614,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
           const clean={};
           for(const deployment of ['SaaS','On-premise']){
             const entry=value[deployment]||{};
-            clean[deployment]={status:['Not Started','Draft Prepared','Communicated','Not Required'].includes(String(entry.status||'Not Started'))?String(entry.status||'Not Started'):'Not Started',communicatedAt:String(entry.communicatedAt||''),updatedAt:new Date().toISOString(),updatedBy:a.user.displayName||a.user.username||a.user.id,reference:String(entry.reference||'').slice(0,2000),comments:String(entry.comments||'').slice(0,4000)};
+            clean[deployment]={status:['Not Started','Draft Prepared','Communicated','Not Required'].includes(String(entry.status||'Not Started'))?String(entry.status||'Not Started'):'Not Started',communicatedAt:String(entry.communicatedAt||(entry.status==='Communicated'?new Date().toISOString():'')),updatedAt:new Date().toISOString(),updatedBy:a.user.displayName||a.user.username||a.user.id,reference:String(entry.reference||'').slice(0,2000),comments:String(entry.comments||'').slice(0,4000)};
           }
           value=clean;
         }
