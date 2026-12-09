@@ -2,7 +2,7 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const crypto=require('node:crypto');
-const {createCriticalCase,discoverCriticalCases,normalizeClockStart,resolveT0,normalizeEpss,exploitabilitySignals,buildMilestones,nextMondayAtNine,nextPublicAdvisoryId,makeAdvisoryDraft,allApprovalsApproved,distinctEmailApprovers,onPremEmailReadyToSend,cloudFixMilestoneComplete,inventoryMatches,DEFAULT_SUBSCRIPTIONS}=require('../src/routes/critical-advisories');
+const {createCriticalCase,discoverCriticalCases,normalizeClockStart,resolveT0,normalizeEpss,exploitabilitySignals,buildMilestones,nextMondayAtNine,nextPublicAdvisoryId,makeAdvisoryDraft,allApprovalsApproved,priorApprovalsComplete,distinctEmailApprovers,onPremEmailReadyToSend,cloudFixMilestoneComplete,inventoryMatches,DEFAULT_SUBSCRIPTIONS}=require('../src/routes/critical-advisories');
 
 test('critical case creation enforces CVSS 9.0 threshold and matches inventory',()=>{
  const db={inventory:[{id:'inv-1',product:'Console',component:'Node.js',version:'20.1',teamId:'team-a',spocId:'user-a'}],onPremInventory:[],criticalAdvisories:[]};
@@ -208,4 +208,17 @@ test('critical advisory inventory mapping uses exact component names and exact a
  const db={inventory:[{id:'exact',component:'Node.js',componentAliases:['Node runtime']},{id:'partial',component:'Node.js runtime'}],onPremInventory:[]};
  assert.deepEqual(inventoryMatches(db,{component:'Node.js'}).map(item=>item.id),['exact']);
  assert.deepEqual(inventoryMatches(db,{component:'Node runtime'}).map(item=>item.id),['exact']);
+});
+
+
+test('On-premise approvals are sequential from Engineering SPOC head through Legal',()=>{
+ const item={onPremEmail:{approvals:{engineeringSPOCHead:{decision:'Approved'},productHead:{decision:'Approved'},marketing:{decision:'Approved'},legal:{decision:'Approved'}}}};
+ assert.equal(priorApprovalsComplete(item,'onprem-email','engineeringSPOCHead'),true);
+ assert.equal(priorApprovalsComplete(item,'onprem-email','productHead'),true);
+ delete item.onPremEmail.approvals.productHead;
+ assert.equal(priorApprovalsComplete(item,'onprem-email','marketing'),false);
+ assert.equal(priorApprovalsComplete(item,'onprem-email','legal'),false);
+ item.onPremEmail.approvals.productHead={decision:'Approved'};
+ assert.equal(priorApprovalsComplete(item,'onprem-email','marketing'),true);
+ assert.equal(priorApprovalsComplete(item,'advisory','marketing'),true);
 });
