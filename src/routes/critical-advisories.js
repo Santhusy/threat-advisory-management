@@ -446,6 +446,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
       const products=(Array.isArray(payload.products)?payload.products:[]).map(row=>({product:text(row.product).slice(0,250),component:text(row.component).slice(0,250),version:text(row.version).slice(0,120),deployment:scope,teamId,spocId:assignedTo,impactStatus:'Suspected',source:'manual'})).filter(row=>row.product||row.component);
       track={deployment:scope,teamId,assignedTo,inventoryItemIds:[],products,productAssignments:products,impactStatus:'Suspected',status:'Under Investigation',affectedVersions:[...new Set(products.map(row=>row.version).filter(Boolean))].join(', '),fixedVersion:'',workaround:'',engineeringAssessment:'',updatedAt:new Date().toISOString()};
       item.deploymentTracks.push(track);
+      item.events=Array.isArray(item.events)?item.events:[];
       item.teamIds=[...new Set([...(item.teamIds||[]),teamId])];item.teamId=item.teamIds.length===1?teamId:'';
       item.deployment=item.deploymentTracks.length===2?'Both':scope;
       item.products=[...(item.products||[]),...products];
