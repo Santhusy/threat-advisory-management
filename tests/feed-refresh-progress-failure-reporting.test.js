@@ -58,3 +58,15 @@ test('manual source-test endpoints have bounded request timeouts', () => {
   assert.match(routes, /ThreatAdvisoryImpactScanner\/2\.1'\}, signal: AbortSignal\.timeout\(15000\)/);
   assert.match(routes, /signal: AbortSignal\.timeout\(15000\)/);
 });
+
+
+test('legacy feed collection endpoints share the global feed and impact-scan lock', () => {
+  const start = routes.indexOf("['/api/feeds/kev', '/api/feeds/cve-delta', '/api/feeds/epss']");
+  const end = routes.indexOf("return false;", start);
+  assert.ok(start >= 0 && end > start, 'legacy feed endpoint block should exist');
+  const block = routes.slice(start, end);
+  assert.match(block, /feedRefreshState\.isBusy\(\)/);
+  assert.match(block, /impactScanScheduler\.isActive\(\)/);
+  assert.match(block, /feedRefreshState\.setBusy\(true\)/);
+  assert.match(block, /feedRefreshState\.finish\(failure\)/);
+});
