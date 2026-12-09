@@ -1,7 +1,7 @@
 'use strict';
 
 const { impactIdentityKeys } = require('../services/impact-scanner');
-const { normalizeCriticalProducts, upsertCriticalProduct, buildOnPremEmailDraft, buildPublicAdvisoryStage, updateManualCommunication } = require('../services/critical-advisory-workflow');
+const { normalizeCriticalProducts, upsertCriticalProduct, buildOnPremEmailDraft, buildOnPremCommunicationDraft, ensureOnPremCommunicationPlaybook, updateManualCommunicationStep, buildPublicAdvisoryStage, updateManualCommunication } = require('../services/critical-advisory-workflow');
 
 const CRITICAL_CVSS = 0; // Advisory eligibility is determined by matching SaaS / On-premise inventory, not CVSS.
 const PUBLICATION_STATUSES = ['Under Investigation','Affected','Not Affected','Resolved (SaaS)','Resolved (Cloud)','Fix Available (On-premise)','Customer action required (On-premise)'];
@@ -601,17 +601,25 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
         if(payload.fixedComponentVersion!==undefined)track.fixedComponentVersion=String(payload.fixedComponentVersion).slice(0,200);
         if(payload.affectedVersions!==undefined)track.affectedVersions=String(payload.affectedVersions).slice(0,1000);
         if(payload.workaround!==undefined)track.workaround=String(payload.workaround).slice(0,2000);
+        if(payload.validationEvidence!==undefined)track.validationEvidence=String(payload.validationEvidence).trim().slice(0,4000);
+        if(payload.downloadLink!==undefined)track.downloadLink=String(payload.downloadLink).trim().slice(0,1000);
         track.updatedAt=now;item.publicationStage=stage;
         item.events.unshift({id:crypto.randomUUID(),type:'Advisory lifecycle updated',message:scope+' · '+stage,teamId:track.teamId,createdAt:now,actor});
       }else if(workflowAction[2]==='email-draft'&&req.method==='PUT'){
         if(track.deployment!=='On-premise')return send(res,409,{error:'Customer email drafts are not available for SaaS.'});
-        if(!track.communicationDraft)return send(res,409,{error:'Generate the customer email draft first.'});
+        const stepId=text(payload.stepId)||'fix-availability';
+        const playbook=ensureOnPremCommunicationPlaybook(track,now);
+        const step=(playbook.steps||[]).find(row=>row.id===stepId);
+        if(!step||!step.draft)return send(res,409,{error:'Generate the selected customer email draft first.'});
+        if(step.status==='Completed')return send(res,409,{error:'This communication step is already completed; its sent record cannot be overwritten.'});
         const subject=String(payload.subject||'').trim(),draftBody=String(payload.body||'').trim();
         if(!subject||!draftBody)return send(res,400,{error:'Email subject and body are required.'});
-        track.communicationDraft.subject=subject.slice(0,300);
-        track.communicationDraft.body=draftBody.slice(0,16000);
-        track.communicationDraft.updatedAt=now;track.communicationDraft.updatedBy=actor;
-        item.events.unshift({id:crypto.randomUUID(),type:'On-premise email draft edited',message:'Customer email draft edited and saved.',teamId:track.teamId,createdAt:now,actor});
+        step.draft.subject=subject.slice(0,300);
+        step.draft.body=draftBody.slice(0,16000);
+        step.updatedAt=now;step.updatedBy=actor;step.status=step.status==='Completed'?'Completed':'Draft Ready';
+        playbook.updatedAt=now;
+        if(stepId==='fix-availability')track.communicationDraft={...step.draft,status:step.status,draftedAt:step.draftedAt,draftedBy:step.draftedBy};
+        item.events.unshift({id:crypto.randomUUID(),type:'On-premise email draft edited',message:step.label+' draft edited and saved.',teamId:track.teamId,createdAt:now,actor});
       }else if(workflowAction[2]==='email-draft'){
         if(req.method!=='POST')return send(res,405,{error:'Method not allowed.'});
         if(track.deployment!=='On-premise')return send(res,409,{error:'Customer email drafts are not generated for SaaS.'});
@@ -619,12 +627,31 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
         const productName=String(payload.productName||'').trim();
         if(!productName)return send(res,400,{error:'Select a product from Critical Advisory Product Management.'});
         if(!products.some(row=>row.name.toLowerCase()===productName.toLowerCase()))return send(res,400,{error:'Select a product from Critical Advisory Product Management.'});
-        const draft=buildOnPremEmailDraft({item,track,payload:{...payload,productName},now,advisoryContact:process.env.PUBLIC_ADVISORY_CONTACT||'security-advisories@42gears.com'});
-        draft.draftedBy=actor;if(draft.playbookSteps?.[0])draft.playbookSteps[0].completedBy=actor;track.communicationDraft=draft;track.communicationStatus='Draft Prepared';
-        item.events.unshift({id:crypto.randomUUID(),type:'On-premise customer email draft generated',message:'Draft prepared for '+(draft.product||'the affected product')+'. No email was sent.',teamId:track.teamId,createdAt:now,actor});
+        const stepId=text(payload.stepId);
+        if(!stepId)return send(res,400,{error:'A customer communication playbook step is required.'});
+        const playbook=ensureOnPremCommunicationPlaybook(track,now);
+        const step=(playbook.steps||[]).find(row=>row.id===stepId);
+        if(!step)return send(res,400,{error:'Select a valid customer communication step.'});
+        if(step.status==='Completed')return send(res,409,{error:'This communication step is already completed; create a new case update rather than replacing its sent record.'});
+        if(payload.fixedVersion!==undefined)track.fixedVersion=String(payload.fixedVersion).trim().slice(0,200);
+        if(payload.fixedComponentVersion!==undefined)track.fixedComponentVersion=String(payload.fixedComponentVersion).trim().slice(0,200);
+        if(payload.affectedVersions!==undefined)track.affectedVersions=String(payload.affectedVersions).trim().slice(0,1000);
+        if(payload.impactSummary!==undefined)track.impactSummary=String(payload.impactSummary).trim().slice(0,2000);
+        if(payload.workaround!==undefined)track.workaround=String(payload.workaround).trim().slice(0,2000);
+        if(payload.downloadLink!==undefined)track.downloadLink=String(payload.downloadLink).trim().slice(0,1000);
+        if(payload.validationEvidence!==undefined)track.validationEvidence=String(payload.validationEvidence).trim().slice(0,4000);
+        const draft=buildOnPremCommunicationDraft({stepId,item,track,payload:{...payload,productName},now,advisoryContact:process.env.PUBLIC_ADVISORY_CONTACT||'security-advisories@42gears.com'});
+        draft.draftedBy=actor;step.draft=draft;step.status='Draft Ready';step.draftedAt=now;step.draftedBy=actor;playbook.updatedAt=now;
+        if(stepId==='fix-availability'){track.communicationDraft={...draft,status:'Draft Prepared'};track.communicationStatus='Draft Prepared';}
+        item.events.unshift({id:crypto.randomUUID(),type:'On-premise customer email draft generated',message:step.label+' draft prepared for '+(draft.product||'the affected product')+'. No email was sent.',teamId:track.teamId,createdAt:now,actor});
       }else{
-        updateManualCommunication(track,payload,actor,now);
-        item.events.unshift({id:crypto.randomUUID(),type:'On-premise customer communication completed',message:'Customer communication was manually sent, evidenced and marked complete.',teamId:track.teamId,createdAt:now,actor});
+        const stepId=text(payload.stepId);
+        if(!stepId)return send(res,400,{error:'A customer communication playbook step is required.'});
+        updateManualCommunicationStep(track,payload,actor,now);
+        const playbook=track.communicationPlaybook;
+        const step=playbook.steps.find(row=>row.id===stepId);
+        if(step?.id==='fix-availability')track.communicationDraft={...step.draft,status:step.status,sentAt:step.sentAt,sentBy:step.sentBy,evidence:step.evidence};
+        item.events.unshift({id:crypto.randomUUID(),type:'On-premise customer communication step completed',message:step.label+' was manually sent and recorded.',teamId:track.teamId,createdAt:now,actor});
       }
       track.updatedAt=now;item.updatedAt=now;
       syncParentStatus(item);
@@ -691,6 +718,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
       }
       if(item.deployment==='Cloud')item.deployment='SaaS';
       if(item.products)for(const product of item.products)if(product.deployment==='Cloud')product.deployment='SaaS';
+      for(const track of item.deploymentTracks||[])if(track.deployment==='On-premise'&&!track.communicationPlaybook){ensureOnPremCommunicationPlaybook(track);migrated=true;}
       if(!Array.isArray(item.milestones)||item.milestones.length===0){
         const timeZone=item.clockTimeZone||process.env.CRITICAL_ADVISORY_TIME_ZONE||'Asia/Kolkata';
         const clockStartAt=item.clockStartAt||normalizeClockStart(item.t0At||item.createdAt||new Date().toISOString(),timeZone);
@@ -703,9 +731,8 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
     }
     if(migrated)saveDb();
     const crossTeam=isCrossTeamUser(a.user),allowed=new Set([...userTeamSet(a.user)].map(String).filter(teamId=>criticalAdvisoryTeamEntitled(teamId,teams)));
-    const riskConfig=db.criticalAdvisoryRiskPrioritization||{cvssThreshold:9,severity:'Critical'};
-    const threshold=Number(riskConfig.cvssThreshold??9);
-    const items = (db.criticalAdvisories || []).filter(item => isEligibleCriticalCase(item,db) && isCriticalRiskEligible(item,riskConfig) && visibleToUser(item,a.user,isCrossTeamUser,userTeamSet,teams,db)).map(item=>{
+    // Inventory deployment scope controls module eligibility. Risk prioritization scores cases inside the module; it must not hide SaaS / On-premises inventory matches based on CVSS.
+    const items = (db.criticalAdvisories || []).filter(item => isEligibleCriticalCase(item,db) && visibleToUser(item,a.user,isCrossTeamUser,userTeamSet,teams,db)).map(item=>{
       const sourceUrl=criticalAdvisorySourceUrl(item,db.advisories||[]);
       if(crossTeam)return {...item,sourceUrl,assignedToName:users.find(person=>person.id===item.assignedTo)?.displayName||users.find(person=>person.id===item.assignedTo)?.username||''};
       const tracks=(item.deploymentTracks||[]).filter(track=>allowed.has(String(track.teamId||'')));

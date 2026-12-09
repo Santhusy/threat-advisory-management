@@ -35,15 +35,22 @@ test('On-premises workflow creates a draft and records manual communication with
  const track={id:'On-premise::team-a',deployment:'On-premise',teamId:'team-a',impactStatus:'Affected',status:'Affected',affectedVersions:'5.0-5.1',fixedVersion:'5.2',products:[{product:'Device Manager'}]};
  const item={id:'case-1',cve:'CVE-2026-12345',component:'OpenSSL',cvss:9.8,publicAdvisoryId:'42G-2026-001',saasStatus:'Affected',deploymentTracks:[track],products:[],events:[]};
  const db={criticalAdvisories:[item],criticalAdvisorySettings:{products:[{id:'p1',name:'Device Manager',active:true}]}};
- const draft=await harness({db,path:'/api/critical-advisories/case-1/workflow/email-draft',method:'POST',payload:{deployment:'On-premise',teamId:'team-a',productName:'Device Manager',downloadLink:'https://example.com/download'}});
+ const initial=await harness({db,path:'/api/critical-advisories/case-1/workflow/email-draft',method:'POST',payload:{stepId:'initial-notification',deployment:'On-premise',teamId:'team-a',productName:'Device Manager'}});
+ assert.equal(initial.status,200);
+ assert.match(initial.data.track.communicationPlaybook.steps[0].draft.body,/CVE-2026-12345/);
+ assert.equal(initial.data.track.communicationPlaybook.steps[0].draft.status,'Draft Ready');
+ const initialSent=await harness({db,path:'/api/critical-advisories/case-1/workflow/communication',method:'POST',payload:{stepId:'initial-notification',deployment:'On-premise',teamId:'team-a',manualSendConfirmed:true,evidence:'Ticket 122'}});
+ assert.equal(initialSent.status,200);
+ const draft=await harness({db,path:'/api/critical-advisories/case-1/workflow/email-draft',method:'POST',payload:{stepId:'fix-availability',deployment:'On-premise',teamId:'team-a',productName:'Device Manager',fixedVersion:'5.2',downloadLink:'https://example.com/download'}});
  assert.equal(draft.status,200);
  assert.match(draft.data.track.communicationDraft.body,/CVE-2026-12345/);
  assert.equal(draft.data.track.communicationDraft.sentAt,null);
  assert.match(draft.data.track.communicationDraft.body,/Device Manager/);
  assert.doesNotMatch(draft.data.track.communicationDraft.body,/Cloud customers do not need/);
- const completed=await harness({db,path:'/api/critical-advisories/case-1/workflow/communication',method:'POST',payload:{deployment:'On-premise',teamId:'team-a',status:'Completed',manualSendConfirmed:true,evidence:'Ticket 123'}});
+ const completed=await harness({db,path:'/api/critical-advisories/case-1/workflow/communication',method:'POST',payload:{stepId:'fix-availability',deployment:'On-premise',teamId:'team-a',manualSendConfirmed:true,evidence:'Ticket 123'}});
  assert.equal(completed.status,200);
- assert.equal(completed.data.track.communicationStatus,'Completed');
+ assert.equal(completed.data.track.communicationStatus,'In Progress');
+ assert.equal(completed.data.track.communicationDraft.status,'Completed');
  assert.equal(completed.data.track.communicationDraft.evidence,'Ticket 123');
  assert.equal(completed.data.track.communicationDraft.sentBy,'Admin');
 });
@@ -136,4 +143,37 @@ test('legacy approval, publication and case-level email actions are retired',asy
   const result=await harness({db,path,method,payload:{}});
   assert.equal(result.status,410,path);
  }
+});
+
+
+test('three-step On-premises communication API gates each draft and records each manual send independently',async()=>{
+ const track={id:'On-premise::team-a',deployment:'On-premise',teamId:'team-a',impactStatus:'Affected',status:'Affected',affectedVersions:'5.0-5.1',products:[{product:'Device Manager'}]};
+ const item={id:'case-playbook',cve:'CVE-2026-33330',component:'OpenSSL',cvss:9.8,severity:'Critical',deploymentTracks:[track],events:[]};
+ const db={criticalAdvisories:[item],criticalAdvisorySettings:{products:[{id:'p1',name:'Device Manager',active:true}]}};
+ const initial=await harness({db,path:'/api/critical-advisories/case-playbook/workflow/email-draft',method:'POST',payload:{stepId:'initial-notification',deployment:'On-premise',teamId:'team-a',productName:'Device Manager'}});
+ assert.equal(initial.status,200);
+ assert.match(initial.data.track.communicationPlaybook.steps[0].draft.body,/CVE-2026-33330/);
+ const prematureFix=await harness({db,path:'/api/critical-advisories/case-playbook/workflow/email-draft',method:'POST',payload:{stepId:'fix-availability',deployment:'On-premise',teamId:'team-a',productName:'Device Manager',fixedVersion:'5.2'}});
+ assert.equal(prematureFix.status,400);
+ assert.match(prematureFix.data.error,/Complete the initial customer notification/);
+ const sentInitial=await harness({db,path:'/api/critical-advisories/case-playbook/workflow/communication',method:'POST',payload:{stepId:'initial-notification',deployment:'On-premise',teamId:'team-a',manualSendConfirmed:true,evidence:'Mail ticket 100'}});
+ assert.equal(sentInitial.status,200);
+ assert.equal(sentInitial.data.track.communicationPlaybook.steps[0].status,'Completed');
+ const fix=await harness({db,path:'/api/critical-advisories/case-playbook/workflow/email-draft',method:'POST',payload:{stepId:'fix-availability',deployment:'On-premise',teamId:'team-a',productName:'Device Manager',fixedVersion:'5.2'}});
+ assert.equal(fix.status,200);
+ assert.equal(fix.data.track.fixedVersion,'5.2');
+ const sentFix=await harness({db,path:'/api/critical-advisories/case-playbook/workflow/communication',method:'POST',payload:{stepId:'fix-availability',deployment:'On-premise',teamId:'team-a',manualSendConfirmed:true,evidence:'Mail ticket 101'}});
+ assert.equal(sentFix.status,200);
+ const prematureFinal=await harness({db,path:'/api/critical-advisories/case-playbook/workflow/email-draft',method:'POST',payload:{stepId:'final-resolution',deployment:'On-premise',teamId:'team-a',productName:'Device Manager'}});
+ assert.equal(prematureFinal.status,400);
+ assert.match(prematureFinal.data.error,/Resolve the On-premises track/);
+ const resolved=await harness({db,path:'/api/critical-advisories/case-playbook/workflow/stage',method:'POST',payload:{deployment:'On-premise',teamId:'team-a',status:'Resolved',fixedVersion:'5.2',validationEvidence:'QA-123 validated'}});
+ assert.equal(resolved.status,200);
+ const finalDraft=await harness({db,path:'/api/critical-advisories/case-playbook/workflow/email-draft',method:'POST',payload:{stepId:'final-resolution',deployment:'On-premise',teamId:'team-a',productName:'Device Manager'}});
+ assert.equal(finalDraft.status,200);
+ assert.match(finalDraft.data.track.communicationPlaybook.steps[2].draft.body,/QA-123 validated/);
+ const sentFinal=await harness({db,path:'/api/critical-advisories/case-playbook/workflow/communication',method:'POST',payload:{stepId:'final-resolution',deployment:'On-premise',teamId:'team-a',manualSendConfirmed:true,evidence:'Mail ticket 102'}});
+ assert.equal(sentFinal.status,200);
+ assert.equal(sentFinal.data.track.communicationStatus,'Completed');
+ assert.equal(sentFinal.data.track.communicationPlaybook.steps.every(step=>step.status==='Completed'),true);
 });

@@ -14,7 +14,7 @@ test('critical advisory source URL resolves the original feed reference and reje
  assert.equal(criticalAdvisorySourceUrl({cve:'CVE-2026-SOURCE',sourceUrl:'https://nvd.nist.gov/vuln/detail/CVE-2026-SOURCE'},advisories),'https://nvd.nist.gov/vuln/detail/CVE-2026-SOURCE');
 });
 
-test('Critical Advisory Management requires reported Critical severity and CVSS at or above its configured threshold',()=>{
+test('dedicated critical risk threshold calculates risk priority independently of inventory-based module eligibility',()=>{
  const settings={cvssThreshold:9,severity:'Critical'};
  assert.equal(isCriticalRiskEligible({cvss:9,severity:'Critical'},settings),true);
  assert.equal(isCriticalRiskEligible({cvss:9.8,reportedSeverity:'Critical',severity:'Critical'},settings),true);
@@ -506,4 +506,22 @@ test('deferred PostgreSQL response marks the route as handled before flush compl
  assert.match(wrapper,/postgresStateStore\.flush\(\)\.then\(/);
  assert.match(wrapper,/return true;/);
  assert.ok(wrapper.indexOf('return true;')>wrapper.indexOf('postgresStateStore.flush()'));
+});
+
+
+test('Critical Advisory collection keeps SaaS / On-premises inventory matches visible below the risk threshold',async()=>{
+ const item={id:'low-score-case',cve:'CVE-2026-LOW-SCORE',component:'OpenSSL',cvss:4.2,severity:'Medium',reportedSeverity:'Medium',status:'Under Investigation',
+  products:[{inventoryItemId:'eligible-saas',source:'inventory',deployment:'SaaS',teamId:'team-a',product:'Gateway',component:'OpenSSL'}],
+  deploymentTracks:[{id:'SaaS::team-a',deployment:'SaaS',teamId:'team-a',assignedTo:'spoc-a',impactStatus:'Suspected',status:'Under Investigation',products:[]}],milestones:[],events:[]};
+ const db={criticalAdvisories:[item],inventory:[{id:'eligible-saas',component:'OpenSSL',deployment:'SaaS',teamId:'team-a'}],onPremInventory:[],advisories:[],criticalAdvisoryRiskPrioritization:{cvssThreshold:9,severity:'Critical'}};
+ let response;
+ const handled=await handleCriticalAdvisoryRoutes({
+  req:{method:'GET'},res:{},u:{pathname:'/api/critical-advisories'},a:{user:{id:'admin',role:'admin'}},
+  send:(_res,status,payload)=>{response={status,payload};return true;},requireRole:()=>true,db,teams:[],users:[],crypto,
+  saveDb:()=>{},isCrossTeamUser:()=>true,userTeamSet:()=>new Set()
+ });
+ assert.equal(handled,true);
+ assert.equal(response.status,200);
+ assert.equal(response.payload.items.length,1);
+ assert.equal(response.payload.items[0].cve,'CVE-2026-LOW-SCORE');
 });

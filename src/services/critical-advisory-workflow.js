@@ -114,6 +114,165 @@ function updateManualCommunication(track, payload, actor, now) {
   return track;
 }
 
+
+const COMMUNICATION_PLAYBOOK_STEPS = [
+  { id:'initial-notification', label:'Initial security advisory notification', purpose:'Notify customers after On-premises impact is confirmed.' },
+  { id:'fix-availability', label:'Fix / patch availability notification', purpose:'Notify customers after a tested fix is available.' },
+  { id:'final-resolution', label:'Final resolution notification', purpose:'Confirm remediation after the On-premises fix is validated.' }
+];
+
+function ensureOnPremCommunicationPlaybook(track, now = new Date().toISOString()) {
+  if (!track || track.deployment !== 'On-premise') throw new Error('Customer communication is available only for On-premises tracks.');
+  if (track.communicationPlaybook && Array.isArray(track.communicationPlaybook.steps)) return track.communicationPlaybook;
+  const legacy = track.communicationDraft || null;
+  const steps = COMMUNICATION_PLAYBOOK_STEPS.map(step => ({
+    ...step, status:'Not Started', draft:null, draftedAt:null, draftedBy:'',
+    sentAt:null, sentBy:'', evidence:'', comments:'', completedAt:null, completedBy:''
+  }));
+  // Preserve the existing single-draft record as the fix-availability communication.
+  if (legacy) {
+    const fix = steps.find(step => step.id === 'fix-availability');
+    fix.draft = { subject:legacy.subject || '', body:legacy.body || '', from:legacy.from || '', toGuidance:legacy.toGuidance || '', bccGuidance:legacy.bccGuidance || '' };
+    fix.status = legacy.status === 'Completed' ? 'Completed' : 'Draft Ready';
+    fix.draftedAt = legacy.draftedAt || now;
+    fix.draftedBy = legacy.draftedBy || '';
+    fix.sentAt = legacy.sentAt || null;
+    fix.sentBy = legacy.sentBy || '';
+    fix.evidence = legacy.evidence || '';
+    fix.comments = legacy.comments || '';
+    fix.completedAt = legacy.communicationCompletedAt || legacy.sentAt || null;
+    fix.completedBy = legacy.communicationCompletedBy || legacy.sentBy || '';
+  }
+  track.communicationPlaybook = { version:1, steps, updatedAt:now };
+  return track.communicationPlaybook;
+}
+
+function communicationStepPrerequisite(stepId, track) {
+  const affected = ['Affected','Confirmed used'].includes(clean(track?.impactStatus)) &&
+    !['Resolved','Resolved (Cloud)','Resolved (SaaS)','Not Affected'].includes(clean(track?.status));
+  if (stepId === 'initial-notification') return affected
+    ? { ready:true, reason:'' }
+    : { ready:false, reason:'Confirm that the On-premises deployment is affected before preparing the initial notification.' };
+  const steps = track?.communicationPlaybook?.steps || [];
+  const initialComplete = steps.find(row => row.id === 'initial-notification')?.status === 'Completed';
+  const fixComplete = steps.find(row => row.id === 'fix-availability')?.status === 'Completed';
+  if (stepId === 'fix-availability') return initialComplete && affected && clean(track?.fixedVersion)
+    ? { ready:true, reason:'' }
+    : { ready:false, reason:!initialComplete ? 'Complete the initial customer notification before preparing the fix-availability notification.' : 'A tested On-premises fixed product version is required before preparing the fix-availability notification.' };
+  if (stepId === 'final-resolution') return fixComplete && ['Resolved','Resolved (Cloud)','Resolved (SaaS)'].includes(clean(track?.status)) &&
+      clean(track?.fixedVersion) && clean(track?.validationEvidence)
+    ? { ready:true, reason:'' }
+    : { ready:false, reason:!fixComplete ? 'Complete the fix-availability notification before preparing the final resolution notification.' : 'Resolve the On-premises track, record the fixed version and add remediation validation evidence before preparing the final notification.' };
+  return { ready:false, reason:'Unknown communication playbook step.' };
+}
+
+function buildOnPremCommunicationDraft({ stepId, item, track, payload = {}, now, advisoryContact = 'security-advisories@42gears.com' }) {
+  if (!track || track.deployment !== 'On-premise') throw new Error('Customer email drafts are available only for an On-premises deployment track.');
+  const step = COMMUNICATION_PLAYBOOK_STEPS.find(row => row.id === stepId);
+  if (!step) throw new Error('Select a valid customer communication playbook step.');
+  const prerequisite = communicationStepPrerequisite(stepId, track);
+  if (!prerequisite.ready) throw new Error(prerequisite.reason);
+  const product = clean(payload.productName || (track.products || []).map(row => row.product).find(Boolean) || item.productName || 'the affected product');
+  const versions = clean(payload.affectedVersions || track.affectedVersions || item.affectedVersions || 'the affected versions');
+  const fixedVersion = clean(payload.fixedVersion || track.fixedVersion || item.fixedVersionOnPrem);
+  const fixedComponent = clean(payload.fixedComponentVersion || track.fixedComponentVersion);
+  if (stepId !== 'initial-notification' && !fixedVersion) throw new Error('A tested fixed On-premises product version is required.');
+  if (item.onPremComponentType === 'customer-managed' && stepId !== 'initial-notification' && !fixedComponent) throw new Error('A tested fixed component version is required for customer-managed components.');
+  const impact = clean(payload.impactSummary || track.impactSummary || 'The affected component may impact the security of the identified On-premises deployment.');
+  const workaround = clean(payload.workaround || track.workaround || 'No workaround has been confirmed. Follow your organisation’s security guidance while remediation is prepared.');
+  const download = clean(payload.downloadLink || track.downloadLink);
+  const advisoryUrl = clean(payload.advisoryUrl || item.publicAdvisoryUrl || item.sourceUrl || '');
+  const cve = clean(item.cve || item.advisoryId);
+  const versionLine = product + ' On-premises versions ' + versions;
+  let subject = '';
+  let body = [];
+  if (stepId === 'initial-notification') {
+    subject = 'Security Advisory – ' + cve + ' – ' + product + ' On-premises';
+    body = [
+      'Dear Customer,','',
+      'We are notifying you about a security vulnerability, ' + cve + ', affecting ' + clean(item.component || 'a component') + ' used by ' + versionLine + '.',
+      '',
+      'Severity: ' + (item.severity || 'Under assessment') + (item.cvss !== null && item.cvss !== undefined ? ' (CVSS ' + item.cvss + ')' : ''),
+      'Potential impact', impact,'',
+      'Affected versions: ' + versions,
+      'Recommended action: Please review your deployment and follow the mitigation guidance below.',
+      'Current mitigation / workaround: ' + workaround,'',
+      'A tested fix is not yet being communicated as available. We will provide a separate update when remediation is ready.',
+      'Advisory reference: ' + (advisoryUrl || 'Refer to ' + cve),
+      'Support contact: ' + advisoryContact,'',
+      'Regards,','Security Team'
+    ];
+  } else if (stepId === 'fix-availability') {
+    subject = 'Security Update Available – ' + cve + ' – ' + product + ' On-premises';
+    body = [
+      'Dear Customer,','',
+      'A tested remediation is now available for ' + cve + ' affecting ' + versionLine + '.',
+      'Fixed product version: ' + fixedVersion,
+      ...(fixedComponent ? ['Fixed component version: ' + fixedComponent] : []),
+      ...(download ? ['Download / release notes: ' + download] : []),'',
+      'Recommended remediation steps:',
+      '1. Review the release notes and compatibility prerequisites.',
+      '2. Upgrade ' + product + ' On-premises to version ' + fixedVersion + '.',
+      ...(fixedComponent ? ['3. Update the customer-managed component to ' + fixedComponent + '.'] : []),
+      '4. Restart affected services and verify the deployed version.',
+      '',
+      'Please schedule and complete the upgrade in accordance with your change-management process.',
+      'Advisory reference: ' + (advisoryUrl || cve),
+      'Support contact: ' + advisoryContact,'',
+      'Regards,','Security Team'
+    ];
+  } else {
+    subject = 'Resolution Confirmation – ' + cve + ' – ' + product + ' On-premises';
+    body = [
+      'Dear Customer,','',
+      'This is the final remediation update for ' + cve + ' affecting ' + versionLine + '.',
+      'Resolved product version: ' + fixedVersion,
+      ...(fixedComponent ? ['Resolved component version: ' + fixedComponent] : []),
+      'Remediation validation: ' + clean(track.validationEvidence),
+      '',
+      'The On-premises remediation has been completed and validated by the responsible team.',
+      'Please retain this communication with your security and change-management records.',
+      'Advisory reference: ' + (advisoryUrl || cve),
+      'Support contact: ' + advisoryContact,'',
+      'Regards,','Security Team'
+    ];
+  }
+  return {
+    stepId, subject, body:body.join('\n'), from:advisoryContact,
+    toGuidance:'On-premises customer security and administrator contacts',
+    bccGuidance:'Use Bcc for customer recipients',
+    product, affectedVersions:versions, fixedVersion, fixedComponentVersion:fixedComponent,
+    draftedAt:now, draftedBy:'', updatedAt:now, status:'Draft Ready', sentAt:null, sentBy:'', evidence:'', comments:''
+  };
+}
+
+function updateManualCommunicationStep(track, payload, actor, now) {
+  const playbook = ensureOnPremCommunicationPlaybook(track, now);
+  const stepId = clean(payload?.stepId);
+  const step = playbook.steps.find(row => row.id === stepId);
+  if (!step) throw new Error('Select a valid customer communication step.');
+  if (!step.draft) throw new Error('Generate and review the email draft before recording it as sent.');
+  if (step.status === 'Completed') throw new Error('This communication step is already completed. Its send record is retained in the case history.');
+  const prerequisite = communicationStepPrerequisite(stepId, track);
+  if (!prerequisite.ready) throw new Error(prerequisite.reason);
+  if (payload?.manualSendConfirmed !== true) throw new Error('Confirm that the email was manually sent through the approved external channel.');
+  const evidence = clean(payload.evidence).slice(0,2000);
+  if (!evidence) throw new Error('A ticket, message reference, or other send evidence is required.');
+  step.status = 'Completed';
+  step.sentAt = clean(payload.sentAt) || now;
+  step.sentBy = actor;
+  step.evidence = evidence;
+  step.comments = clean(payload.comments).slice(0,4000);
+  step.completedAt = now;
+  step.completedBy = actor;
+  playbook.updatedAt = now;
+  const allComplete = playbook.steps.every(row => row.status === 'Completed');
+  track.communicationStatus = allComplete ? 'Completed' : 'In Progress';
+  track.communicationCompletedAt = allComplete ? now : null;
+  track.communicationCompletedBy = allComplete ? actor : '';
+  return track;
+}
+
 function advisoryDate(value, timeZone = 'Asia/Kolkata') {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return '';
@@ -210,4 +369,4 @@ function parentWorkflowStatus(tracks = []) {
   return 'Under Investigation';
 }
 
-module.exports = { normalizeCriticalProducts, upsertCriticalProduct, buildOnPremEmailDraft, buildPublicAdvisoryStage, updateManualCommunication, parentWorkflowStatus };
+module.exports = { normalizeCriticalProducts, upsertCriticalProduct, buildOnPremEmailDraft, buildOnPremCommunicationDraft, ensureOnPremCommunicationPlaybook, communicationStepPrerequisite, updateManualCommunicationStep, COMMUNICATION_PLAYBOOK_STEPS, buildPublicAdvisoryStage, updateManualCommunication, parentWorkflowStatus };

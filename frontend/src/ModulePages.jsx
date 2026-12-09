@@ -809,7 +809,7 @@ function ThreatIntelligencePage({ user, section = "feeds" }) {
         <button className={priorityTab === "general" ? "active" : ""} onClick={() => setPriorityTab("general")} type="button" role="tab" aria-selected={priorityTab === "general"}>Risk Prioritization</button>
         <button className={priorityTab === "critical-advisory" ? "active" : ""} onClick={() => setPriorityTab("critical-advisory")} type="button" role="tab" aria-selected={priorityTab === "critical-advisory"}>Critical Advisory Management Risk Prioritization</button>
       </div>}
-      {isPriority && admin && priorityTab === "critical-advisory" && <Card title="Critical Advisory Management Risk Prioritization" description="Only advisories that meet both conditions are displayed in Critical Advisory Management. Other advisories remain in the threat advisory data and are not deleted.">
+      {isPriority && admin && priorityTab === "critical-advisory" && <Card title="Critical Advisory Management Risk Prioritization" description="SaaS / On-premises inventory matching determines Critical Advisory Management eligibility. These dedicated thresholds prioritize cases inside this module and do not exclude inventory-matched cases.">
         <form className="module-form" onSubmit={saveCriticalRiskSettings}>
           <Field label="Minimum CVSS score">
             <input type="number" min="0" max="10" step="0.1" required value={criticalRiskSettings.cvssThreshold} onChange={e=>setCriticalRiskSettings(value=>({...value,cvssThreshold:e.target.value}))}/>
@@ -2198,9 +2198,10 @@ function CriticalAdvisoryPage({ user }) {
   const [sequenceBusy,setSequenceBusy]=useState(false);
   const [milestoneBusy,setMilestoneBusy]=useState('');
   const [manualSendConfirmed,setManualSendConfirmed]=useState(false);
+  const [selectedCommunicationStepId,setSelectedCommunicationStepId]=useState('initial-notification');
   const [selectedCase,setSelectedCase]=useState(null);
   const [workflowTrack,setWorkflowTrack]=useState(null);
-  const [workflowForm,setWorkflowForm]=useState({status:'Under Investigation',fixedVersion:'',affectedVersions:'',impactSummary:'',workaround:'',downloadLink:'',productName:'',restartVerification:'',evidence:'',comments:''});
+  const [workflowForm,setWorkflowForm]=useState({status:'Under Investigation',fixedVersion:'',fixedComponentVersion:'',affectedVersions:'',impactSummary:'',workaround:'',downloadLink:'',productName:'',restartVerification:'',validationEvidence:'',evidence:'',comments:''});
   const [emailDraft,setEmailDraft]=useState(null);
   const loadCatalog=useCallback(async()=>{try{const result=await api('/api/critical-advisory-products');setCatalogProducts(result.products||[]);}catch(requestError){setError('Unable to load Critical Advisory Product Management: '+shortError(requestError));}},[]);
   const loadAdvisorySequence=useCallback(async()=>{try{const result=await api('/api/critical-advisory-settings');setAdvisorySequence(result);setSequenceInput(String(result.lastIssuedNumber??0));}catch(requestError){setError('Unable to load advisory ID sequence: '+shortError(requestError));}},[]);
@@ -2209,13 +2210,13 @@ function CriticalAdvisoryPage({ user }) {
   async function updateMilestone(milestone,status){if(!selectedCase||!workflowTrack)return;setMilestoneBusy(milestone.id);setError('');try{const result=await api('/api/critical-advisories/'+selectedCase.id+'/workflow/milestone',{method:'POST',body:{deployment:workflowTrack.deployment,teamId:workflowTrack.teamId,milestoneId:milestone.id,status,notes:milestone.notes||''}});setSelectedCase(result.item);setWorkflowTrack(result.track);setNotice('TAT milestone updated: '+milestone.label);await load();}catch(requestError){setError(shortError(requestError));}finally{setMilestoneBusy('');}}
   async function saveCatalogProduct(event){event.preventDefault();if(!catalogName.trim())return;setCatalogBusy(true);setError('');try{await api(editingCatalogId?'/api/critical-advisory-products/'+encodeURIComponent(editingCatalogId):'/api/critical-advisory-products',{method:editingCatalogId?'PUT':'POST',body:{name:catalogName.trim()}});setCatalogName('');setEditingCatalogId('');setNotice('Critical Advisory product saved.');await loadCatalog();}catch(requestError){setError(shortError(requestError));}finally{setCatalogBusy(false);}}
   async function deactivateCatalogProduct(product){if(!window.confirm('Deactivate '+product.name+' from the Critical Advisory product catalogue?'))return;try{await api('/api/critical-advisory-products/'+encodeURIComponent(product.id),{method:'DELETE'});setNotice('Product deactivated. Existing advisory history is retained.');await loadCatalog();}catch(requestError){setError(shortError(requestError));}}
-  function openWorkflow(item,track){if(!track)return;setSelectedCase(item);setWorkflowTrack(track);setWorkflowForm({status:track.status||'Under Investigation',fixedVersion:track.fixedVersion||'',fixedComponentVersion:track.fixedComponentVersion||'',affectedVersions:track.affectedVersions||'',impactSummary:track.impactSummary||'',workaround:track.workaround||'',downloadLink:'',productName:(track.products||[]).map(row=>row.product).find(Boolean)||'',restartVerification:'',evidence:'',comments:''});setManualSendConfirmed(false);setEmailDraft(track.communicationDraft||null);}
-  async function updateWorkflowStage(){if(!selectedCase||!workflowTrack)return;try{const result=await api('/api/critical-advisories/'+selectedCase.id+'/workflow/stage',{method:'POST',body:{deployment:workflowTrack.deployment,teamId:workflowTrack.teamId,status:workflowForm.status,fixedVersion:workflowForm.fixedVersion,fixedComponentVersion:workflowForm.fixedComponentVersion,affectedVersions:workflowForm.affectedVersions,workaround:workflowForm.workaround}});setSelectedCase(result.item);setWorkflowTrack(result.track);setNotice('Deployment workflow stage updated.');await load();}catch(requestError){setError(shortError(requestError));}}
-  async function generateOnPremDraft(){if(!selectedCase||!workflowTrack)return;try{const result=await api('/api/critical-advisories/'+selectedCase.id+'/workflow/email-draft',{method:'POST',body:{deployment:workflowTrack.deployment,teamId:workflowTrack.teamId,productName:workflowForm.productName,affectedVersions:workflowForm.affectedVersions,fixedVersion:workflowForm.fixedVersion,fixedComponentVersion:workflowForm.fixedComponentVersion,impactSummary:workflowForm.impactSummary,downloadLink:workflowForm.downloadLink,workaround:workflowForm.workaround,restartVerification:workflowForm.restartVerification}});setSelectedCase(result.item);setWorkflowTrack(result.track);setEmailDraft(result.track.communicationDraft);setNotice('Email draft generated. No email was sent.');await load();}catch(requestError){setError(shortError(requestError));}}
+  function openWorkflow(item,track){if(!track)return;setSelectedCase(item);setWorkflowTrack(track);setWorkflowForm({status:track.status||'Under Investigation',fixedVersion:track.fixedVersion||'',fixedComponentVersion:track.fixedComponentVersion||'',affectedVersions:track.affectedVersions||'',impactSummary:track.impactSummary||'',workaround:track.workaround||'',downloadLink:track.downloadLink||'',productName:(track.products||[]).map(row=>row.product).find(Boolean)||'',restartVerification:'',validationEvidence:track.validationEvidence||'',evidence:'',comments:''});setManualSendConfirmed(false);const steps=track.communicationPlaybook?.steps||[];const nextStep=steps.find(row=>row.status!=='Completed')||steps[0];setSelectedCommunicationStepId(nextStep?.id||'initial-notification');setEmailDraft(nextStep?.draft||null);}
+  async function updateWorkflowStage(){if(!selectedCase||!workflowTrack)return;try{const result=await api('/api/critical-advisories/'+selectedCase.id+'/workflow/stage',{method:'POST',body:{deployment:workflowTrack.deployment,teamId:workflowTrack.teamId,status:workflowForm.status,fixedVersion:workflowForm.fixedVersion,fixedComponentVersion:workflowForm.fixedComponentVersion,affectedVersions:workflowForm.affectedVersions,workaround:workflowForm.workaround,validationEvidence:workflowForm.validationEvidence,downloadLink:workflowForm.downloadLink,impactSummary:workflowForm.impactSummary}});setSelectedCase(result.item);setWorkflowTrack(result.track);setNotice('Deployment workflow stage updated.');await load();}catch(requestError){setError(shortError(requestError));}}
+  async function generateOnPremDraft(){if(!selectedCase||!workflowTrack)return;try{const result=await api('/api/critical-advisories/'+selectedCase.id+'/workflow/email-draft',{method:'POST',body:{stepId:selectedCommunicationStepId,deployment:workflowTrack.deployment,teamId:workflowTrack.teamId,productName:workflowForm.productName,affectedVersions:workflowForm.affectedVersions,fixedVersion:workflowForm.fixedVersion,fixedComponentVersion:workflowForm.fixedComponentVersion,impactSummary:workflowForm.impactSummary,downloadLink:workflowForm.downloadLink,workaround:workflowForm.workaround,restartVerification:workflowForm.restartVerification,validationEvidence:workflowForm.validationEvidence}});setSelectedCase(result.item);setWorkflowTrack(result.track);setEmailDraft(result.track.communicationPlaybook?.steps?.find(row=>row.id===selectedCommunicationStepId)?.draft||null);setNotice('Email draft generated. No email was sent.');await load();}catch(requestError){setError(shortError(requestError));}}
   async function savePublicAdvisoryDraft(){if(!selectedCase||!workflowTrack||!selectedCase.playbookAdvisoryDraft)return;try{const draft=selectedCase.playbookAdvisoryDraft;const result=await api('/api/critical-advisories/'+selectedCase.id+'/workflow/public-draft',{method:'PUT',body:{deployment:workflowTrack.deployment,teamId:workflowTrack.teamId,shortenedDescription:draft.shortenedDescription,explanation:draft.explanation,issueDate:draft.issueDate,updatedOn:draft.updatedOn,affectedProductsVersions:draft.affectedProductsVersions,fixedVersion:draft.fixedVersion,customerAction:draft.customerAction,workaround:draft.workaround,reference:draft.reference}});setSelectedCase(result.item);setNotice('Public advisory draft edits saved. No publication or approval request was triggered.');await load();}catch(requestError){setError(shortError(requestError));}}
-  async function saveEditedEmailDraft(){if(!selectedCase||!workflowTrack||!emailDraft)return;try{const result=await api('/api/critical-advisories/'+selectedCase.id+'/workflow/email-draft',{method:'PUT',body:{deployment:workflowTrack.deployment,teamId:workflowTrack.teamId,subject:emailDraft.subject,body:emailDraft.body}});setSelectedCase(result.item);setWorkflowTrack(result.track);setEmailDraft(result.track.communicationDraft);setNotice('Email draft edits saved.');await load();}catch(requestError){setError(shortError(requestError));}}
+  async function saveEditedEmailDraft(){if(!selectedCase||!workflowTrack||!emailDraft)return;try{const result=await api('/api/critical-advisories/'+selectedCase.id+'/workflow/email-draft',{method:'PUT',body:{stepId:selectedCommunicationStepId,deployment:workflowTrack.deployment,teamId:workflowTrack.teamId,subject:emailDraft.subject,body:emailDraft.body}});setSelectedCase(result.item);setWorkflowTrack(result.track);setEmailDraft(result.track.communicationPlaybook?.steps?.find(row=>row.id===selectedCommunicationStepId)?.draft||null);setNotice('Email draft edits saved.');await load();}catch(requestError){setError(shortError(requestError));}}
   async function copyEmailDraft(){if(!emailDraft)return;try{await navigator.clipboard.writeText('Subject: '+(emailDraft.subject||'')+'\n\n'+(emailDraft.body||''));setNotice('Email draft copied to clipboard.');}catch{setError('Clipboard access is unavailable. Select and copy the email text manually.');}}
-  async function markCommunicationComplete(){if(!selectedCase||!workflowTrack)return;try{const result=await api('/api/critical-advisories/'+selectedCase.id+'/workflow/communication',{method:'POST',body:{deployment:workflowTrack.deployment,teamId:workflowTrack.teamId,status:'Completed',manualSendConfirmed,evidence:workflowForm.evidence,comments:workflowForm.comments}});setSelectedCase(result.item);setWorkflowTrack(result.track);setEmailDraft(result.track.communicationDraft);setNotice('On-premises communication marked complete.');await load();}catch(requestError){setError(shortError(requestError));}}
+  async function markCommunicationComplete(){if(!selectedCase||!workflowTrack)return;try{const result=await api('/api/critical-advisories/'+selectedCase.id+'/workflow/communication',{method:'POST',body:{stepId:selectedCommunicationStepId,deployment:workflowTrack.deployment,teamId:workflowTrack.teamId,status:'Completed',manualSendConfirmed,evidence:workflowForm.evidence,comments:workflowForm.comments}});setSelectedCase(result.item);setWorkflowTrack(result.track);const steps=result.track.communicationPlaybook?.steps||[];const nextStep=steps.find(row=>row.status!=='Completed')||steps.find(row=>row.id===selectedCommunicationStepId);setSelectedCommunicationStepId(nextStep?.id||selectedCommunicationStepId);setEmailDraft(nextStep?.draft||null);setWorkflowForm(value=>({...value,evidence:'',comments:''}));setManualSendConfirmed(false);setNotice('Customer communication step marked complete. The next playbook step is selected.');await load();}catch(requestError){setError(shortError(requestError));}}
 
   const load=useCallback(async()=>{
     setLoading(true);setError('');
@@ -2298,18 +2299,54 @@ function CriticalAdvisoryPage({ user }) {
 
 
   const teamName=id=>teams.find(team=>String(team.id)===String(id))?.name||'Unassigned';
+  const selectedPlaybookStep=(workflowTrack?.communicationPlaybook?.steps||[]).find(row=>row.id===selectedCommunicationStepId)||{};
+  const communicationStepReadiness=(stepId)=>{
+    if(!workflowTrack||workflowTrack.deployment!=='On-premise')return {ready:false,reason:'Customer communication is available only for the On-premises deployment track.'};
+    const steps=workflowTrack.communicationPlaybook?.steps||[];
+    const initialComplete=steps.find(row=>row.id==='initial-notification')?.status==='Completed';
+    const fixComplete=steps.find(row=>row.id==='fix-availability')?.status==='Completed';
+    const affected=['Affected','Confirmed used'].includes(workflowTrack.impactStatus)&&!['Resolved','Resolved (Cloud)','Resolved (SaaS)','Not Affected'].includes(workflowTrack.status);
+    if(stepId==='initial-notification')return affected?{ready:true,reason:''}:{ready:false,reason:'Confirm that the On-premises deployment is affected before preparing the initial notification.'};
+    if(stepId==='fix-availability')return initialComplete&&affected&&!!workflowTrack.fixedVersion?{ready:true,reason:''}:{ready:false,reason:!initialComplete?'Complete the initial customer notification first.':'Record a tested On-premises fixed product version first.'};
+    if(stepId==='final-resolution')return fixComplete&&['Resolved','Resolved (Cloud)','Resolved (SaaS)'].includes(workflowTrack.status)&&!!workflowTrack.fixedVersion&&!!workflowTrack.validationEvidence?{ready:true,reason:''}:{ready:false,reason:!fixComplete?'Complete the fix-availability notification first.':'Resolve the On-premises track and record fixed-version validation evidence first.'};
+    return {ready:false,reason:'Select a valid communication step.'};
+  };
+  const selectedCommunicationReadiness=communicationStepReadiness(selectedCommunicationStepId);
+
+  const roleKey=String(user?.role||'').toLowerCase();
+  const isSuperAdmin=roleKey==='superadmin';
+  const isAdmin=roleKey==='admin'||isSuperAdmin;
+  const allTracks=items.flatMap(item=>(item.deploymentTracks||[]).map(track=>({...track,cve:item.cve,caseId:item.id})));
+  const activeCaseCount=items.filter(item=>!['Closed','Not Applicable','Resolved','Not Affected'].includes(item.status)).length;
+  const resolvedCaseCount=items.filter(item=>['Closed','Resolved','Not Affected'].includes(item.status)).length;
+  const unassignedTrackCount=allTracks.filter(track=>!track.assignedTo).length;
+  const pendingAssessmentCount=items.filter(item=>['Impact assessment required','Under Investigation'].includes(item.status)).length;
+  const onPremTracks=allTracks.filter(track=>track.deployment==='On-premise');
+  const saasTracks=allTracks.filter(track=>track.deployment==='SaaS');
+  const pendingCommunicationCount=onPremTracks.reduce((count,track)=>{const steps=track.communicationPlaybook?.steps||[];return count+(steps.length?steps.filter(step=>step.status!=='Completed').length:(track.communicationStatus==='Completed'?0:1));},0);
+  const currentTeamIds=(user?.teamIds||[]).map(String);
+  // The API already scopes Team users to their entitled teams; use those returned tracks as the authoritative work queue.
+  const myTracks=isAdmin?allTracks:allTracks.filter(track=>!track.teamId||!currentTeamIds.length||currentTeamIds.includes(String(track.teamId))||String(track.assignedTo||'')===String(user?.id||''));
+  const myCases=new Set(myTracks.map(track=>track.caseId));
+  const myOverdueMilestones=items.filter(item=>myCases.has(item.id)).reduce((count,item)=>{const myDeployments=new Set(myTracks.filter(track=>track.caseId===item.id).map(track=>track.deployment));return count+(item.milestones||[]).filter(step=>step.status==='Pending'&&step.dueAt&&Date.parse(step.dueAt)<Date.now()&&(!step.deployment||myDeployments.has(step.deployment==='Cloud'?'SaaS':step.deployment))).length;},0);
+  const actionRows=[
+    ...items.flatMap(item=>(item.milestones||[]).filter(step=>step.status==='Pending'&&step.dueAt&&Date.parse(step.dueAt)<Date.now()&&(isAdmin||myTracks.some(track=>track.caseId===item.id&&(!step.deployment||track.deployment===(step.deployment==='Cloud'?'SaaS':step.deployment))))).map(step=>({id:item.id+'-'+step.id,cve:item.cve,action:step.label,owner:step.owner||'Unassigned',status:'Overdue'}))),
+    ...allTracks.filter(track=>!track.assignedTo).map(track=>({id:track.caseId+'-'+track.id,cve:track.cve,action:track.deployment+' track needs an SPOC',owner:teamName(track.teamId),status:'Unassigned'})),
+    ...onPremTracks.filter(track=>(track.communicationPlaybook?.steps||[]).some(step=>step.status!=='Completed')||(!track.communicationPlaybook&&track.communicationStatus!=='Completed')).map(track=>({id:track.caseId+'-communication-'+track.id,cve:track.cve,action:'Customer communication playbook pending',owner:teamName(track.teamId),status:'Pending'}))
+  ].slice(0,12);
+
 
   return <section className="module-page critical-advisory-page">
     <PageHeading eyebrow="SECURITY RESPONSE" title="Critical Advisory Management"
-      description="Manage high-risk advisories matched to SaaS and On-premise inventory using the configured Critical severity and CVSS threshold."
-      actions={<>{elevated(user)&&<button type="button" className="secondary-button" onClick={()=>setShowConfiguration(value=>!value)}>Configuration</button>}<button type="button" className="primary-button" onClick={discover} disabled={discovering||Boolean(inventoryStatus&&!inventoryStatus.ready)}>{discovering?'Scanning…':inventoryStatus&&!inventoryStatus.ready?'Awaiting eligible inventory':'Discover critical advisories'}</button></>} />
+      description="Manage advisories matched to explicitly eligible SaaS and On-premises inventory. The dedicated risk model prioritizes cases without controlling module eligibility."
+      actions={<>{isSuperAdmin&&<button type="button" className="secondary-button" onClick={()=>setShowConfiguration(value=>!value)}>Configuration</button>}<button type="button" className="primary-button" onClick={discover} disabled={discovering||Boolean(inventoryStatus&&!inventoryStatus.ready)}>{discovering?'Scanning…':inventoryStatus&&!inventoryStatus.ready?'Awaiting eligible inventory':'Discover critical advisories'}</button></>} />
     <ModuleError error={error} retry={load}/>
     {notice&&<div className="success-banner" role="status">{notice}</div>}
-    {showConfiguration&&elevated(user)&&<Card title="Critical Advisory Configuration · Product Management" description="Maintain product names used in advisory and customer communication drafts. This catalogue is separate from Product Inventory.">
+    {showConfiguration&&isSuperAdmin&&<Card title="Critical Advisory Configuration · Product Management" description="Maintain product names used in advisory and customer communication drafts. This catalogue is separate from Product Inventory.">
       <form className="module-form" onSubmit={saveCatalogProduct}><Field label="Product name"><input value={catalogName} onChange={event=>setCatalogName(event.target.value)} placeholder="Enter product name" maxLength={160} required/></Field><div className="field-wide"><button className="primary-button" type="submit" disabled={catalogBusy||!catalogName.trim()}>{catalogBusy?'Saving…':editingCatalogId?'Save product':'Add product'}</button></div></form>
       <DataTable empty="No Critical Advisory products configured." columns={[{key:'name',label:'Product name'},{key:'actions',label:'Actions',render:product=><><button type="button" className="text-button" onClick={()=>{setEditingCatalogId(product.id);setCatalogName(product.name);}}>Edit</button><button type="button" className="text-button danger-text" onClick={()=>deactivateCatalogProduct(product)}>Deactivate</button></>}]} rows={catalogProducts}/>
     </Card>}
-    {showConfiguration&&elevated(user)&&<Card title="Public advisory ID sequence" description="Confirm the last number already issued this year. Threavise will allocate the next number only after this setting is saved.">
+    {showConfiguration&&isSuperAdmin&&<Card title="Public advisory ID sequence" description="Confirm the last number already issued this year. Threavise will allocate the next number only after this setting is saved.">
       <form className="module-form" onSubmit={saveAdvisorySequence}>
         <div className="details-grid field-wide"><div><span>Year</span><strong>{advisorySequence?.year||'—'}</strong></div><div><span>Sequence status</span><StatusTag value={advisorySequence?.sequenceConfirmed?'Confirmed':'Confirmation required'}/></div><div><span>Next advisory ID</span><strong>{advisorySequence?.nextAdvisoryId||'—'}</strong></div></div>
         <Field label="Last issued number for this year"><input type="number" min="0" max="9999" step="1" value={sequenceInput} onChange={event=>setSequenceInput(event.target.value)} required/></Field>
@@ -2324,21 +2361,52 @@ function CriticalAdvisoryPage({ user }) {
         <Field label="Affected versions"><input value={workflowForm.affectedVersions} onChange={event=>setWorkflowForm({...workflowForm,affectedVersions:event.target.value})}/></Field>
         <Field label="Fixed component version (if required)"><input value={workflowForm.fixedComponentVersion} onChange={event=>setWorkflowForm({...workflowForm,fixedComponentVersion:event.target.value})}/></Field><Field label="Fixed version"><input value={workflowForm.fixedVersion} onChange={event=>setWorkflowForm({...workflowForm,fixedVersion:event.target.value})}/></Field>
         <Field label="Workaround"><input value={workflowForm.workaround} onChange={event=>setWorkflowForm({...workflowForm,workaround:event.target.value})}/></Field>
+        {workflowTrack.deployment==='On-premise'&&<Field label="Remediation validation evidence (required before final resolution email)" wide><textarea rows={2} value={workflowForm.validationEvidence} onChange={event=>setWorkflowForm({...workflowForm,validationEvidence:event.target.value})}/></Field>}
         <div className="field-wide"><button type="button" className="primary-button" onClick={updateWorkflowStage}>Save deployment stage</button></div>
       </div>
-      {workflowTrack.deployment==='On-premise'&&<><h3>Customer email draft · On-premises only</h3>
-        <div className="module-form">
-          <Field label="Product"><select value={workflowForm.productName} onChange={event=>setWorkflowForm({...workflowForm,productName:event.target.value})}><option value="">Select product</option>{catalogProducts.map(product=><option key={product.id} value={product.name}>{product.name}</option>)}</select></Field>
-          <Field label="Download link"><input value={workflowForm.downloadLink} onChange={event=>setWorkflowForm({...workflowForm,downloadLink:event.target.value})}/></Field>
-          <Field label="Impact summary"><input value={workflowForm.impactSummary} onChange={event=>setWorkflowForm({...workflowForm,impactSummary:event.target.value})}/></Field>
-          <Field label="Restart / verification"><input value={workflowForm.restartVerification} onChange={event=>setWorkflowForm({...workflowForm,restartVerification:event.target.value})}/></Field>
-          <div className="field-wide"><button type="button" className="primary-button" onClick={generateOnPremDraft}>Generate email draft</button></div>
+      {workflowTrack.deployment==='On-premise'&&<section className="critical-communication-playbook">
+        <div className="critical-playbook-heading"><div><h3>Customer communication playbook</h3><p>Three separate customer emails for the On-premises track. Threavise prepares drafts; the assigned user sends them manually.</p></div><StatusTag value={(workflowTrack.communicationPlaybook?.steps||[]).every(step=>step.status==='Completed')?'Completed':(workflowTrack.communicationPlaybook?.steps||[]).some(step=>step.status==='Completed')?'In Progress':'Not Started'}/></div>
+        <div className="critical-playbook-steps">
+          {[
+            {id:'initial-notification',label:'1. Initial security advisory notification',hint:'Available after On-premises impact is confirmed.'},
+            {id:'fix-availability',label:'2. Fix / patch availability notification',hint:'Requires Step 1 completion and a tested fixed version.'},
+            {id:'final-resolution',label:'3. Final resolution notification',hint:'Requires Step 2 completion, resolved status and validation evidence.'}
+          ].map((definition,index)=>{
+            const step=(workflowTrack.communicationPlaybook?.steps||[]).find(row=>row.id===definition.id)||{};
+            const priorComplete=index===0||((workflowTrack.communicationPlaybook?.steps||[]).find(row=>row.id===['initial-notification','fix-availability'][index-1])?.status==='Completed');
+            const ready=index===0
+              ? ['Affected','Confirmed used'].includes(workflowTrack.impactStatus)&&!['Resolved','Resolved (Cloud)','Resolved (SaaS)','Not Affected'].includes(workflowTrack.status)
+              : index===1
+                ? priorComplete&&!!workflowTrack.fixedVersion&&['Affected','Confirmed used'].includes(workflowTrack.impactStatus)
+                : priorComplete&&['Resolved','Resolved (Cloud)','Resolved (SaaS)'].includes(workflowTrack.status)&&!!workflowTrack.fixedVersion&&!!(workflowTrack.validationEvidence||workflowForm.validationEvidence);
+            const status=step.status==='Completed'?'Completed':step.draft?'Draft Ready':ready?'Draft Required':'Not Started';
+            return <button type="button" key={definition.id} className={'critical-playbook-step'+(selectedCommunicationStepId===definition.id?' active':'')} onClick={()=>{setSelectedCommunicationStepId(definition.id);setEmailDraft(step.draft||null);setWorkflowForm(value=>({...value,evidence:step.evidence||'',comments:step.comments||''}));setManualSendConfirmed(false);}}>
+              <span className="critical-playbook-step-number">{index+1}</span><span className="critical-playbook-step-copy"><strong>{definition.label}</strong><small>{definition.hint}</small></span><StatusTag value={status}/>
+            </button>;
+          })}
         </div>
-        {emailDraft&&<><p><strong>From:</strong> {emailDraft.from} · <strong>To:</strong> {emailDraft.toGuidance} · <strong>Bcc:</strong> {emailDraft.bccGuidance}</p><Field label="Email subject"><input value={emailDraft.subject||''} onChange={event=>setEmailDraft({...emailDraft,subject:event.target.value})}/></Field><Field label="Email body"><textarea rows={12} value={emailDraft.body||''} onChange={event=>setEmailDraft({...emailDraft,body:event.target.value})}/></Field><div className="table-actions"><button type="button" className="primary-button" onClick={saveEditedEmailDraft}>Save draft edits</button><button type="button" className="secondary-button" onClick={copyEmailDraft}>Copy email draft</button></div><p className="module-muted">Three-step playbook: (1) prepare and validate the draft, (2) copy and send it manually through the approved external channel, and (3) record the send evidence in Threavise. Threavise never sends the email.</p>{(emailDraft.playbookSteps||[]).map(step=><div className="details-grid" key={step.id}><span>{step.label}</span><StatusTag value={step.status}/>{step.completedAt&&<small>{dateLabel(step.completedAt)} · {step.completedBy||'—'}</small>}</div>)}
-          {emailDraft.status!=='Completed'&&<div className="module-form"><Field label="Evidence / ticket reference"><input value={workflowForm.evidence} onChange={event=>setWorkflowForm({...workflowForm,evidence:event.target.value})}/></Field><Field label="Comments"><input value={workflowForm.comments} onChange={event=>setWorkflowForm({...workflowForm,comments:event.target.value})}/></Field><label className="inline-check field-wide"><input type="checkbox" checked={manualSendConfirmed} onChange={event=>setManualSendConfirmed(event.target.checked)}/> I confirm this email was sent manually through the approved external channel.</label><div className="field-wide"><button type="button" className="primary-button" onClick={markCommunicationComplete} disabled={!manualSendConfirmed||!workflowForm.evidence.trim()}>Confirm send and record evidence</button></div></div>}
-          {emailDraft.status==='Completed'&&<p className="success-banner">Communication completed by {emailDraft.sentBy||'user'} on {dateLabel(emailDraft.sentAt)}.</p>}
-        </>}
-      </>}
+        <div className="module-form critical-communication-inputs">
+          <Field label="Product"><select value={workflowForm.productName} onChange={event=>setWorkflowForm({...workflowForm,productName:event.target.value})}><option value="">Select product</option>{catalogProducts.map(product=><option key={product.id} value={product.name}>{product.name}</option>)}</select></Field>
+          <Field label="Affected versions"><input value={workflowForm.affectedVersions} onChange={event=>setWorkflowForm({...workflowForm,affectedVersions:event.target.value})}/></Field>
+          {selectedCommunicationStepId!=='initial-notification'&&<><Field label="Fixed product version"><input value={workflowForm.fixedVersion} onChange={event=>setWorkflowForm({...workflowForm,fixedVersion:event.target.value})}/></Field><Field label="Fixed component version (if applicable)"><input value={workflowForm.fixedComponentVersion} onChange={event=>setWorkflowForm({...workflowForm,fixedComponentVersion:event.target.value})}/></Field><Field label="Download / release notes link"><input value={workflowForm.downloadLink} onChange={event=>setWorkflowForm({...workflowForm,downloadLink:event.target.value})}/></Field></>}
+          <Field label="Impact summary"><input value={workflowForm.impactSummary} onChange={event=>setWorkflowForm({...workflowForm,impactSummary:event.target.value})}/></Field>
+          <Field label="Workaround / customer guidance"><input value={workflowForm.workaround} onChange={event=>setWorkflowForm({...workflowForm,workaround:event.target.value})}/></Field>
+          {selectedCommunicationStepId==='final-resolution'&&<Field label="Remediation validation evidence" wide><textarea rows={2} value={workflowForm.validationEvidence} onChange={event=>setWorkflowForm({...workflowForm,validationEvidence:event.target.value})}/></Field>}
+          <div className="field-wide"><button type="button" className="primary-button" onClick={generateOnPremDraft} disabled={!selectedCommunicationReadiness.ready||!workflowForm.productName.trim()||selectedPlaybookStep.status==='Completed'}>Generate {selectedCommunicationStepId==='initial-notification'?'initial notification':selectedCommunicationStepId==='fix-availability'?'fix availability email':'final resolution email'}</button></div>
+          {!selectedCommunicationReadiness.ready&&<p className="subtle-note field-wide">{selectedCommunicationReadiness.reason}</p>}
+          {selectedPlaybookStep.status==='Completed'&&<p className="success-banner field-wide">This email step is completed. Its draft and send evidence are retained and cannot be overwritten.</p>}
+        </div>
+        {emailDraft&&<div className="critical-email-editor">
+          <div className="critical-email-editor-heading"><div><strong>{emailDraft.subject||'Customer email draft'}</strong><small>Draft prepared {dateLabel(emailDraft.draftedAt||emailDraft.updatedAt)} · {emailDraft.draftedBy||'Assigned user'}</small></div><StatusTag value={emailDraft.status||'Draft Ready'}/></div>
+          <p><strong>To:</strong> {emailDraft.toGuidance||'On-premises customer contacts'} · <strong>Bcc:</strong> {emailDraft.bccGuidance||'Use Bcc for customer recipients'}</p>
+          <Field label="Email subject"><input value={emailDraft.subject||''} onChange={event=>setEmailDraft({...emailDraft,subject:event.target.value})}/></Field>
+          <Field label="Email body"><textarea rows={13} value={emailDraft.body||''} onChange={event=>setEmailDraft({...emailDraft,body:event.target.value})}/></Field>
+          <div className="table-actions"><button type="button" className="primary-button" onClick={saveEditedEmailDraft}>Save draft edits</button><button type="button" className="secondary-button" onClick={copyEmailDraft}>Copy email</button></div>
+          {selectedPlaybookStep.status==='Completed'&&<div className="success-banner">Manually sent by {selectedPlaybookStep.sentBy||'user'} on {dateLabel(selectedPlaybookStep.sentAt)}. Evidence: {selectedPlaybookStep.evidence||'—'}</div>}
+          {selectedPlaybookStep.status!=='Completed'&&<div className="module-form"><Field label="Send evidence / ticket reference"><input value={workflowForm.evidence} onChange={event=>setWorkflowForm({...workflowForm,evidence:event.target.value})}/></Field><Field label="Communication notes"><input value={workflowForm.comments} onChange={event=>setWorkflowForm({...workflowForm,comments:event.target.value})}/></Field><label className="inline-check field-wide"><input type="checkbox" checked={manualSendConfirmed} onChange={event=>setManualSendConfirmed(event.target.checked)}/> I confirm that I manually sent this email using the approved external channel.</label><div className="field-wide"><button type="button" className="primary-button" onClick={markCommunicationComplete} disabled={!manualSendConfirmed||!workflowForm.evidence.trim()}>Mark this email as sent and completed</button></div></div>}
+        </div>}
+        <p className="module-muted">No email is sent by Threavise. Each step has its own draft, status, sender, sent date and evidence. Later steps remain unavailable until their prerequisites are met.</p>
+      </section>}
       {selectedCase.playbookAdvisoryDraft&&<Card title={'Public advisory draft · '+selectedCase.playbookAdvisoryDraft.status} description="Draft content only. No automatic publishing or approval request is performed.">
         <p><strong>Advisory ID:</strong> {selectedCase.playbookAdvisoryDraft.advisoryId}</p>
         <div className="module-form">
@@ -2375,17 +2443,50 @@ function CriticalAdvisoryPage({ user }) {
       </Card>
       <button type="button" className="text-button" onClick={()=>{setSelectedCase(null);setWorkflowTrack(null);setEmailDraft(null);}}>Close workflow</button>
     </Card>}
-    <div className="critical-summary-grid">
-      <div className="critical-summary-card"><span>Active components</span><strong>{activeComponents}</strong></div>
-      <div className="critical-summary-card"><span>Highly exploited components</span><strong>{highlyExploited}</strong></div>
-      <div className="critical-summary-card"><span>High CVSS components (≥ 9.0)</span><strong>{highCvss}</strong></div>
-      <div className="critical-summary-card"><span>Under investigation</span><strong>{awaiting}</strong></div>
-      <div className="critical-summary-card"><span>Resolved / closed</span><strong>{resolved}</strong></div>
-      <div className="critical-summary-card"><span>Affected deployments</span><strong>{affectedDeployments}</strong></div>
-      <div className="critical-summary-card"><span>On-premise emails pending</span><strong>{pendingEmails}</strong></div>
-      <div className="critical-summary-card"><span>TAT milestones overdue</span><strong>{overdueTAT}</strong></div>
-      <div className="critical-summary-card"><span>SaaS resolved tracks</span><strong>{resolvedSaas}</strong></div>
-    </div>
+    <section className="critical-role-dashboard">
+      <div className="critical-dashboard-intro"><div><span className="eyebrow">CRITICAL ADVISORY OPERATIONS</span><h2>{isSuperAdmin?'Organization-wide oversight':isAdmin?'Operational management':'My team workspace'}</h2><p>{isSuperAdmin?'Monitor all teams, deployment tracks, risk exposure and communication completion.':isAdmin?'Prioritize assessments, ownership, TAT deadlines and customer communication work.':'Work through the critical advisory cases and deployment tasks assigned to your team.'}</p></div><StatusTag value={isSuperAdmin?'Super Admin':isAdmin?'Admin':'Team user'}/></div>
+      <div className="critical-summary-grid">
+        {isSuperAdmin?<>
+          <div className="critical-summary-card"><span>Total advisory cases</span><strong>{items.length}</strong></div>
+          <div className="critical-summary-card"><span>Active cases</span><strong>{activeCaseCount}</strong></div>
+          <div className="critical-summary-card"><span>SaaS tracks</span><strong>{saasTracks.length}</strong></div>
+          <div className="critical-summary-card"><span>On-premises tracks</span><strong>{onPremTracks.length}</strong></div>
+          <div className="critical-summary-card"><span>TAT overdue</span><strong>{overdueTAT}</strong></div>
+          <div className="critical-summary-card"><span>Emails pending</span><strong>{pendingCommunicationCount}</strong></div>
+          <div className="critical-summary-card"><span>Resolved cases</span><strong>{resolvedCaseCount}</strong></div>
+          <div className="critical-summary-card"><span>Highly exploited components</span><strong>{highlyExploited}</strong></div>
+        </>:isAdmin?<>
+          <div className="critical-summary-card"><span>Active cases</span><strong>{activeCaseCount}</strong></div>
+          <div className="critical-summary-card"><span>Awaiting assessment</span><strong>{pendingAssessmentCount}</strong></div>
+          <div className="critical-summary-card"><span>Unassigned tracks</span><strong>{unassignedTrackCount}</strong></div>
+          <div className="critical-summary-card"><span>TAT overdue</span><strong>{overdueTAT}</strong></div>
+          <div className="critical-summary-card"><span>Customer emails pending</span><strong>{pendingCommunicationCount}</strong></div>
+          <div className="critical-summary-card"><span>Resolved cases</span><strong>{resolvedCaseCount}</strong></div>
+        </>:<>
+          <div className="critical-summary-card"><span>My assigned cases</span><strong>{myCases.size}</strong></div>
+          <div className="critical-summary-card"><span>My active tracks</span><strong>{myTracks.filter(track=>!['Resolved','Resolved (Cloud)','Resolved (SaaS)','Not Affected'].includes(track.status)).length}</strong></div>
+          <div className="critical-summary-card"><span>My overdue milestones</span><strong>{myOverdueMilestones}</strong></div>
+          <div className="critical-summary-card"><span>My On-premises tracks</span><strong>{myTracks.filter(track=>track.deployment==='On-premise').length}</strong></div>
+          <div className="critical-summary-card"><span>My pending communications</span><strong>{myTracks.filter(track=>track.deployment==='On-premise'&&track.communicationStatus!=='Completed').length}</strong></div>
+          <div className="critical-summary-card"><span>Resolved cases</span><strong>{resolvedCaseCount}</strong></div>
+        </>}
+      </div>
+      <div className="critical-dashboard-lower">
+        <Card title={isSuperAdmin?'Organization attention centre':isAdmin?'Operational action queue':'My pending actions'} description="Items that need ownership, an update or follow-up.">
+          <DataTable empty="No pending critical advisory actions." columns={[
+            {key:'cve',label:'Advisory'},
+            {key:'action',label:'Required action'},
+            {key:'owner',label:'Owner / team'},
+            {key:'status',label:'Status',render:row=><StatusTag value={row.status}/>}
+          ]} rows={actionRows}/>
+        </Card>
+        {isSuperAdmin||isAdmin?<Card title="Deployment and risk snapshot" description="Deployment track counts and risk indicators for this Critical Advisory workspace.">
+          <div className="critical-dashboard-snapshot"><div><span>SaaS affected / active</span><strong>{saasTracks.filter(track=>!['Resolved','Resolved (Cloud)','Resolved (SaaS)','Not Affected'].includes(track.status)).length}</strong></div><div><span>On-premises affected / active</span><strong>{onPremTracks.filter(track=>!['Resolved','Resolved (Cloud)','Resolved (SaaS)','Not Affected'].includes(track.status)).length}</strong></div><div><span>Highly exploited components</span><strong>{highlyExploited}</strong></div><div><span>High CVSS components (≥ 9.0)</span><strong>{highCvss}</strong></div></div>
+        </Card>:<Card title="My assigned cases" description="Cases visible to your assigned team.">
+          <DataTable empty="No cases are currently assigned to your team." columns={[{key:'cve',label:'Advisory'},{key:'component',label:'Component'},{key:'status',label:'Case status',render:row=><StatusTag value={row.status}/>}]} rows={items.filter(item=>myCases.has(item.id)).slice(0,8)}/>
+        </Card>}
+      </div>
+    </section>
     <p className="module-description">Dashboard rows are deduplicated by component: only the CVE with the highest CVSS score is shown for each component. All underlying CVE case records remain stored; this dashboard view displays only the highest-scoring record per component. “Highly exploited” requires confirmed exploitation (CISA KEV or vendor confirmation); EPSS and public exploit availability are not treated as proof of exploitation.</p>
 
     <p className="module-description">Cases are created automatically when a threat-feed advisory matches eligible SaaS or On-premise inventory and meets the configured reported-severity and CVSS threshold. Team and SPOC ownership comes from inventory.</p>

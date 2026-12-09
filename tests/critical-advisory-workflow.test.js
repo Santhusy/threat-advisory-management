@@ -102,3 +102,54 @@ test('public advisory draft keeps SaaS impact visible when On-premises has a fix
  assert.match(result.affectedProductsVersions,/SaaS \/ Cloud: affected/);
  assert.match(result.fixedVersion,/5.2/);
 });
+
+
+test('three-step On-premises communication drafts enforce prerequisites and use stage-specific content',()=>{
+ const {buildOnPremCommunicationDraft,ensureOnPremCommunicationPlaybook,communicationStepPrerequisite,updateManualCommunicationStep}=require('../src/services/critical-advisory-workflow');
+ const item={cve:'CVE-2026-3000',cvss:9.8,severity:'Critical',component:'OpenSSL',onPremComponentType:'bundled'};
+ const track={deployment:'On-premise',impactStatus:'Affected',status:'Affected',affectedVersions:'5.0-5.1',products:[{product:'Device Manager'}]};
+ const now='2026-12-09T00:00:00.000Z';
+ ensureOnPremCommunicationPlaybook(track,now);
+ const initial=buildOnPremCommunicationDraft({stepId:'initial-notification',item,track,payload:{},now});
+ track.communicationPlaybook.steps[0].draft=initial;track.communicationPlaybook.steps[0].status='Draft Ready';
+ assert.match(initial.subject,/Initial|Security Advisory/);
+ assert.match(initial.body,/notifying you about a security vulnerability/);
+ assert.equal(initial.status,'Draft Ready');
+ assert.throws(()=>buildOnPremCommunicationDraft({stepId:'fix-availability',item,track,payload:{fixedVersion:'5.2'},now}),/Complete the initial customer notification/);
+ updateManualCommunicationStep(track,{stepId:'initial-notification',manualSendConfirmed:true,evidence:'Mail reference 100'},'SPOC',now);
+ assert.equal(track.communicationPlaybook.steps[0].status,'Completed');
+ assert.equal(track.communicationPlaybook.steps[0].sentBy,'SPOC');
+ track.fixedVersion='5.2';
+ const fix=buildOnPremCommunicationDraft({stepId:'fix-availability',item,track,payload:{fixedVersion:'5.2'},now});
+ track.communicationPlaybook.steps[1].draft=fix;track.communicationPlaybook.steps[1].status='Draft Ready';
+ assert.match(fix.subject,/Security Update Available/);
+ assert.match(fix.body,/Fixed product version: 5.2/);
+ assert.throws(()=>buildOnPremCommunicationDraft({stepId:'final-resolution',item,track,payload:{},now}),/Complete the fix-availability notification/);
+ updateManualCommunicationStep(track,{stepId:'fix-availability',manualSendConfirmed:true,evidence:'Mail reference 101'},'SPOC',now);
+ track.status='Resolved';
+ track.impactStatus='Resolved';
+ track.validationEvidence='QA validation record QA-100';
+ const final=buildOnPremCommunicationDraft({stepId:'final-resolution',item,track,payload:{},now});
+ track.communicationPlaybook.steps[2].draft=final;track.communicationPlaybook.steps[2].status='Draft Ready';
+ assert.match(final.subject,/Resolution Confirmation/);
+ assert.match(final.body,/QA validation record QA-100/);
+ assert.equal(track.communicationPlaybook.steps[1].status,'Completed');
+ assert.equal(track.communicationStatus,'In Progress');
+ assert.equal(communicationStepPrerequisite('final-resolution',track).ready,true);
+ updateManualCommunicationStep(track,{stepId:'final-resolution',manualSendConfirmed:true,evidence:'Mail reference 102'},'SPOC',now);
+ assert.equal(track.communicationStatus,'Completed');
+ assert.equal(track.communicationPlaybook.steps.every(step=>step.status==='Completed'),true);
+});
+
+test('final resolution communication is blocked until the On-premises track and validation evidence are complete',()=>{
+ const {ensureOnPremCommunicationPlaybook,communicationStepPrerequisite}=require('../src/services/critical-advisory-workflow');
+ const track={deployment:'On-premise',status:'Fix Available (On-premise)',impactStatus:'Affected',fixedVersion:'5.2'};
+ ensureOnPremCommunicationPlaybook(track,'2026-12-09T00:00:00Z');
+ track.communicationPlaybook.steps[0].status='Completed';
+ track.communicationPlaybook.steps[1].status='Completed';
+ assert.equal(communicationStepPrerequisite('final-resolution',track).ready,false);
+ track.status='Resolved';track.impactStatus='Resolved';
+ assert.equal(communicationStepPrerequisite('final-resolution',track).ready,false);
+ track.validationEvidence='Validated build 5.2';
+ assert.equal(communicationStepPrerequisite('final-resolution',track).ready,true);
+});

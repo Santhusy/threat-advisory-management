@@ -817,3 +817,35 @@ html[data-theme="dark"] .critical-summary-card,html[data-theme="dark"] .critical
 
 .critical-case-filters{display:grid;grid-template-columns:minmax(220px,2fr) repeat(2,minmax(150px,1fr));gap:12px;margin-bottom:14px}
 @media(max-width:700px){.critical-case-filters{grid-template-columns:1fr}}
+
+
+/* Critical Advisory role dashboards and sequential customer communication playbook */
+.critical-role-dashboard{display:grid;gap:16px;margin:18px 0 22px}
+.critical-dashboard-intro{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;padding:18px 20px;border:1px solid var(--line);border-radius:14px;background:var(--panel)}
+.critical-dashboard-intro h2{margin:5px 0 4px;font-size:20px;letter-spacing:-.02em}
+.critical-dashboard-intro p{margin:0;color:var(--muted);font-size:13px;line-height:1.5}
+.critical-dashboard-lower{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(280px,.85fr);gap:16px;align-items:start}
+.critical-dashboard-snapshot{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.critical-dashboard-snapshot>div{display:flex;flex-direction:column;gap:6px;padding:13px;border:1px solid var(--line);border-radius:10px;background:var(--panel-soft,var(--surface))}
+.critical-dashboard-snapshot span{font-size:12px;color:var(--muted)}
+.critical-dashboard-snapshot strong{font-size:22px;font-weight:700}
+.critical-communication-playbook{display:grid;gap:14px;margin:18px 0;padding:18px;border:1px solid var(--line);border-radius:14px;background:var(--panel)}
+.critical-playbook-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.critical-playbook-heading h3{margin:0 0 4px;font-size:16px}
+.critical-playbook-heading p{margin:0;color:var(--muted);font-size:13px;line-height:1.5}
+.critical-playbook-steps{display:grid;gap:8px}
+.critical-playbook-step{display:flex;align-items:center;gap:12px;width:100%;padding:13px 14px;text-align:left;border:1px solid var(--line);border-radius:11px;background:var(--panel);color:var(--text);cursor:pointer}
+.critical-playbook-step:hover{border-color:var(--accent);background:var(--surface-hover,var(--panel))}
+.critical-playbook-step.active{border-color:var(--accent);box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 14%,transparent)}
+.critical-playbook-step-number{display:grid;place-items:center;flex:0 0 30px;width:30px;height:30px;border-radius:50%;background:var(--surface-muted,var(--line));font-weight:700}
+.critical-playbook-step-copy{display:grid;gap:3px;flex:1;min-width:0}
+.critical-playbook-step-copy strong{font-size:13px}
+.critical-playbook-step-copy small{font-size:12px;color:var(--muted);line-height:1.4}
+.critical-communication-inputs{padding:14px;border:1px solid var(--line);border-radius:11px;background:var(--surface)}
+.critical-email-editor{display:grid;gap:12px;padding:15px;border:1px solid var(--line);border-radius:11px;background:var(--surface)}
+.critical-email-editor-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.critical-email-editor-heading>div{display:grid;gap:4px;min-width:0}
+.critical-email-editor-heading strong{overflow-wrap:anywhere}
+.critical-email-editor-heading small{color:var(--muted);font-size:12px}
+@media(max-width:900px){.critical-dashboard-lower{grid-template-columns:1fr}}
+@media(max-width:600px){.critical-dashboard-intro,.critical-playbook-heading{flex-direction:column}.critical-dashboard-snapshot{grid-template-columns:1fr 1fr}.critical-playbook-step{align-items:flex-start;flex-wrap:wrap}.critical-playbook-step-copy{flex-basis:calc(100% - 46px)}}
