@@ -50,7 +50,7 @@ function buildOnPremEmailDraft({ item, track, payload = {}, now, advisoryContact
   const impactSummary = clean(payload.impactSummary || track.impactSummary || 'The affected component may impact the security of the identified On-premise deployment.');
   const workaround = clean(payload.workaround || track.workaround || 'Restrict access to the affected server to trusted networks until the upgrade is completed.');
   const restart = clean(payload.restartVerification || 'Restart the affected services and verify that the updated version is running.');
-  const cloudConfirmedSafe = ['Resolved','Resolved (Cloud)','Not Affected','Not in scope'].includes(String(item.saasStatus || item.cloudStatus || ''));
+  const cloudConfirmedSafe = ['Resolved','Resolved (Cloud)','Resolved (SaaS)','Not Affected'].includes(String(item.saasStatus || item.cloudStatus || ''));
   const subject = 'Security Advisory ' + clean(item.publicAdvisoryId || item.cve) + ': action required for ' + product + ' On-premise';
   const body = [
     'Dear Customer,','',
