@@ -47,6 +47,12 @@ test('parent advisory remains open until both deployment tracks are resolved or 
  assert.equal(parentWorkflowStatus([{deployment:'SaaS',status:'Resolved'},{deployment:'On-premise',status:'Affected'}]),'Partially Resolved');
  assert.equal(parentWorkflowStatus([{deployment:'SaaS',status:'Resolved'},{deployment:'On-premise',status:'Resolved'}]),'Resolved');
  assert.equal(parentWorkflowStatus([{deployment:'SaaS',status:'Not Affected'},{deployment:'On-premise',status:'Not Affected'}]),'Not Affected');
+ assert.equal(parentWorkflowStatus([{deployment:'SaaS',status:'Resolved (Cloud)'},{deployment:'On-premise',status:'Fix Available (On-premise)'}]),'Partially Resolved');
+ assert.equal(parentWorkflowStatus([{deployment:'SaaS',status:'Resolved (Cloud)'},{deployment:'On-premise',status:'Resolved'}]),'Resolved');
+ const finalNotAffected=buildPublicAdvisoryStage({item,tracks:[{deployment:'SaaS',status:'Not Affected'},{deployment:'On-premise',status:'Not Affected'}],productName:'Device Manager',now:'2026-12-09T05:00:00.000Z'});
+ assert.equal(finalNotAffected.status,'Not Affected');
+ const finalResolved=buildPublicAdvisoryStage({item,tracks:[{deployment:'SaaS',status:'Resolved (Cloud)',fixedVersion:'2.1'},{deployment:'On-premise',status:'Resolved',fixedVersion:'5.2'}],productName:'Device Manager',now:'2026-12-09T05:00:00.000Z'});
+ assert.equal(finalResolved.status,'Resolved');
 });
 
 test('public advisory stages reflect independent Cloud and On-premises progress and the six-hour target',()=>{
