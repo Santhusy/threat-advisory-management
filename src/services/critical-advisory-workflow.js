@@ -109,19 +109,19 @@ function buildPublicAdvisoryStage({ item, tracks = [], productName = '', now, ti
   let affectedProductsVersions = 'Under investigation';
   let fixedVersion = 'Not yet available';
   let customerAction = 'None at this time';
-  if (saasResolved && onPremAffected) {
-    status = 'Affected / Resolved (Cloud)';
-    explanation = clean(item.component || 'The component') + ' is affected in ' + product + ' On-premise. The SaaS deployment has been fixed; no Cloud customer action is required.';
-    affectedProductsVersions = product + ' ' + clean(onPrem.affectedVersions || 'affected versions') + '; SaaS / Cloud resolved; On-premise affected';
-    fixedVersion = 'Cloud: fixed on ' + advisoryDate(saas.updatedAt || now, timeZone);
-    customerAction = 'Cloud: none. On-premise customers should follow the upgrade instructions when the fix is available.';
-  } else if (onPremFix) {
+  if (onPremFix) {lse if (onPremFix) {
     status = 'Fix Available (On-premise)';
     const communicationComplete = onPrem.communicationStatus === 'Completed';
     explanation = clean(item.component || 'The component') + ' in ' + product + ' On-premise versions ' + clean(onPrem.affectedVersions || 'under investigation') + ' is affected. A fixed version is available.' + (communicationComplete ? ' Customers have been sent upgrade instructions.' : ' Customer upgrade instructions are ready for manual communication.');
     affectedProductsVersions = product + ' On-premise ' + clean(onPrem.affectedVersions || 'affected versions');
     fixedVersion = product + ' On-premise: ' + clean(onPrem.fixedVersion);
     customerAction = communicationComplete ? 'Upgrade to ' + clean(onPrem.fixedVersion) + ' as instructed in the email sent.' : 'Upgrade to ' + clean(onPrem.fixedVersion) + ' after receiving the customer instructions.';
+  } else if (saasResolved && onPremAffected) {
+    status = 'Affected / Resolved (Cloud)';
+    explanation = clean(item.component || 'The component') + ' is affected in ' + product + ' On-premise. The SaaS deployment has been fixed; no Cloud customer action is required.';
+    affectedProductsVersions = product + ' ' + clean(onPrem.affectedVersions || 'affected versions') + '; SaaS / Cloud resolved; On-premise affected';
+    fixedVersion = 'Cloud: fixed on ' + advisoryDate(saas.updatedAt || now, timeZone);
+    customerAction = 'Cloud: none. On-premise customers should follow the upgrade instructions when the fix is available.';
   } else if (onPremAffected || (saas && ['Affected','Confirmed used'].includes(saas.impactStatus))) {
     status = 'Affected';
     const track = onPremAffected ? onPrem : saas;
