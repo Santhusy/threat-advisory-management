@@ -501,8 +501,9 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
     db.criticalAdvisorySettings=db.criticalAdvisorySettings||{};
     try{
       const result=upsertCriticalProduct(db.criticalAdvisorySettings.products||[],payload,{id,now,crypto});
-      db.criticalAdvisorySettings.products=result.products;saveDb();
-      return send(res,200,{ok:true,item:result.item,products:result.products.filter(row=>row.active)});
+      db.criticalAdvisorySettings.products=result.products;
+      db.auditLog=Array.isArray(db.auditLog)?db.auditLog:[];db.auditLog.unshift({id:crypto.randomUUID(),type:'Critical advisory product updated',actor:a.user.displayName||a.user.username||a.user.id,createdAt:now,details:{productId:result.item.id,productName:result.item.name}});
+      saveDb();return send(res,200,{ok:true,item:result.item,products:result.products.filter(row=>row.active)});
     }catch(error){return send(res, error.message==='Product not found.'?404:400,{error:error.message})}
   }
   if(criticalProductMatch&&req.method==='DELETE'){
@@ -510,7 +511,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
     const id=decodeURIComponent(criticalProductMatch[1]),rows=normalizeCriticalProducts(db.criticalAdvisorySettings?.products||[]),item=rows.find(row=>row.id===id);
     if(!item)return send(res,404,{error:'Product not found.'});
     item.active=false;item.updatedAt=new Date().toISOString();
-    db.criticalAdvisorySettings.products=rows;saveDb();
+    db.criticalAdvisorySettings.products=rows;db.auditLog=Array.isArray(db.auditLog)?db.auditLog:[];db.auditLog.unshift({id:crypto.randomUUID(),type:'Critical advisory product deactivated',actor:a.user.displayName||a.user.username||a.user.id,createdAt:item.updatedAt,details:{productId:item.id,productName:item.name}});saveDb();
     return send(res,200,{ok:true,item});
   }
 
