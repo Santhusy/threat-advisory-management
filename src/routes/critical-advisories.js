@@ -16,7 +16,7 @@ const DEFAULT_SUBSCRIPTIONS = [
 const REVIEWER_LABELS = {productOwner:'Product Owner',marketing:'Marketing',engineeringSPOCHead:'Engineering SPOC head',productHead:'Product head',legal:'Legal',onPremSender:'On-prem team / Tech Support'};
 const ALLOWED_STATUSES = [
   'Open', 'Impact assessment required', 'Under Investigation', 'Affected',
-  'Not Affected', 'Resolved (SaaS)', 'Resolved (Cloud)', 'Fix Available (On-premise)',
+  'Not Affected', 'Resolved (SaaS)', 'Resolved (Cloud)', 'Partially Resolved', 'Fix Available (On-premise)',
   'Customer action required (On-premise)', 'Not Applicable', 'Closed'
 ];
 const MILESTONES = [
@@ -259,7 +259,16 @@ function refreshCriticalCase(existing,advisory,{db,crypto,timeZone='Asia/Kolkata
       changed=true;
     }
   }
-  if(!Array.isArray(existing.deploymentTracks))existing.deploymentTracks=['SaaS','On-premise'].filter(scope=>(existing.products||[]).some(row=>(row.deployment==='Cloud'?'SaaS':row.deployment)===scope)).map(scope=>{const rows=(existing.products||[]).filter(row=>(row.deployment==='Cloud'?'SaaS':row.deployment)===scope);const teamIds=[...new Set(rows.map(row=>String(row.teamId||'')).filter(Boolean))];return {deployment:scope,teamId:teamIds.length===1?teamIds[0]:'',assignedTo:rows.find(row=>row.spocId)?.spocId||'',inventoryItemIds:rows.map(row=>row.inventoryItemId).filter(Boolean),products:rows.map(row=>({...row,deployment:scope})),impactStatus:'Suspected',status:'Under Investigation',affectedVersions:[...new Set(rows.map(row=>text(row.version)).filter(Boolean))].join(', '),fixedVersion:'',workaround:'',engineeringAssessment:'',updatedAt:now};});
+  if(!Array.isArray(existing.deploymentTracks))existing.deploymentTracks=[];
+  for(const scope of ['SaaS','On-premise']){
+    const rows=(existing.products||[]).filter(row=>(row.deployment==='Cloud'?'SaaS':row.deployment)===scope);if(!rows.length)continue;
+    let track=existing.deploymentTracks.find(row=>row.deployment===scope);
+    if(!track){const ids=[...new Set(rows.map(row=>String(row.teamId||'')).filter(Boolean))];track={deployment:scope,teamId:ids.length===1?ids[0]:'',assignedTo:rows.find(row=>row.spocId)?.spocId||'',inventoryItemIds:[],products:[],impactStatus:'Suspected',status:'Under Investigation',affectedVersions:'',fixedVersion:'',workaround:'',engineeringAssessment:'',updatedAt:now};existing.deploymentTracks.push(track);}
+    const known=new Set(track.inventoryItemIds||[]);for(const row of rows)if(row.inventoryItemId&&!known.has(row.inventoryItemId)){track.inventoryItemIds.push(row.inventoryItemId);track.products.push({...row,deployment:scope});known.add(row.inventoryItemId);}
+    if(!track.teamId){const ids=[...new Set(rows.map(row=>String(row.teamId||'')).filter(Boolean))];if(ids.length===1)track.teamId=ids[0];}
+    if(!track.assignedTo)track.assignedTo=rows.find(row=>row.spocId)?.spocId||'';
+    track.affectedVersions=track.affectedVersions||[...new Set(rows.map(row=>text(row.version)).filter(Boolean))].join(', ');
+  }
   if((existing.deployment||'Unknown')!==previousDeployment)changed=true;
   if(changed){existing.updatedAt=now;existing.events=existing.events||[];existing.events.unshift({id:crypto.randomUUID(),type:'Feed intelligence refreshed',message:'EPSS, KEV, exploitability or inventory matching was refreshed from threat feed data.',createdAt:now,actor:'System'});}
   return changed;
@@ -314,6 +323,15 @@ function makeAdvisoryDraft(item,status,payload,now){
  return {advisoryId:item.publicAdvisoryId,cve:item.cve,deploymentScope:scope,shortenedDescription:text(payload.shortenedDescription)||((item.component||'Component')+': '+text(payload.flawType||'security vulnerability')),status,severity:String(item.cvss)+' - Critical',products:text(payload.products)||product,issueDate:item.publication?.issueDate||playbookDate(item.t0At||item.createdAt||now,item.clockTimeZone),updatedOn:playbookDate(now,item.clockTimeZone),explanation:text(payload.explanation)||explanations[status],affectedProductsVersions:versions,fixedVersion,customerAction:text(payload.customerAction)||(status==='Resolved (Cloud)'?'None. No customer action required.':status==='Under Investigation'?'None at this time':status==='Not Affected'?'None.':status==='Affected'?'No customer action required at this time.':status==='Fix Available (On-premise)'?'Upgrade to '+fixedVersion+' as per the customer email sent.':'Upgrade the customer-managed component to '+fixedVersion+' as per the customer email sent.'),workaround:text(payload.workaround??item.workaround)||'None',reference:text(payload.reference)||'https://www.cve.org/CVERecord?id='+encodeURIComponent(item.cve)+' ; https://nvd.nist.gov/vuln/detail/'+encodeURIComponent(item.cve),contact:text(process.env.PUBLIC_ADVISORY_CONTACT)||'Configured security advisory contact',draftedAt:now,draftedBy:''};
 }
 function cloudFixMilestoneComplete(item){return Boolean(text(item.fixedVersionCloud))}
+function syncParentStatus(item){
+ const tracks=item.deploymentTracks||[];if(!tracks.length)return;
+ const states=tracks.map(track=>track.status||'Under Investigation');
+ if(states.every(status=>['Resolved','Not Affected'].includes(status)))item.status=states.every(status=>status==='Not Affected')?'Not Affected':'Resolved';
+ else if(states.some(status=>['Resolved','Not Affected'].includes(status)))item.status='Partially Resolved';
+ else if(states.some(status=>status==='Affected'))item.status='Affected';else item.status='Under Investigation';
+ if(tracks.some(track=>track.deployment==='SaaS'))item.saasStatus=tracks.find(track=>track.deployment==='SaaS')?.status||'Under Investigation';
+ if(tracks.some(track=>track.deployment==='On-premise'))item.onPremStatus=tracks.find(track=>track.deployment==='On-premise')?.status||'Under Investigation';
+}
 function approvalIsApproved(item,type,role){const a=type==='advisory'?item.publication?.approvals:item.onPremEmail?.approvals;return a?.[role]?.decision==='Approved'}
 function allApprovalsApproved(item,type){const roles=type==='advisory'?ADVISORY_REVIEWERS:EMAIL_REVIEWERS;return roles.every(role=>approvalIsApproved(item,type,role))}
 function priorApprovalsComplete(item,type,role){if(type!=='onprem-email')return true;const index=EMAIL_REVIEWERS.indexOf(role);return index<=0||EMAIL_REVIEWERS.slice(0,index).every(previous=>approvalIsApproved(item,type,previous))}
@@ -363,7 +381,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
   if (u.pathname === '/api/critical-advisories' && req.method === 'GET') {
     let migrated=false;
     for(const item of db.criticalAdvisories||[]){
-      if(!Array.isArray(item.deploymentTracks)){
+      if(!Array.isArray(item.deploymentTracks)||item.deploymentTracks.length===0){
         item.deploymentTracks=['SaaS','On-premise'].filter(scope=>(item.products||[]).some(row=>(row.deployment==='Cloud'?'SaaS':row.deployment)===scope)).map(scope=>{const rows=(item.products||[]).filter(row=>(row.deployment==='Cloud'?'SaaS':row.deployment)===scope);const teamIds=[...new Set(rows.map(row=>String(row.teamId||'')).filter(Boolean))];return {deployment:scope,teamId:teamIds.length===1?teamIds[0]:'',assignedTo:rows.find(row=>row.spocId)?.spocId||'',inventoryItemIds:rows.map(row=>row.inventoryItemId).filter(Boolean),products:rows.map(row=>({...row,deployment:scope})),impactStatus:'Suspected',status:'Under Investigation',affectedVersions:[...new Set(rows.map(row=>text(row.version)).filter(Boolean))].join(', '),fixedVersion:'',workaround:'',engineeringAssessment:'',updatedAt:item.updatedAt||new Date().toISOString()};});
         migrated=true;
       }
@@ -430,7 +448,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
       if(key==='status'&&!['Under Investigation','Affected','Not Affected','Mitigation in progress','Mitigated','Fix in progress','Fix available','Resolved','Customer action required'].includes(String(value)))return send(res,400,{error:'Invalid deployment track status.'});
       track[key]=typeof value==='string'?value.slice(0,4000):value;
     }
-    track.updatedAt=new Date().toISOString();item.updatedAt=track.updatedAt;item.events.unshift({id:crypto.randomUUID(),type:'Deployment track updated',message:scope+' track updated.',createdAt:item.updatedAt,actor:a.user.displayName||a.user.username||a.user.id});saveDb();return send(res,200,{ok:true,item});
+    track.updatedAt=new Date().toISOString();syncParentStatus(item);item.updatedAt=track.updatedAt;item.events.unshift({id:crypto.randomUUID(),type:'Deployment track updated',message:scope+' track updated.',createdAt:item.updatedAt,actor:a.user.displayName||a.user.username||a.user.id});saveDb();return send(res,200,{ok:true,item});
   }
   const actionMatch=u.pathname.match(/^\/api\/critical-advisories\/([^/]+)\/(.+)$/);
   if(actionMatch){
@@ -504,6 +522,8 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
       if(['On-premise','Both'].includes(scope))item.onPremStatus=item.publication.status;
     }
     if(['Resolved (Cloud)','Resolved (SaaS)'].includes(item.publication.status)){item.cloudStatus='Resolved (Cloud)';item.saasStatus='Resolved';const track=(item.deploymentTracks||[]).find(row=>row.deployment==='SaaS');if(track)track.status='Resolved';}
+    if(['Affected','Not Affected'].includes(item.publication.status)){const scope=item.publication.deploymentScope||item.deployment;for(const track of item.deploymentTracks||[])if(scope==='Both'||scope===track.deployment)track.status=item.publication.status;}
+    syncParentStatus(item);
     if(['Fix Available (On-premise)','Customer action required (On-premise)'].includes(item.publication.status))item.onPremStatus=item.publication.status;
     item.updatedAt=item.publication.publishedAt;item.events.unshift({id:crypto.randomUUID(),type:'Advisory published',message:item.publication.status+' · '+item.publicAdvisoryId,createdAt:item.updatedAt,actor:a.user.displayName||a.user.username||a.user.id});saveDb();return send(res,200,{ok:true,item});
    }
@@ -515,7 +535,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
     if(!item.onPremEmail)return send(res,409,{error:'Create the customer email draft first.'});
     if(!onPremEmailReadyToSend(item))return send(res,409,{error:'ART must complete the email review and four distinct assigned reviewers (Engineering SPOC head, Product head, Marketing and Legal) must approve the customer email.'});
     const payload=await body(req);if(payload.confirmSent!==true)return send(res,400,{error:'Confirm that the customer email was sent.'});
-    item.onPremEmail.sentAt=new Date().toISOString();item.onPremEmail.sentBy=a.user.displayName||a.user.username||a.user.id;item.onPremStatus=item.onPremComponentType==='customer-managed'?'Customer action required (On-premise)':'Fix Available (On-premise)';item.updatedAt=item.onPremEmail.sentAt;item.events.unshift({id:crypto.randomUUID(),type:'On-premise email sent',message:'Customer communication recorded as sent.',createdAt:item.updatedAt,actor:item.onPremEmail.sentBy});saveDb();return send(res,200,{ok:true,item});
+    item.onPremEmail.sentAt=new Date().toISOString();item.onPremEmail.sentBy=a.user.displayName||a.user.username||a.user.id;item.onPremStatus=item.onPremComponentType==='customer-managed'?'Customer action required (On-premise)':'Fix Available (On-premise)';const onPremTrack=(item.deploymentTracks||[]).find(track=>track.deployment==='On-premise');if(onPremTrack)onPremTrack.status=item.onPremComponentType==='customer-managed'?'Customer action required':'Fix available';syncParentStatus(item);item.updatedAt=item.onPremEmail.sentAt;item.events.unshift({id:crypto.randomUUID(),type:'On-premise email sent',message:'Customer communication recorded as sent.',createdAt:item.updatedAt,actor:item.onPremEmail.sentBy});saveDb();return send(res,200,{ok:true,item});
    }
   }
 
