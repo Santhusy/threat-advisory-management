@@ -521,7 +521,8 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
    // Preserve ownership behavior and re-analyze only components belonging to this product.
    for(const i of linkedItems)Object.assign(i,{product:p.name,teamId:p.teamId,spocId:p.spocId});
    const analysisJobs=linkedItems.length?await persistInventoryAndQueueImpact(linkedItems,'product-ownership-update'):(saveDb(),[]);
-   return send(res,200,{ok:true,product:p,analysisQueued:analysisJobs.length>0,analysisJobs});
+   const criticalAdvisorySync=discoverCriticalCases({db,crypto,user:{id:'system',displayName:'Product ownership synchronization'},timeZone:process.env.CRITICAL_ADVISORY_TIME_ZONE||'Asia/Kolkata'});if(criticalAdvisorySync.created||criticalAdvisorySync.updated)saveDb();
+   return send(res,200,{ok:true,product:p,analysisQueued:analysisJobs.length>0,analysisJobs,criticalAdvisorySync});
   }
   if(req.method==='DELETE'&&u.pathname.startsWith('/api/products/')){
    if(!requireRole(a,res,['admin']))return;
