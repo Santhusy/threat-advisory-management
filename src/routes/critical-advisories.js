@@ -88,8 +88,17 @@ function buildMilestones(clockStartAt,includeSaas=true,options={}) {
   return base;
 }
 
+function normalizeEpss(value) {
+  if(value===null||value===undefined||value==='')return null;
+  const raw=String(value).trim();
+  const percent=raw.endsWith('%');
+  let score=Number(percent?raw.slice(0,-1):raw);
+  if(!Number.isFinite(score)||score<0)return null;
+  if(percent||score>1)score/=100;
+  return score<=1?score:null;
+}
 function exploitabilitySignals(advisory={}) {
-  const epss = numberOrNull(advisory.epss ?? advisory.epssScore);
+  const epss = normalizeEpss(advisory.epss ?? advisory.epssScore);
   const kev = advisory.kev === true || advisory.isKev === true || advisory.inCisaKev === true || advisory.cisaKev === true;
   const vendorExploited = advisory.vendorExploited === true || advisory.exploitedInWild === true;
   const publicExploit = advisory.publicExploit === true || advisory.exploitAvailable === true;
@@ -409,5 +418,5 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
 
 module.exports = {
   CRITICAL_CVSS, MILESTONES, normalizeClockStart, resolveT0, buildMilestones, nextMondayAtNine,
-  exploitabilitySignals, inventoryMatches, createCriticalCase, discoverCriticalCases, makeAdvisoryDraft, approvalIsApproved, allApprovalsApproved, handleCriticalAdvisoryRoutes
+  normalizeEpss, exploitabilitySignals, inventoryMatches, createCriticalCase, discoverCriticalCases, makeAdvisoryDraft, approvalIsApproved, allApprovalsApproved, handleCriticalAdvisoryRoutes
 };
