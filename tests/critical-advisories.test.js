@@ -2,7 +2,7 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const crypto=require('node:crypto');
-const {createCriticalCase,discoverCriticalCases,normalizeClockStart,resolveT0,normalizeEpss,exploitabilitySignals,buildMilestones,nextMondayAtNine,nextPublicAdvisoryId,makeAdvisoryDraft,allApprovalsApproved,distinctEmailApprovers,onPremEmailReadyToSend,cloudFixMilestoneComplete,DEFAULT_SUBSCRIPTIONS}=require('../src/routes/critical-advisories');
+const {createCriticalCase,discoverCriticalCases,normalizeClockStart,resolveT0,normalizeEpss,exploitabilitySignals,buildMilestones,nextMondayAtNine,nextPublicAdvisoryId,makeAdvisoryDraft,allApprovalsApproved,distinctEmailApprovers,onPremEmailReadyToSend,cloudFixMilestoneComplete,inventoryMatches,DEFAULT_SUBSCRIPTIONS}=require('../src/routes/critical-advisories');
 
 test('critical case creation enforces CVSS 9.0 threshold and matches inventory',()=>{
  const db={inventory:[{id:'inv-1',product:'Console',component:'Node.js',version:'20.1',teamId:'team-a',spocId:'user-a'}],onPremInventory:[],criticalAdvisories:[]};
@@ -201,4 +201,11 @@ test('Cloud resolution uses the matching high- or low-exploitability fix milesto
  assert.equal(cloudFixMilestoneComplete({responsePath:'Standard response (P2 priority; no war room)',milestones:[{id:'low-exploitability-fix',status:'Completed'}]}),true);
  assert.equal(cloudFixMilestoneComplete({responsePath:'Full critical response',milestones:[{id:'low-exploitability-fix',status:'Completed'}]}),false);
  assert.equal(cloudFixMilestoneComplete({responsePath:'Full critical response',milestones:[{id:'saas-fix',status:'Completed'}]}),true);
+});
+
+
+test('critical advisory inventory mapping uses exact component names and exact aliases',()=>{
+ const db={inventory:[{id:'exact',component:'Node.js',componentAliases:['Node runtime']},{id:'partial',component:'Node.js runtime'}],onPremInventory:[]};
+ assert.deepEqual(inventoryMatches(db,{component:'Node.js'}).map(item=>item.id),['exact']);
+ assert.deepEqual(inventoryMatches(db,{component:'Node runtime'}).map(item=>item.id),['exact']);
 });
