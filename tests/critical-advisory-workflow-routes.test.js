@@ -82,3 +82,19 @@ test('public advisory draft fields can be edited without an approval or publish 
  assert.equal(item.publication?.published,undefined);
  assert.ok(item.events.some(event=>event.type==='Public advisory draft edited'));
 });
+
+test('legacy approval, publication and case-level email actions are retired',async()=>{
+ const item={id:'case-legacy',cve:'CVE-2026-55555',deploymentTracks:[{id:'onprem-a',deployment:'On-premise',teamId:'team-a',status:'Affected'}],events:[]};
+ const db={criticalAdvisories:[item]};
+ for(const [path,method] of [
+  ['/api/critical-advisories/case-legacy/approvals','POST'],
+  ['/api/critical-advisories/case-legacy/advisory/publish','POST'],
+  ['/api/critical-advisories/case-legacy/approver-assignments','PUT'],
+  ['/api/critical-advisories/case-legacy/onprem-email/draft','POST'],
+  ['/api/critical-advisories/case-legacy/onprem-email/art-check','POST'],
+  ['/api/critical-advisories/case-legacy/onprem-email/mark-sent','POST']
+ ]) {
+  const result=await harness({db,path,method,payload:{}});
+  assert.equal(result.status,410,path);
+ }
+});
