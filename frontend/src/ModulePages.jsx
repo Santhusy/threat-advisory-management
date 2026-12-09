@@ -2351,6 +2351,7 @@ function CriticalAdvisoryPage({ user }) {
           {key:'epss',label:'EPSS',render:item=>item.epss==null?'—':(Number(item.epss)*100).toFixed(1)+'%'},
           {key:'highExploitability',label:'Exploitability',render:item=><StatusTag value={item.highExploitability?'High':'Low'}/>},
           {key:'teamId',label:'Team',render:item=>teamName(item.teamId)},
+          {key:'assignedTo',label:'Assigned SPOC',render:item=>item.assignedToName||'Unassigned'},
           {key:'deployment',label:'Deployment'},
           {key:'cloudStatus',label:'Cloud status',render:item=>item.cloudStatus||'Not in scope'},
           {key:'onPremStatus',label:'On-premise status',render:item=>item.onPremStatus||'Not in scope'},
