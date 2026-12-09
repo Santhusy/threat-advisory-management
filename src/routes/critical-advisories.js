@@ -337,13 +337,13 @@ function eligibleInventoryItemIds(db={}) {
 }
 function isEligibleCriticalCase(item,db={}) {
   const eligibleIds=eligibleInventoryItemIds(db);
-  return (item.products||[]).some(row=>row.source==='inventory'&&row.inventoryItemId&&eligibleIds.has(String(row.inventoryItemId)));
+  return (item.products||[]).some(row=>row.source!=='manual'&&row.inventoryItemId&&eligibleIds.has(String(row.inventoryItemId)));
 }
 function visibleToUser(item, user, isCrossTeamUser, userTeamSet, teams=[], db={}) {
   if (isCrossTeamUser(user)) return true;
   const eligible=eligibleInventoryTeamIds(db);
   const allowed=new Set([...userTeamSet(user)].map(String).filter(teamId=>eligible.has(teamId)));
-  return (item.products||[]).some(row=>row.source==='inventory'&&row.inventoryItemId&&allowed.has(String(row.teamId||''))&&eligibleInventoryItemIds(db).has(String(row.inventoryItemId)));
+  return (item.products||[]).some(row=>row.source!=='manual'&&row.inventoryItemId&&allowed.has(String(row.teamId||''))&&eligibleInventoryItemIds(db).has(String(row.inventoryItemId)));
 }
 
 
