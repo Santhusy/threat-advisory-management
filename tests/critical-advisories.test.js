@@ -69,6 +69,24 @@ test('components without SaaS or On-premise inventory scope are excluded',()=>{
  assert.equal(result.unmatched,1);
 });
 
+test('None deployment inventory remains recorded but is excluded from Critical Advisory Management',()=>{
+ const db={inventory:[{id:'inv-none',component:'Exchange Server',deployment:'None',teamId:'team-general'}],onPremInventory:[],criticalAdvisories:[],advisories:[{cve:'CVE-2026-NONE',component:'Exchange Server',cvss:10}]};
+ assert.deepEqual(inventoryMatches(db,{component:'Exchange Server'}),[]);
+ const result=discoverCriticalCases({db,crypto});
+ assert.equal(result.created,0);
+ assert.equal(result.unmatched,1);
+ assert.equal(db.criticalAdvisories.length,0);
+});
+
+test('normal advisory discovery safely handles an empty inventory without creating critical cases',()=>{
+ const db={advisories:[{cve:'CVE-2026-EMPTY',component:'OpenSSL',cvss:10}],inventory:[],onPremInventory:[],criticalAdvisories:[]};
+ const result=discoverCriticalCases({db,crypto});
+ assert.equal(result.scanned,1);
+ assert.equal(result.created,0);
+ assert.equal(result.unmatched,1);
+ assert.equal(db.criticalAdvisories.length,0);
+});
+
 test('same CVE creates independent ownership tracks for multiple teams in one deployment',()=>{
  const db={inventory:[
   {id:'exchange-saas-it',component:'Exchange Server',deployment:'SaaS',teamId:'it',spocId:'it-spoc'},
