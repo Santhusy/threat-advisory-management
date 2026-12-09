@@ -2,7 +2,7 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const crypto=require('node:crypto');
-const {createCriticalCase,discoverCriticalCases,normalizeClockStart,resolveT0,normalizeEpss,exploitabilitySignals,buildMilestones,nextMondayAtNine,nextPublicAdvisoryId,makeAdvisoryDraft,allApprovalsApproved,distinctEmailApprovers,onPremEmailReadyToSend,DEFAULT_SUBSCRIPTIONS}=require('../src/routes/critical-advisories');
+const {createCriticalCase,discoverCriticalCases,normalizeClockStart,resolveT0,normalizeEpss,exploitabilitySignals,buildMilestones,nextMondayAtNine,nextPublicAdvisoryId,makeAdvisoryDraft,allApprovalsApproved,distinctEmailApprovers,onPremEmailReadyToSend,cloudFixMilestoneComplete,DEFAULT_SUBSCRIPTIONS}=require('../src/routes/critical-advisories');
 
 test('critical case creation enforces CVSS 9.0 threshold and matches inventory',()=>{
  const db={inventory:[{id:'inv-1',product:'Console',component:'Node.js',version:'20.1',teamId:'team-a',spocId:'user-a'}],onPremInventory:[],criticalAdvisories:[]};
@@ -195,4 +195,10 @@ test('On-premise customer email requires four distinct reviewers and ART review'
  assert.equal(onPremEmailReadyToSend({onPremEmail:{artCheckedAt:'2026-12-09T00:00:00Z',approvals},approvalAssignments:assignments}),true);
  assert.equal(distinctEmailApprovers({...assignments,legal:'u3'}),false);
  assert.equal(onPremEmailReadyToSend({onPremEmail:{approvals},approvalAssignments:assignments}),false);
+});
+
+test('Cloud resolution uses the matching high- or low-exploitability fix milestone',()=>{
+ assert.equal(cloudFixMilestoneComplete({responsePath:'Standard response (P2 priority; no war room)',milestones:[{id:'low-exploitability-fix',status:'Completed'}]}),true);
+ assert.equal(cloudFixMilestoneComplete({responsePath:'Full critical response',milestones:[{id:'low-exploitability-fix',status:'Completed'}]}),false);
+ assert.equal(cloudFixMilestoneComplete({responsePath:'Full critical response',milestones:[{id:'saas-fix',status:'Completed'}]}),true);
 });
