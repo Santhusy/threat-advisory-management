@@ -2310,7 +2310,7 @@ function CriticalAdvisoryPage({ user }) {
   const pendingAssessmentCount=items.filter(item=>['Impact assessment required','Under Investigation'].includes(item.status)).length;
   const onPremTracks=allTracks.filter(track=>track.deployment==='On-premise');
   const saasTracks=allTracks.filter(track=>track.deployment==='SaaS');
-  const pendingCommunicationCount=onPremTracks.reduce((count,track)=>count+(track.communicationPlaybook?.steps||[]).filter(step=>step.status!=='Completed').length||((track.communicationStatus==='Completed')?0:1),0);
+  const pendingCommunicationCount=onPremTracks.reduce((count,track)=>{const steps=track.communicationPlaybook?.steps||[];return count+(steps.length?steps.filter(step=>step.status!=='Completed').length:(track.communicationStatus==='Completed'?0:1));},0);
   const currentTeamIds=(user?.teamIds||[]).map(String);
   const myTracks=allTracks.filter(track=>String(track.assignedTo||'')===String(user?.id||'')||currentTeamIds.includes(String(track.teamId||'')));
   const myCases=new Set(myTracks.map(track=>track.caseId));
@@ -2347,6 +2347,7 @@ function CriticalAdvisoryPage({ user }) {
         <Field label="Affected versions"><input value={workflowForm.affectedVersions} onChange={event=>setWorkflowForm({...workflowForm,affectedVersions:event.target.value})}/></Field>
         <Field label="Fixed component version (if required)"><input value={workflowForm.fixedComponentVersion} onChange={event=>setWorkflowForm({...workflowForm,fixedComponentVersion:event.target.value})}/></Field><Field label="Fixed version"><input value={workflowForm.fixedVersion} onChange={event=>setWorkflowForm({...workflowForm,fixedVersion:event.target.value})}/></Field>
         <Field label="Workaround"><input value={workflowForm.workaround} onChange={event=>setWorkflowForm({...workflowForm,workaround:event.target.value})}/></Field>
+        {workflowTrack.deployment==='On-premise'&&<Field label="Remediation validation evidence (required before final resolution email)" wide><textarea rows={2} value={workflowForm.validationEvidence} onChange={event=>setWorkflowForm({...workflowForm,validationEvidence:event.target.value})}/></Field>}
         <div className="field-wide"><button type="button" className="primary-button" onClick={updateWorkflowStage}>Save deployment stage</button></div>
       </div>
       {workflowTrack.deployment==='On-premise'&&<section className="critical-communication-playbook">
