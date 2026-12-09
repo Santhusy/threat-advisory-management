@@ -222,11 +222,12 @@ function visibleToUser(item, user, isCrossTeamUser, userTeamSet) {
 }
 
 
-function publicProductLine(item){const rows=(item.products||[]).map(p=>[p.product,p.version,p.deployment].filter(Boolean).join(' '));return rows.length?[...new Set(rows)].join('; '):[item.affectedVersions,item.deployment].filter(Boolean).join(' ')}
+function publicProductLine(item,scope){const rows=(item.products||[]).filter(p=>scope==='Both'||!scope||p.deployment===scope).map(p=>[p.product,p.version,p.deployment].filter(Boolean).join(' '));return rows.length?[...new Set(rows)].join('; '):[item.affectedVersions,scope||item.deployment].filter(Boolean).join(' ')}
 function playbookDate(value){const d=new Date(value);if(Number.isNaN(d.getTime()))return '';return String(d.getUTCMonth()+1).padStart(2,'0')+'/'+String(d.getUTCDate()).padStart(2,'0')+'/'+d.getUTCFullYear()}
 function makeAdvisoryDraft(item,status,payload,now){
  if(!PUBLICATION_STATUSES.includes(status))throw new Error('Select a valid public advisory status.');
- const product=publicProductLine(item)||'Product under investigation',versions=text(payload.affectedProductsVersions||item.affectedVersions)||'Under investigation';
+ const scope=['Cloud','On-premise','Both'].includes(payload.deploymentScope)?payload.deploymentScope:item.deployment;
+ const product=publicProductLine(item,scope)||'Product under investigation',versions=text(payload.affectedProductsVersions||item.affectedVersions)||'Under investigation';
  const explanations={
  'Under Investigation':'A vulnerability has been reported in '+(item.component||'a component')+'. 42Gears is investigating whether '+product+' is affected. We will update this page once the impact is confirmed.',
  'Affected':(item.component||'The component')+' version '+versions+' used in '+product+' is affected. '+text(payload.impactSummary||'The impact is being assessed by the product and engineering teams.'),
@@ -235,7 +236,7 @@ function makeAdvisoryDraft(item,status,payload,now){
  'Fix Available (On-premise)':(item.component||'The affected component')+' in '+product+' versions '+versions+' is affected. A fixed version is available. Customers have been sent upgrade instructions by email.',
  'Customer action required (On-premise)':'The customer-managed component requires customer action. Please follow the upgrade instructions sent to on-premise customers.'
  };
- return {advisoryId:item.publicAdvisoryId,cve:item.cve,deploymentScope:['Cloud','On-premise','Both'].includes(payload.deploymentScope)?payload.deploymentScope:item.deployment,shortenedDescription:text(payload.shortenedDescription)||((item.component||'Component')+': '+text(payload.flawType||'security vulnerability')),status,severity:String(item.cvss)+' - Critical',products:text(payload.products)||product,issueDate:item.publication?.issueDate||playbookDate(item.createdAt||now),updatedOn:playbookDate(now),explanation:text(payload.explanation)||explanations[status],affectedProductsVersions:versions,fixedVersion:text(payload.fixedVersion||(status==='Resolved (Cloud)'?item.fixedVersionCloud:item.fixedVersionOnPrem)),customerAction:text(payload.customerAction)||(status==='Resolved (Cloud)'?'None. No customer action required.':status==='Under Investigation'?'None at this time':status==='Not Affected'?'None.':'Follow the published upgrade instructions.'),workaround:text(payload.workaround??item.workaround)||'None',reference:text(payload.reference)||'https://www.cve.org/CVERecord?id='+encodeURIComponent(item.cve)+' ; https://nvd.nist.gov/vuln/detail/'+encodeURIComponent(item.cve),contact:'security-advisories@42gears.com',draftedAt:now,draftedBy:''};
+ return {advisoryId:item.publicAdvisoryId,cve:item.cve,deploymentScope:scope,shortenedDescription:text(payload.shortenedDescription)||((item.component||'Component')+': '+text(payload.flawType||'security vulnerability')),status,severity:String(item.cvss)+' - Critical',products:text(payload.products)||product,issueDate:item.publication?.issueDate||playbookDate(item.createdAt||now),updatedOn:playbookDate(now),explanation:text(payload.explanation)||explanations[status],affectedProductsVersions:versions,fixedVersion:text(payload.fixedVersion||(status==='Resolved (Cloud)'?item.fixedVersionCloud:item.fixedVersionOnPrem)),customerAction:text(payload.customerAction)||(status==='Resolved (Cloud)'?'None. No customer action required.':status==='Under Investigation'?'None at this time':status==='Not Affected'?'None.':status==='Affected'?'No customer action required at this time.':status==='Fix Available (On-premise)'?'Upgrade to '+fixedVersion+' as per the customer email sent.':'Upgrade the customer-managed component to '+fixedVersion+' as per the customer email sent.'),workaround:text(payload.workaround??item.workaround)||'None',reference:text(payload.reference)||'https://www.cve.org/CVERecord?id='+encodeURIComponent(item.cve)+' ; https://nvd.nist.gov/vuln/detail/'+encodeURIComponent(item.cve),contact:'security-advisories@42gears.com',draftedAt:now,draftedBy:''};
 }
 function approvalIsApproved(item,type,role){const a=type==='advisory'?item.publication?.approvals:item.onPremEmail?.approvals;return a?.[role]?.decision==='Approved'}
 function allApprovalsApproved(item,type){const roles=type==='advisory'?ADVISORY_REVIEWERS:EMAIL_REVIEWERS;return roles.every(role=>approvalIsApproved(item,type,role))}
@@ -383,6 +384,8 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
         const value=payload[key];
         if (key==='status' && !ALLOWED_STATUSES.includes(String(value))) return send(res,400,{error:'Invalid critical advisory status.'});
         if (key==='teamId' && value && !teams.some(team=>String(team.id)===String(value))) return send(res,400,{error:'Selected team does not exist.'});
+        if (key==='deployment' && !['Cloud','On-premise','Both','Unknown'].includes(String(value))) return send(res,400,{error:'Invalid deployment scope.'});
+        if (key==='onPremComponentType' && !['bundled','customer-managed'].includes(String(value))) return send(res,400,{error:'Invalid On-premise component type.'});
         item[key]=typeof value==='string'?value.slice(0,key==='internalNotes'?10000:4000):value;
       }
       if (payload.onPremComponentType!==undefined && !['bundled','customer-managed'].includes(payload.onPremComponentType)) return send(res,400,{error:'On-premise component type must be bundled or customer-managed.'});
