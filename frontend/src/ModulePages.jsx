@@ -2242,7 +2242,7 @@ function CriticalAdvisoryPage({ user }) {
     const source=candidates.find(value=>typeof value==='string'&&/^https?:\/\//i.test(value));
     if(source)return source;
     const cve=String(item?.cve||item?.advisoryId||'').trim();
-    return /^CVE-\\d{4}-\\d{4,}$/i.test(cve)?'https://www.cve.org/CVERecord?id='+encodeURIComponent(cve):'';
+    return /^CVE-\d{4}-\d{4,}$/i.test(cve)?'https://www.cve.org/CVERecord?id='+encodeURIComponent(cve):'';
   }
   const selected=items.find(item=>item.id===selectedId)||null;
   // One dashboard row per component: retain the CVE with the highest numeric CVSS.
