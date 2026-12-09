@@ -2365,7 +2365,7 @@ function CriticalAdvisoryPage({ user }) {
               ? ['Affected','Confirmed used'].includes(workflowTrack.impactStatus)&&!['Resolved','Resolved (Cloud)','Resolved (SaaS)','Not Affected'].includes(workflowTrack.status)
               : index===1
                 ? priorComplete&&!!workflowTrack.fixedVersion&&['Affected','Confirmed used'].includes(workflowTrack.impactStatus)
-                : priorComplete&&['Resolved','Resolved (Cloud)','Resolved (SaaS)'].includes(workflowTrack.status)&&!!workflowTrack.fixedVersion&&!!workflowTrack.validationEvidence;
+                : priorComplete&&['Resolved','Resolved (Cloud)','Resolved (SaaS)'].includes(workflowTrack.status)&&!!workflowTrack.fixedVersion&&!!(workflowTrack.validationEvidence||workflowForm.validationEvidence);
             const status=step.status==='Completed'?'Completed':step.draft?'Draft Ready':ready?'Draft Required':'Not Started';
             return <button type="button" key={definition.id} className={'critical-playbook-step'+(selectedCommunicationStepId===definition.id?' active':'')} onClick={()=>{setSelectedCommunicationStepId(definition.id);setEmailDraft(step.draft||null);setWorkflowForm(value=>({...value,evidence:step.evidence||'',comments:step.comments||''}));setManualSendConfirmed(false);}}>
               <span className="critical-playbook-step-number">{index+1}</span><span className="critical-playbook-step-copy"><strong>{definition.label}</strong><small>{definition.hint}</small></span><StatusTag value={status}/>
