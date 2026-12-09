@@ -70,3 +70,15 @@ test('SaaS resolution does not close a parent advisory while On-premises remains
  assert.equal(item.saasStatus,'Resolved (Cloud)');
  assert.equal(item.onPremStatus,'Affected');
 });
+
+test('public advisory draft fields can be edited without an approval or publish action',async()=>{
+ const track={id:'On-premise::team-a',deployment:'On-premise',teamId:'team-a',impactStatus:'Affected',status:'Affected'};
+ const item={id:'case-4',cve:'CVE-2026-44444',component:'OpenSSL',cvss:9.8,deploymentTracks:[track],events:[],playbookAdvisoryDraft:{status:'Under Investigation',explanation:'Initial draft',customerAction:'None'}};
+ const db={criticalAdvisories:[item]};
+ const result=await harness({db,path:'/api/critical-advisories/case-4/workflow/public-draft',method:'PUT',payload:{deployment:'On-premise',teamId:'team-a',explanation:'Updated factual summary',customerAction:'Upgrade when fixed version is available'}});
+ assert.equal(result.status,200);
+ assert.equal(item.playbookAdvisoryDraft.explanation,'Updated factual summary');
+ assert.equal(item.playbookAdvisoryDraft.customerAction,'Upgrade when fixed version is available');
+ assert.equal(item.publication?.published,undefined);
+ assert.ok(item.events.some(event=>event.type==='Public advisory draft edited'));
+});
