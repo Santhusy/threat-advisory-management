@@ -449,7 +449,7 @@ function onPremEmailReadyToSend(item){return Boolean(item.onPremEmail?.artChecke
 
 async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,db,teams,crypto,saveDb,isCrossTeamUser,userTeamSet, users=[],sendApplicationEmail,smtpIsConfigured }) {
   // Normalize a trailing slash so reverse proxies cannot turn the collection route into a false 404.
-  const pathname=String(pathname||'/').replace(/\\/+$/, '')||'/';
+  const pathname=String(u.pathname||'/').replace(/\/+$/, '')||'/';
   const criticalPath=pathname.startsWith('/api/critical-advisories')||pathname.startsWith('/api/critical-advisory-settings');
   const adminAccess=isCrossTeamUser(a.user);
   const userHasCriticalAccess=[...userTeamSet(a.user)].some(teamId=>criticalAdvisoryTeamEntitled(teamId,teams));
