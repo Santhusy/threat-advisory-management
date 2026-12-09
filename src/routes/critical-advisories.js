@@ -377,6 +377,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
     const payload=await body(req);
     const teamId=text(payload.teamId);
     if (teamId && !teams.some(team => String(team.id) === teamId)) return send(res,400,{error:'Selected team does not exist.'});
+    if (payload.assignedTo && !users.some(person=>person.id===String(payload.assignedTo)&&person.active!==false)) return send(res,400,{error:'Selected SPOC is not an active user.'});
     const advisory={
       cve:payload.cve,component:payload.component,title:payload.title,cvss:payload.cvss,epss:payload.epss,
       kev:payload.kev===true,vendorExploited:payload.vendorExploited===true,publicExploit:payload.publicExploit===true,
@@ -518,6 +519,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
         if (key==='onPremStatus' && !['Not in scope','Under Investigation','Affected','Fix Available (On-premise)','Customer action required (On-premise)'].includes(String(value))) return send(res,400,{error:'Invalid On-premise status.'});
         if (key==='onPremStatus' && ['Fix Available (On-premise)','Customer action required (On-premise)'].includes(String(value)) && !item.onPremEmail?.sentAt) return send(res,409,{error:'The approved On-premise customer email must be sent before setting the final customer-facing status.'});
         if (key==='teamId' && value && !teams.some(team=>String(team.id)===String(value))) return send(res,400,{error:'Selected team does not exist.'});
+        if (key==='assignedTo' && value && !users.some(person=>person.id===String(value)&&person.active!==false)) return send(res,400,{error:'Selected SPOC is not an active user.'});
         if (key==='deployment' && !['Cloud','On-premise','Both','Unknown'].includes(String(value))) return send(res,400,{error:'Invalid deployment scope.'});
         if (key==='onPremComponentType' && !['bundled','customer-managed','unknown'].includes(String(value))) return send(res,400,{error:'On-premise component type must be bundled, customer-managed or not determined.'});
         if (key==='warRoomStatus' && !['Not required','Pending impact assessment','Required','Started','Closed'].includes(String(value))) return send(res,400,{error:'Invalid internal war room status.'});
