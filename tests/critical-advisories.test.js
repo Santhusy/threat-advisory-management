@@ -2,7 +2,8 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const crypto=require('node:crypto');
-const {createCriticalCase,discoverCriticalCases,normalizeClockStart,resolveT0,normalizeEpss,exploitabilitySignals,buildMilestones,nextMondayAtNine,nextPublicAdvisoryId,makeAdvisoryDraft,allApprovalsApproved,priorApprovalsComplete,distinctEmailApprovers,onPremEmailReadyToSend,cloudFixMilestoneComplete,inventoryMatches}=require('../src/routes/critical-advisories');
+const fs=require('node:fs');
+const {createCriticalCase,discoverCriticalCases,normalizeClockStart,resolveT0,normalizeEpss,exploitabilitySignals,buildMilestones,nextMondayAtNine,nextPublicAdvisoryId,makeAdvisoryDraft,allApprovalsApproved,priorApprovalsComplete,distinctEmailApprovers,onPremEmailReadyToSend,cloudFixMilestoneComplete,inventoryMatches,handleCriticalAdvisoryRoutes}=require('../src/routes/critical-advisories');
 
 test('critical case creation is inventory-driven regardless of CVSS score',()=>{
  const db={inventory:[{id:'inv-1',product:'Console',component:'Node.js',version:'20.1',deployment:'SaaS',teamId:'team-a',spocId:'user-a'}],onPremInventory:[],criticalAdvisories:[]};
@@ -350,4 +351,43 @@ test('inventory refresh synchronizes a changed SPOC within the same owning team'
  const db={inventory:[{id:'inv-spoc-sync',component:'OpenSSL',deployment:'SaaS',teamId:'team-a',spocId:'spoc-old'}],onPremInventory:[],criticalAdvisories:[],advisories:[]};const advisory={cve:'CVE-2026-SPOC-SYNC',component:'OpenSSL'};
  const created=createCriticalCase({advisory,db,crypto});db.inventory[0].spocId='spoc-new';db.advisories=[advisory];const refreshed=discoverCriticalCases({db,crypto});
  assert.equal(refreshed.updated,1);assert.equal(created.item.deploymentTracks[0].assignedTo,'spoc-new');assert.equal(created.item.deploymentTracks[0].products[0].spocId,'spoc-new');
+});
+
+
+test('critical advisory collection API accepts the canonical path and a trailing slash',async()=>{
+ const db={criticalAdvisories:[],inventory:[],onPremInventory:[]};
+ let response;
+ const handled=await handleCriticalAdvisoryRoutes({
+  req:{method:'GET'},res:{},u:{pathname:'/api/critical-advisories/'},a:{user:{id:'admin',role:'admin'}},
+  send:(_res,status,payload)=>{response={status,payload};return true;},
+  requireRole:()=>true,db,teams:[],users:[],crypto,
+  saveDb:()=>{},isCrossTeamUser:()=>true,userTeamSet:()=>new Set()
+ });
+ assert.equal(handled,true);
+ assert.equal(response.status,200);
+ assert.deepEqual(response.payload.items,[]);
+});
+
+
+test('critical advisory matching reuses normal impact scanner aliases for Both inventory',()=>{
+ const db={inventory:[{
+  id:'chrome-both',product:'Endpoint',component:'Google Chrome',deployment:'Both',
+  saasTeamId:'team-saas',saasSpocId:'spoc-saas',onPremTeamId:'team-onprem',onPremSpocId:'spoc-onprem'
+ }],onPremInventory:[],criticalAdvisories:[]};
+ const advisory={cve:'CVE-2026-CHROME-ALIAS',component:'Chrome',aliases:'Google Chrome',cvss:5.1};
+ assert.equal(inventoryMatches(db,advisory).length,2);
+ const result=createCriticalCase({advisory,db,crypto});
+ assert.equal(result.created,true);
+ assert.deepEqual(result.item.deploymentTracks.map(track=>track.deployment).sort(),['On-premise','SaaS']);
+ assert.equal(result.item.deploymentTracks.find(track=>track.deployment==='SaaS').teamId,'team-saas');
+ assert.equal(result.item.deploymentTracks.find(track=>track.deployment==='On-premise').teamId,'team-onprem');
+});
+
+test('feed refresh completion triggers discovery against the persisted normal advisory collection',()=>{
+ const source=fs.readFileSync('src/server.js','utf8');
+ const finishStart=source.indexOf('function finishFeedRefreshStatus');
+ const finishEnd=source.indexOf('\n',finishStart);
+ assert.ok(finishStart>=0&&finishEnd>finishStart,'feed refresh completion handler should exist');
+ assert.match(source.slice(finishStart,finishEnd),/synchronizeCriticalAdvisoriesFromFeed/);
+ assert.match(source,/function synchronizeCriticalAdvisoriesFromFeed/);
 });
