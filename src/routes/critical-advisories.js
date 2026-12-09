@@ -329,7 +329,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
     const timeZone=process.env.CRITICAL_ADVISORY_TIME_ZONE||'Asia/Kolkata',year=localParts(new Date(),timeZone).year;
     db.criticalAdvisorySettings=db.criticalAdvisorySettings||{lastIssuedNumberByYear:{}};
     db.criticalAdvisorySettings.lastIssuedNumberByYear=db.criticalAdvisorySettings.lastIssuedNumberByYear||{};
-    const prefix=(text(process.env.PUBLIC_ADVISORY_ID_PREFIX)||'ADV')+'-'+year+'-',used=(db.criticalAdvisories||[]).map(item=>String(item.publicAdvisoryId||'')).filter(id=>id.startsWith(prefix)).map(id=>Number(id.slice(prefix.length))).filter(Number.isFinite);
+    const prefix=(text(process.env.PUBLIC_ADVISORY_ID_PREFIX)||'42G')+'-'+year+'-',used=(db.criticalAdvisories||[]).map(item=>String(item.publicAdvisoryId||'')).filter(id=>id.startsWith(prefix)).map(id=>Number(id.slice(prefix.length))).filter(Number.isFinite);
     const sequenceConfirmed=Object.prototype.hasOwnProperty.call(db.criticalAdvisorySettings.lastIssuedNumberByYear,year);
     const lastIssuedNumber=sequenceConfirmed?Math.max(0,Number(db.criticalAdvisorySettings.lastIssuedNumberByYear[year])||0,...used):0;
     return send(res,200,{year,lastIssuedNumber,sequenceConfirmed,nextAdvisoryId:sequenceConfirmed?prefix+String(lastIssuedNumber+1).padStart(3,'0'):''});
@@ -338,7 +338,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
     if(!requireRole(a,res,['admin']))return true;
     const payload=await body(req),timeZone=process.env.CRITICAL_ADVISORY_TIME_ZONE||'Asia/Kolkata',year=localParts(new Date(),timeZone).year,value=Number(payload.lastIssuedNumber);
     if(!Number.isInteger(value)||value<0||value>9999)return send(res,400,{error:'Last issued advisory number must be an integer between 0 and 9999.'});
-    const prefix='42G-'+year+'-',used=(db.criticalAdvisories||[]).map(item=>String(item.publicAdvisoryId||'')).filter(id=>id.startsWith(prefix)).map(id=>Number(id.slice(prefix.length))).filter(Number.isFinite);
+    const prefix=(text(process.env.PUBLIC_ADVISORY_ID_PREFIX)||'42G')+'-'+year+'-',used=(db.criticalAdvisories||[]).map(item=>String(item.publicAdvisoryId||'')).filter(id=>id.startsWith(prefix)).map(id=>Number(id.slice(prefix.length))).filter(Number.isFinite);
     if(value<Math.max(0,...used))return send(res,409,{error:'The last issued number cannot be lower than an advisory ID already allocated in Threavise.'});
     db.criticalAdvisorySettings=db.criticalAdvisorySettings||{lastIssuedNumberByYear:{}};
     db.criticalAdvisorySettings.lastIssuedNumberByYear=db.criticalAdvisorySettings.lastIssuedNumberByYear||{};
