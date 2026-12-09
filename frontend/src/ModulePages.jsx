@@ -474,6 +474,8 @@ function ThreatIntelligencePage({ user, section = "feeds" }) {
   const [epss, setEpss] = useState(null);
   const [priorityRules, setPriorityRules] = useState({ critical: { cvss: 9 }, high: { cvss: 7 }, medium: { cvss: 4 }, low: { cvss: 0.1 }, epssThreshold: 0.1 });
   const [notifyPriorities, setNotifyPriorities] = useState(["Critical", "High"]);
+  const [priorityTab,setPriorityTab] = useState("general");
+  const [criticalRiskSettings,setCriticalRiskSettings] = useState({cvssThreshold:9,severity:"Critical"});
   const [feedConfig, setFeedConfig] = useState({ minCvss: 0, lookbackDays: 30, watchMin: 7, majorMin: 7, newsNeeded: 2, useKev: true, useEuvd: true, includeAllKev: false, autoPromote: false, autoScan: false, majorList: "", nvdApiKeyConfigured: false });
   const [nvdApiKey, setNvdApiKey] = useState("");
   const [rssText, setRssText] = useState("");
@@ -518,9 +520,10 @@ function ThreatIntelligencePage({ user, section = "feeds" }) {
         setSources(catalog?.sources || []);
         setFeedHistory(history?.items || []);
       } else if (isPriority && admin) {
-        const rules = await api("/api/priority-rules");
+        const [rules,criticalRisk] = await Promise.all([api("/api/priority-rules"),api("/api/critical-advisory-risk-prioritization")]);
         setPriorityRules(rules?.priorityRules || { critical: { cvss: 9 }, high: { cvss: 7 }, medium: { cvss: 4 }, low: { cvss: 0.1 }, epssThreshold: 0.1 });
         setNotifyPriorities(rules?.notifyPriorities || ["Critical", "High"]);
+        setCriticalRiskSettings(criticalRisk?.settings || {cvssThreshold:9,severity:"Critical"});
       }
     } catch (requestError) { setError(shortError(requestError)); }
     finally { setLoading(false); }
@@ -640,6 +643,15 @@ function ThreatIntelligencePage({ user, section = "feeds" }) {
     try {
       await api("/api/priority-rules", { method: "POST", body: { priorityRules, notifyPriorities } });
       setNotice("Risk prioritisation rules saved. Existing advisory and Impact Results priorities have been recalculated.");
+    } catch (requestError) { setError(shortError(requestError)); }
+    finally { setBusy(false); }
+  }
+  async function saveCriticalRiskSettings(event) {
+    event.preventDefault(); setBusy(true); setError(""); setNotice("");
+    try {
+      const result=await api("/api/critical-advisory-risk-prioritization",{method:"PUT",body:{cvssThreshold:Number(criticalRiskSettings.cvssThreshold)}});
+      setCriticalRiskSettings(result.settings || criticalRiskSettings);
+      setNotice("Critical Advisory Management risk prioritization settings saved. Existing cases are filtered using the new threshold.");
     } catch (requestError) { setError(shortError(requestError)); }
     finally { setBusy(false); }
   }
@@ -793,7 +805,21 @@ function ThreatIntelligencePage({ user, section = "feeds" }) {
         </Card>}
       </>}
 
-      {isPriority && admin && <Card title="Priority thresholds" description="CISA KEV always takes precedence and is classified Critical. EPSS at or above the configured threshold raises the priority of a vulnerability with exploitation likelihood evidence.">
+      {isPriority && admin && <div className="module-tabs legacy-module-tabs" role="tablist" aria-label="Risk prioritization settings">
+        <button className={priorityTab === "general" ? "active" : ""} onClick={() => setPriorityTab("general")} type="button" role="tab" aria-selected={priorityTab === "general"}>Risk Prioritization</button>
+        <button className={priorityTab === "critical-advisory" ? "active" : ""} onClick={() => setPriorityTab("critical-advisory")} type="button" role="tab" aria-selected={priorityTab === "critical-advisory"}>Critical Advisory Management Risk Prioritization</button>
+      </div>}
+      {isPriority && admin && priorityTab === "critical-advisory" && <Card title="Critical Advisory Management Risk Prioritization" description="Only advisories that meet both conditions are displayed in Critical Advisory Management. Other advisories remain in the threat advisory data and are not deleted.">
+        <form className="module-form" onSubmit={saveCriticalRiskSettings}>
+          <Field label="Minimum CVSS score">
+            <input type="number" min="0" max="10" step="0.1" required value={criticalRiskSettings.cvssThreshold} onChange={e=>setCriticalRiskSettings(value=>({...value,cvssThreshold:e.target.value}))}/>
+          </Field>
+          <Field label="Required reported severity"><input value="Critical" readOnly /></Field>
+          <div className="field-wide subtle-note">Eligibility rule: reported severity must be Critical AND CVSS must be greater than or equal to the configured threshold. Default threshold: 9.0. EPSS, KEV and exploitability indicators do not override this rule.</div>
+          <div className="field-wide module-form-actions"><button className="primary-button" type="submit" disabled={busy}>{busy ? "Saving…" : "Save Critical Advisory threshold"}</button></div>
+        </form>
+      </Card>}
+      {isPriority && admin && priorityTab === "general" && <Card title="Priority thresholds" description="CISA KEV always takes precedence and is classified Critical. EPSS at or above the configured threshold raises the priority of a vulnerability with exploitation likelihood evidence.">
         <form className="module-form" onSubmit={savePriorityRules}>
           {["critical", "high", "medium", "low"].map(level => <Field key={level} label={level[0].toUpperCase() + level.slice(1) + " CVSS threshold (0–10)"}>
             <input type="number" min="0" max="10" step="0.1" value={priorityRules[level]?.cvss ?? 0} onChange={e => setPriorityRules(value => ({ ...value, [level]: { cvss: Number(e.target.value) } }))} />

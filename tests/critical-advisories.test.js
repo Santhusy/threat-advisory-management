@@ -3,7 +3,26 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const crypto=require('node:crypto');
 const fs=require('node:fs');
-const {createCriticalCase,discoverCriticalCases,normalizeClockStart,resolveT0,normalizeEpss,exploitabilitySignals,buildMilestones,nextMondayAtNine,nextPublicAdvisoryId,makeAdvisoryDraft,allApprovalsApproved,priorApprovalsComplete,distinctEmailApprovers,onPremEmailReadyToSend,cloudFixMilestoneComplete,inventoryMatches,handleCriticalAdvisoryRoutes}=require('../src/routes/critical-advisories');
+const {createCriticalCase,discoverCriticalCases,normalizeClockStart,resolveT0,normalizeEpss,exploitabilitySignals,buildMilestones,nextMondayAtNine,nextPublicAdvisoryId,makeAdvisoryDraft,allApprovalsApproved,priorApprovalsComplete,distinctEmailApprovers,onPremEmailReadyToSend,cloudFixMilestoneComplete,inventoryMatches,isCriticalRiskEligible,handleCriticalAdvisoryRoutes}=require('../src/routes/critical-advisories');
+
+
+test('Critical Advisory Management requires reported Critical severity and CVSS at or above its configured threshold',()=>{
+ const settings={cvssThreshold:9,severity:'Critical'};
+ assert.equal(isCriticalRiskEligible({cvss:9,severity:'Critical'},settings),true);
+ assert.equal(isCriticalRiskEligible({cvss:9.8,reportedSeverity:'Critical',severity:'Critical'},settings),true);
+ assert.equal(isCriticalRiskEligible({cvss:8.9,severity:'Critical'},settings),false);
+ assert.equal(isCriticalRiskEligible({cvss:9.9,severity:'High'},settings),false);
+ assert.equal(isCriticalRiskEligible({cvss:10,severity:'Medium'},settings),false);
+ assert.equal(isCriticalRiskEligible({cvss:null,severity:'Critical'},settings),false);
+ assert.equal(isCriticalRiskEligible({cvss:9.2,severity:'Critical'},{cvssThreshold:9.5,severity:'Critical'}),false);
+});
+
+test('critical case stores source-reported severity separately from computed severity',()=>{
+ const db={inventory:[{id:'inv-severity',product:'Gateway',component:'OpenSSL',deployment:'SaaS',teamId:'team-a'}],onPremInventory:[],criticalAdvisories:[]};
+ const result=createCriticalCase({advisory:{cve:'CVE-2026-SEVERITY',component:'OpenSSL',cvss:9.4,severity:'Critical'},db,crypto});
+ assert.equal(result.item.severity,'Critical');
+ assert.equal(result.item.reportedSeverity,'Critical');
+});
 
 test('critical case creation is inventory-driven regardless of CVSS score',()=>{
  const db={inventory:[{id:'inv-1',product:'Console',component:'Node.js',version:'20.1',deployment:'SaaS',teamId:'team-a',spocId:'user-a'}],onPremInventory:[],criticalAdvisories:[]};

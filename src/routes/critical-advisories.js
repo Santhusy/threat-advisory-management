@@ -217,6 +217,7 @@ function createCriticalCase({ advisory={}, db={}, user={}, crypto, timeZone='Asi
     vendor:text(advisory.vendor || ''),
     cvss,
     severity:severityFromCvss(cvss,advisory.severity),
+    reportedSeverity:text(advisory.severity||severityFromCvss(cvss,advisory.severity)),
     epss:signals.epss,
     kev:signals.kev,
     vendorExploited:signals.vendorExploited,
@@ -267,6 +268,7 @@ function createCriticalCase({ advisory={}, db={}, user={}, crypto, timeZone='Asi
 function refreshCriticalCase(existing,advisory,{db,crypto,timeZone='Asia/Kolkata',now=new Date().toISOString()}={}) {
   let changed=false;
   const signals=exploitabilitySignals(advisory);
+  if(advisory.severity!==undefined&&advisory.severity!==null&&text(advisory.severity)){existing.reportedSeverity=text(advisory.severity);changed=true;}
   if(signals.epss!==null&&signals.epss!==existing.epss){existing.epss=signals.epss;changed=true;}
   const kevKeys=['kev','isKev','inCisaKev','cisaKev'];
   if(kevKeys.some(key=>Object.prototype.hasOwnProperty.call(advisory,key))&&existing.kev!==signals.kev){existing.kev=signals.kev;changed=true;}
@@ -391,6 +393,13 @@ function eligibleInventoryItemIds(db={}) {
   for(const item of db.onPremInventory||[])if(item.id&&text(item.teamId)&&inventoryDeploymentScopes(item,'onPremInventory').length)ids.add(String(item.id));
   return ids;
 }
+function isCriticalRiskEligible(item,settings={cvssThreshold:9,severity:'Critical'}) {
+  const score=numberOrNull(item?.cvss);
+  const threshold=Number(settings?.cvssThreshold??9);
+  const requiredSeverity=normalized(settings?.severity||'Critical');
+  const reportedSeverity=normalized(item?.reportedSeverity||item?.severity);
+  return score!==null&&Number.isFinite(threshold)&&score>=threshold&&reportedSeverity===requiredSeverity;
+}
 function isEligibleCriticalCase(item,db={}) {
   const eligibleIds=eligibleInventoryItemIds(db);
   return (item.products||[]).some(row=>row.source!=='manual'&&row.inventoryItemId&&eligibleIds.has(String(row.inventoryItemId)));
@@ -453,7 +462,7 @@ function onPremEmailReadyToSend(item){return Boolean(item.onPremEmail?.artChecke
 async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,db,teams,crypto,saveDb,isCrossTeamUser,userTeamSet, users=[],sendApplicationEmail,smtpIsConfigured }) {
   // Normalize a trailing slash so reverse proxies cannot turn the collection route into a false 404.
   const pathname=String(u.pathname||'/').replace(/\/+$/, '')||'/';
-  const criticalPath=pathname.startsWith('/api/critical-advisories')||pathname.startsWith('/api/critical-advisory-settings');
+  const criticalPath=pathname.startsWith('/api/critical-advisories')||pathname.startsWith('/api/critical-advisory-settings')||pathname.startsWith('/api/critical-advisory-risk-prioritization');
   const adminAccess=isCrossTeamUser(a.user);
   const userHasCriticalAccess=[...userTeamSet(a.user)].some(teamId=>criticalAdvisoryTeamEntitled(teamId,teams));
   if(criticalPath&&!adminAccess&&!userHasCriticalAccess)return send(res,403,{error:'Your team has not been granted Critical Advisory Management access. Contact an administrator.'});
@@ -469,6 +478,19 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
     const savedNumber=sequenceConfirmed?Number(db.criticalAdvisorySettings.lastIssuedNumberByYear[year])||0:0;
     const lastIssuedNumber=Math.max(0,savedNumber,...used);
     return send(res,200,{year,lastIssuedNumber,sequenceConfirmed,nextAdvisoryId:prefix+String(lastIssuedNumber+1).padStart(3,'0')});
+  }
+  if(pathname==='/api/critical-advisory-risk-prioritization'&&req.method==='GET'){
+    if(!requireRole(a,res,['admin']))return true;
+    db.criticalAdvisoryRiskPrioritization=db.criticalAdvisoryRiskPrioritization||{cvssThreshold:9,severity:'Critical'};
+    return send(res,200,{settings:{cvssThreshold:Number(db.criticalAdvisoryRiskPrioritization.cvssThreshold??9),severity:'Critical'}});
+  }
+  if(pathname==='/api/critical-advisory-risk-prioritization'&&req.method==='PUT'){
+    if(!requireRole(a,res,['admin']))return true;
+    const payload=await body(req),threshold=Number(payload.cvssThreshold);
+    if(!Number.isFinite(threshold)||threshold<0||threshold>10)return send(res,400,{error:'CVSS threshold must be between 0 and 10.'});
+    db.criticalAdvisoryRiskPrioritization={cvssThreshold:threshold,severity:'Critical'};
+    saveDb();
+    return send(res,200,{ok:true,settings:db.criticalAdvisoryRiskPrioritization});
   }
   if(pathname==='/api/critical-advisory-settings'&&req.method==='PUT'){
     if(!requireRole(a,res,['admin']))return true;
@@ -499,7 +521,9 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
     }
     if(migrated)saveDb();
     const crossTeam=isCrossTeamUser(a.user),allowed=new Set([...userTeamSet(a.user)].map(String).filter(teamId=>criticalAdvisoryTeamEntitled(teamId,teams)));
-    const items = (db.criticalAdvisories || []).filter(item => isEligibleCriticalCase(item,db) && visibleToUser(item,a.user,isCrossTeamUser,userTeamSet,teams,db)).map(item=>{
+    const riskConfig=db.criticalAdvisoryRiskPrioritization||{cvssThreshold:9,severity:'Critical'};
+    const threshold=Number(riskConfig.cvssThreshold??9);
+    const items = (db.criticalAdvisories || []).filter(item => isEligibleCriticalCase(item,db) && isCriticalRiskEligible(item,riskConfig) && visibleToUser(item,a.user,isCrossTeamUser,userTeamSet,teams,db)).map(item=>{
       if(crossTeam)return {...item,assignedToName:users.find(person=>person.id===item.assignedTo)?.displayName||users.find(person=>person.id===item.assignedTo)?.username||''};
       const tracks=(item.deploymentTracks||[]).filter(track=>allowed.has(String(track.teamId||'')));
       const inventoryProducts=(item.products||[]).filter(product=>allowed.has(String(product.teamId||'')));
@@ -536,7 +560,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
     if (teamId && !teams.some(team => String(team.id) === teamId)) return send(res,400,{error:'Selected team does not exist.'});
     if (payload.assignedTo && !users.some(person=>person.id===String(payload.assignedTo)&&person.active!==false)) return send(res,400,{error:'Selected SPOC is not an active user.'});
     const advisory={
-      cve:payload.cve,component:payload.component,title:payload.title,cvss:payload.cvss,epss:payload.epss,
+      cve:payload.cve,component:payload.component,title:payload.title,cvss:payload.cvss,severity:payload.severity,epss:payload.epss,
       kev:payload.kev===true,vendorExploited:payload.vendorExploited===true,publicExploit:payload.publicExploit===true,
       deployment:payload.deployment,onPremComponentType:payload.onPremComponentType,publishedAt:payload.publishedAt,reportedAt:payload.reportedAt
     };
@@ -791,5 +815,5 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
 
 module.exports = {
   CRITICAL_CVSS, MILESTONES, normalizeClockStart, resolveT0, buildMilestones, nextMondayAtNine, nextPublicAdvisoryId,
-  normalizeEpss, exploitabilitySignals, inventoryMatches, criticalAdvisoryTeamEntitled, trackOwnershipMutation, visibleToUser, createCriticalCase, discoverCriticalCases, refreshCriticalCase, makeAdvisoryDraft, approvalIsApproved, allApprovalsApproved, priorApprovalsComplete, distinctEmailApprovers, onPremEmailReadyToSend, cloudFixMilestoneComplete, handleCriticalAdvisoryRoutes
+  normalizeEpss, exploitabilitySignals, inventoryMatches, isCriticalRiskEligible, criticalAdvisoryTeamEntitled, trackOwnershipMutation, visibleToUser, createCriticalCase, discoverCriticalCases, refreshCriticalCase, makeAdvisoryDraft, approvalIsApproved, allApprovalsApproved, priorApprovalsComplete, distinctEmailApprovers, onPremEmailReadyToSend, cloudFixMilestoneComplete, handleCriticalAdvisoryRoutes
 };
