@@ -481,7 +481,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
     if(!bcc.length)return send(res,400,{error:'Add at least one on-premise customer email address in Bcc.'});
     if(bcc.length>500||bcc.some(email=>!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)))return send(res,400,{error:'Check the Bcc addresses. Maximum 500 valid email addresses are allowed.'});
     try{
-      await sendApplicationEmail('security-advisories@42gears.com',item.onPremEmail.subject,item.onPremEmail.body,{bcc});
+      await sendApplicationEmail('security-advisories@42gears.com',item.onPremEmail.subject,item.onPremEmail.body,{bcc,from:'security-advisories@42gears.com'});
       item.onPremEmail.sentAt=new Date().toISOString();item.onPremEmail.sentBy=a.user.displayName||a.user.username||a.user.id;item.onPremEmail.bccCount=bcc.length;item.onPremStatus=item.onPremComponentType==='customer-managed'?'Customer action required (On-premise)':'Fix Available (On-premise)';item.updatedAt=item.onPremEmail.sentAt;item.events.unshift({id:crypto.randomUUID(),type:'On-premise email sent',message:'Customer email sent via configured SMTP to '+bcc.length+' Bcc recipient(s).',createdAt:item.updatedAt,actor:item.onPremEmail.sentBy});saveDb();return send(res,200,{ok:true,item});
     }catch(error){return send(res,502,{error:'Customer email delivery failed: '+String(error.message||error).slice(0,300)});}
    }
