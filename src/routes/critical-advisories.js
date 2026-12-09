@@ -224,6 +224,7 @@ function refreshCriticalCase(existing,advisory,{db,crypto,timeZone='Asia/Kolkata
   const nowHigh=wasHigh||signals.high;
   if(existing.highExploitability!==nowHigh){existing.highExploitability=nowHigh;changed=true;}
   existing.exploitabilityReason=[existing.kev?'CISA KEV':null,existing.epss!==null&&existing.epss>=0.1?'EPSS ≥ 10%':null,existing.vendorExploited?'Vendor-confirmed exploitation':null,existing.publicExploit?'Public exploit available':null].filter(Boolean);
+  const previousDeployment=existing.deployment||'Unknown';
   const matches=inventoryMatches(db,advisory),known=new Set((existing.products||[]).map(item=>String(item.inventoryItemId||'')));
   for(const match of matches){
     const id=String(match.id||'');
@@ -234,15 +235,28 @@ function refreshCriticalCase(existing,advisory,{db,crypto,timeZone='Asia/Kolkata
     if(match.spocId&&!existing.assignedTo)existing.assignedTo=match.spocId;
     known.add(id);changed=true;
   }
-  if(!wasHigh&&nowHigh&&existing.impactStatus!=='Not used'){
-    const deployment=existing.deployment||((existing.products||[]).some(p=>p.deployment==='Cloud')&&(existing.products||[]).some(p=>p.deployment==='On-premise')?'Both':(existing.products||[]).some(p=>p.deployment==='Cloud')?'Cloud':(existing.products||[]).some(p=>p.deployment==='On-premise')?'On-premise':'Unknown');
-    const generated=buildMilestones(existing.clockStartAt,deployment==='Cloud'||deployment==='Both',{deployment,highExploitability:true,onPremComponentType:existing.onPremComponentType||'unknown',timeZone:existing.clockTimeZone||timeZone});
+  const deploymentSet=new Set((existing.products||[]).map(product=>product.deployment).filter(value=>value==='Cloud'||value==='On-premise'));
+  const inferredDeployment=deploymentSet.size===2?'Both':deploymentSet.size===1?[...deploymentSet][0]:'Unknown';
+  if(inferredDeployment!=='Unknown'&&inferredDeployment!==previousDeployment){
+    existing.deployment=previousDeployment==='Unknown'||previousDeployment===inferredDeployment||inferredDeployment==='Both'?inferredDeployment:previousDeployment;
+    if(existing.deployment!==previousDeployment){
+      if(['Cloud','Both'].includes(existing.deployment)&&(!existing.cloudStatus||existing.cloudStatus==='Not in scope'))existing.cloudStatus='Under Investigation';
+      if(['On-premise','Both'].includes(existing.deployment)&&(!existing.onPremStatus||existing.onPremStatus==='Not in scope'))existing.onPremStatus='Under Investigation';
+      changed=true;
+    }
+  }
+  const deploymentChanged=(existing.deployment||'Unknown')!==previousDeployment;
+  if((!wasHigh&&nowHigh||deploymentChanged)&&existing.impactStatus!=='Not used'){
+    const deployment=existing.deployment||inferredDeployment||'Unknown';
+    const generated=buildMilestones(existing.clockStartAt,deployment==='Cloud'||deployment==='Both',{deployment,highExploitability:nowHigh,onPremComponentType:existing.onPremComponentType||'unknown',timeZone:existing.clockTimeZone||timeZone});
     const prior=new Map((existing.milestones||[]).map(step=>[step.id,step]));
     const activeIds=new Set(generated.map(step=>step.id));
     existing.milestones=generated.map(step=>prior.has(step.id)?{...step,...prior.get(step.id)}:step).concat((existing.milestones||[]).filter(step=>!activeIds.has(step.id)).map(step=>({...step,status:'Not applicable'})));
-    existing.responsePath=matches.length?'Full critical response':'High exploitability - impact unclear';
-    existing.events=existing.events||[];
-    existing.events.unshift({id:crypto.randomUUID(),type:'Exploitability escalated',message:'Exploitability became high based on updated KEV / EPSS / exploit intelligence. Full critical response path activated.',createdAt:now,actor:'System'});
+    if(!wasHigh&&nowHigh){
+      existing.responsePath=matches.length||existing.products?.length?'Full critical response':'High exploitability - impact unclear';
+      existing.events=existing.events||[];
+      existing.events.unshift({id:crypto.randomUUID(),type:'Exploitability escalated',message:'Exploitability became high based on updated KEV / EPSS / exploit intelligence. Full critical response path activated.',createdAt:now,actor:'System'});
+    }
     changed=true;
   }
   if(changed){existing.updatedAt=now;existing.events=existing.events||[];existing.events.unshift({id:crypto.randomUUID(),type:'Feed intelligence refreshed',message:'EPSS, KEV, exploitability or inventory matching was refreshed from threat feed data.',createdAt:now,actor:'System'});}
