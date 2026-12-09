@@ -71,7 +71,7 @@ test('backend remains split into focused modules and has a stable process entry 
     'src/auth/passwords.js', 'src/auth/cookies.js', 'src/domain/versioning.js',
     'src/http/csv.js', 'src/http/http-utils.js', 'src/integrations/advisory-parsers.js',
     'src/routes/authentication.js', 'src/routes/feeds.js', 'src/routes/reports.js',
-    'src/routes/inventory.js', 'src/routes/remediation.js', 'src/services/feed-ingestion.js',
+    'src/routes/inventory.js', 'src/routes/remediation.js', 'src/routes/critical-advisories.js', 'src/services/feed-ingestion.js',
     'src/services/impact-scanner.js', 'src/services/inventory-impact-worker.js',
     'src/services/reporting.js', 'src/storage/postgres-state-store.js',
     'src/storage/relational-workspace-store.js'
