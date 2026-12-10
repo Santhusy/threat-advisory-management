@@ -766,7 +766,8 @@ function DashboardPage({ user, onNavigate }) {
             <span className="legacy-updated-label">{latestComponentGroups.length} component(s) · {latestFindings.length} CVE finding(s)</span>
           </div>
           {latestFindings.length ? <div className="table-scroll"><table className="legacy-table"><thead><tr><th>CVE</th><th>Component</th><th>Product</th><th>Reported date</th><th>Severity</th><th>Verdict</th><th>Team</th><th>Action status</th><th>Latest comment</th><th>Updated</th><th>Audit history</th></tr></thead><tbody>
-            {latestComponentGroups.map(group => {\n              const row = group.latest;
+            {latestComponentGroups.map(group => {
+              const row = group.latest;
               const expanded = expandedFindingId === row.id;
               const history = historyByFinding[row.id] || [];
               return <Fragment key={row.id}>
