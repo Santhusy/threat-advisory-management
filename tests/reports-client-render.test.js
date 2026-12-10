@@ -13,11 +13,11 @@ test('React Reports renders security posture, inventory health and vulnerability
   for (const marker of [
     'Security Posture', 'Inventory Health', 'Vulnerability Trend Analysis',
     'Current year', 'Monthly', 'Quarterly', 'Yearly', 'Custom date range',
-    'Last 12 months', 'Severity distribution', 'Findings by team',
-    'Findings by product', 'Missing inventory information',
+    'Last 12 months', 'Component severity distribution', 'Components by team',
+    'Components by product', 'Missing inventory information',
     'Download CSV', 'Export Excel', 'Print / Save PDF'
   ]) assert.ok(reports.includes(marker), 'Missing React report feature: ' + marker);
-  assert.ok(reports.includes('api("/api/reports/data"'));
+  assert.ok(reports.includes('api("/api/reports/generate"'));
   assert.ok(reports.includes('window.print()'));
 });
 
