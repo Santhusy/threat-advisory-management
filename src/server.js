@@ -733,6 +733,8 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
     )||advisories.find(item=>String(item.cve||item.advisoryId||'').trim().toUpperCase()===cve);
     return {
      id:row.id,cve:row.cve||row.advisoryId||'',advisoryId:row.advisoryId||'',
+     inventoryItemId:row.inventoryItemId||row.inventoryId||row.inventoryComponentId||'',
+     productId:row.productId||row.productMasterId||'',deployment:row.deployment||row.scope||'',
      component:row.component||'',product:row.product||'',severity:row.severity||advisory?.severity||'',
      publishedDate:row.publishedDate||row.reportedDate||advisory?.publishedDate||advisory?.publishedAt||advisory?.reportedDate||'',
      reportedDate:row.reportedDate||row.publishedDate||advisory?.reportedDate||advisory?.publishedDate||advisory?.publishedAt||'',
@@ -813,12 +815,44 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
     row.priority=watchPriority(row);
     if(row.priority)candidates.push(row);
    });
+   // The watchlist is a CVE register: one row per CVE, even when the same
+   // vulnerability is linked to multiple component descriptions or products.
+   // Preserve every associated match on the aggregate row instead of dropping it.
    const uniqueWatch=new Map();
+   const candidateStrength=row=>[
+    row.priority==='Critical'?2:1,
+    numeric(row.cvss)?Number(row.cvss):-1,
+    numeric(row.epss)?Number(row.epss):-1
+   ];
+   const stronger=(left,right)=>{
+    const a=candidateStrength(left),b=candidateStrength(right);
+    for(let index=0;index<a.length;index++){if(a[index]!==b[index])return a[index]>b[index]}
+    return false;
+   };
    candidates.forEach(row=>{
-    const key=watchKey(row)+'|'+String(row.product||'—').toLowerCase();
-    if(key&&!uniqueWatch.has(key))uniqueWatch.set(key,row);
+    const cve=String(row.cve||row.advisoryId||'').trim().toUpperCase();
+    const key=cve||'record:'+String(row.id||uniqueWatch.size);
+    let aggregate=uniqueWatch.get(key);
+    if(!aggregate){
+     aggregate={...row,componentMatches:[],productMatches:[],inventoryMatches:[]};
+     uniqueWatch.set(key,aggregate);
+    }else if(stronger(row,aggregate)){
+     const matches={componentMatches:aggregate.componentMatches,productMatches:aggregate.productMatches,inventoryMatches:aggregate.inventoryMatches};
+     Object.assign(aggregate,row,matches);
+    }
+    const add=(field,value)=>{
+     const label=String(value||'').trim();
+     if(label&&!aggregate[field].some(item=>item.toLowerCase()===label.toLowerCase()))aggregate[field].push(label);
+    };
+    add('componentMatches',row.component);
+    add('productMatches',row.product);
+    add('inventoryMatches',row.inventoryItemId||row.inventoryId||row.inventoryComponentId);
    });
-   const highRisk=[...uniqueWatch.values()].sort((left,right)=>{
+   const highRisk=[...uniqueWatch.values()].map(row=>({
+    ...row,
+    componentMatches:row.componentMatches.sort((a,b)=>a.localeCompare(b)),
+    productMatches:row.productMatches.sort((a,b)=>a.localeCompare(b))
+   })).sort((left,right)=>{
     const priority=(left.priority==='Critical'?0:1)-(right.priority==='Critical'?0:1);
     if(priority)return priority;
     const lc=numeric(left.cvss)?Number(left.cvss):-1,rc=numeric(right.cvss)?Number(right.cvss):-1;
