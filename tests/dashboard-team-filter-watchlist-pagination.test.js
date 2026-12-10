@@ -71,7 +71,9 @@ test('Dashboard includes a distinct N/A components KPI counted by unique invento
   assert.ok(server.includes("String(row.status||'').trim().toUpperCase()==='N/A'"));
   assert.ok(server.includes(".map(row=>'inventory:'+String(row.inventoryItemId).trim())"));
   assert.ok(server.includes('Historical/orphaned results remain available in Impact Results'));
-  assert.ok(server.includes("if(status.trim().toUpperCase()==='N/A')"));
+  assert.ok(server.includes('const latestResultByInventory=new Map()'));
+  assert.ok(server.includes('for(const [inventoryId,row] of latestResultByInventory)'),
+    'remediation distribution must use one latest status per current inventory component');
   assert.ok(server.includes('if(!inventoryId||!currentInventoryIds.has(inventoryId))continue;'),
     'remediation distribution must exclude historical/orphaned N/A results');
 });
@@ -143,7 +145,8 @@ test('Dashboard groups CVE findings by inventory component and retains an expand
 test('Impact Results defaults to component groups and retains individual CVE management view', () => {
   const modules = readFrontendSource();
   assert.ok(modules.includes('const [showIndividualFindings, setShowIndividualFindings] = useState(false)'));
-  assert.ok(modules.includes('const displayedFindings = showIndividualFindings ? result.items : componentGroups.map(group => group.latest)'));
+  assert.ok(modules.includes('const displayedFindings = showIndividualFindings ? result.items : componentGroups.map(group => ({'));
+  assert.ok(modules.includes('status: group.latestUpdated?.status || group.latest?.status || "Open"'));
   assert.ok(modules.includes('Group by component'));
   assert.ok(modules.includes('Show individual CVEs'));
   assert.ok(modules.includes('componentGroups.find(group => group.latest.id === row.id).rows.map(item =>'));
