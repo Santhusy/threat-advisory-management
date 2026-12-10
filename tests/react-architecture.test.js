@@ -67,6 +67,17 @@ test('React Impact Results restores legacy finding fields, actions, filters and 
   assert.ok(styles.includes('.impact-detail-dialog'));
 });
 
+test('Critical Advisory Management navigation requires the server-confirmed global enable flag', () => {
+  const app = read('frontend/src/App.jsx');
+  const loginStart = app.indexOf('const handleLogin = useCallback');
+  const loginEnd = app.indexOf('const handleLogout', loginStart);
+  const login = app.slice(loginStart, loginEnd);
+  assert.ok(login.includes('const identity = await api("/api/me")'));
+  assert.ok(login.includes('setUser(identity.user)'));
+  assert.ok(app.includes('user?.criticalAdvisoryModuleEnabled === true'));
+  assert.equal(app.includes('user?.criticalAdvisoryModuleEnabled !== false'), false);
+});
+
 test('React modules share the Threavise workspace design system', () => {
   const styles = read('frontend/src/styles.css');
   assert.ok(styles.includes('font-family:"Segoe UI",Arial,sans-serif;'));
