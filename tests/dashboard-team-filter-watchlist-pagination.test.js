@@ -130,3 +130,21 @@ test('remediation status distribution counts unique current inventory components
   assert.ok(app.includes('(row.componentKeys || []).forEach(key => componentKeys.add(key))'));
   assert.ok(app.includes('unique current inventory components by action status'));
 });
+
+
+test('Dashboard groups CVE findings by inventory component and retains an expandable CVE list', () => {
+  const app = readFrontendSource();
+  assert.ok(app.includes('function groupFindingsByComponent(rows)'));
+  assert.ok(app.includes('latestComponentGroups.map(group =>'));
+  assert.ok(app.includes('group.cveCount > 1'));
+  assert.ok(app.includes('older CVEs remain expandable'));
+});
+
+test('Impact Results defaults to component groups and retains individual CVE management view', () => {
+  const modules = require('./helpers/application-source').read('frontend/src/ModulePages.jsx');
+  assert.ok(modules.includes('const [showIndividualFindings, setShowIndividualFindings] = useState(false)'));
+  assert.ok(modules.includes('const displayedFindings = showIndividualFindings ? result.items : componentGroups.map(group => group.latest)'));
+  assert.ok(modules.includes('Group by component'));
+  assert.ok(modules.includes('Show individual CVEs'));
+  assert.ok(modules.includes('componentGroups.find(group => group.latest.id === row.id).rows.map(item =>'));
+});
