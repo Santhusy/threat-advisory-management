@@ -1458,7 +1458,24 @@ function ReportsPage({ user }) {
     catch (requestError) { setError(shortError(requestError)); }
     finally { setLoading(false); }
   }, []);
-  const rawRows = data?.results || [];
+  const today = dateInput(new Date());
+  const dateRange = (() => {
+    if (period === "current-year") return { from: today.slice(0, 4) + "-01-01", to: today };
+    if (period === "previous-year") {
+      const year = new Date().getFullYear() - 1;
+      return { from: year + "-01-01", to: year + "-12-31" };
+    }
+    if (period === "custom") return { from: customFrom, to: customTo || today };
+    const count = Math.max(1, Number(period) || 12);
+    const first = new Date(); first.setDate(1); first.setMonth(first.getMonth() - count + 1);
+    return { from: dateInput(first), to: today };
+  })();
+  const validRange = !!dateRange.from && !!dateRange.to && dateRange.from <= dateRange.to;
+  const rawRows = (data?.results || []).filter(row => {
+    const rawDate = row.publishedDate || row.reportedDate || row.identifiedAt || row.createdAt || row.firstSeenAt;
+    const reported = rawDate ? dateInput(new Date(rawDate)) : "";
+    return reported && reported >= dateRange.from && reported <= dateRange.to;
+  });
   const inventory = [...(data?.inventory || []), ...(data?.onPremInventory || [])];
   const snapshots = (data?.snapshots || []).slice().sort((a, b) => String(a.date).localeCompare(String(b.date)));
   const auditLog = data?.auditLog || [];
@@ -1661,19 +1678,6 @@ function ReportsPage({ user }) {
   const criticalInternetFacingAssets = inventory.filter(row => (row.internetFacing === true || /^(true|yes|1)$/i.test(String(row.internetFacing || ""))) && /critical|tier\\s*1/i.test(String(row.assetCriticality || ""))).length;
   const exposureUnknown = inventory.filter(row => row.internetFacing === undefined || row.internetFacing === null || row.internetFacing === "").length;
 
-  const today = dateInput(new Date());
-  const dateRange = (() => {
-    if (period === "current-year") return { from: today.slice(0, 4) + "-01-01", to: today };
-    if (period === "previous-year") {
-      const year = new Date().getFullYear() - 1;
-      return { from: year + "-01-01", to: year + "-12-31" };
-    }
-    if (period === "custom") return { from: customFrom, to: customTo || today };
-    const count = Math.max(1, Number(period) || 12);
-    const first = new Date(); first.setDate(1); first.setMonth(first.getMonth() - count + 1);
-    return { from: dateInput(first), to: today };
-  })();
-  const validRange = !!dateRange.from && !!dateRange.to && dateRange.from <= dateRange.to;
   const buckets = (() => {
     if (!validRange) return [];
     const from = new Date(dateRange.from + "T00:00:00");
