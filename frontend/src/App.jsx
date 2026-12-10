@@ -794,7 +794,7 @@ function DashboardPage({ user, onNavigate }) {
                       {group.rows.map(item => <li key={item.id}><span>{item.cve || item.advisoryId || "Advisory"} · {item.publishedDate || item.reportedDate ? formatDate(item.publishedDate || item.reportedDate).split(",")[0] : "date unavailable"} · {item.severity || "Unrated"}</span><small>{item.status || "Open"} · {item.verdict || "Unknown"}</small></li>)}
                     </ul></details>}
                   </td><td>{row.product || "—"}</td><td>{row.publishedDate || row.reportedDate ? formatDate(row.publishedDate || row.reportedDate).split(",")[0] : "—"}</td><td>{row.severity || "—"}</td><td><StatusPill value={row.verdict} /></td><td>{row.teamName || teamName(row.teamId)}</td>
-                  <td><StatusPill value={row.status || "Open"} /></td><td>{latestUpdate.notes || "—"}</td><td>{formatDate(latestUpdate.remediationUpdatedAt || latestUpdate.updatedAt)}</td>
+                  <td><StatusPill value={latestUpdate.status || "Open"} /></td><td>{latestUpdate.notes || "—"}</td><td>{formatDate(latestUpdate.remediationUpdatedAt || latestUpdate.updatedAt)}</td>
                   <td><button className="legacy-link-button" type="button" aria-expanded={expanded} onClick={() => toggleFindingHistory(row)}>{expanded ? "Hide history" : "View history"}</button></td>
                 </tr>
                 {expanded && <tr key={row.id + "-audit"} className="legacy-history-row"><td colSpan={11}>
