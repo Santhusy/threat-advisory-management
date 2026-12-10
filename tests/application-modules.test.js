@@ -132,6 +132,41 @@ test('report payload resolves missing finding team from its linked inventory com
   assert.equal(payload.results[0].inventoryItemId, 'inventory-a');
 });
 
+test('reports resolve legacy findings through matched inventory component and product ownership', () => {
+  const payload = buildReportsPayload({
+    results: [
+      { id: 'legacy-finding', cve: 'CVE-2026-12345', component: 'Chromium advisory label', matched: 'Google Chrome', product: 'IT-INFRA', status: 'Open', verdict: 'IMPACTED' }
+    ],
+    inventory: [{ id: 'inventory-legacy', product: 'IT-INFRA', component: 'Google Chrome', teamId: '' }],
+    onPremInventory: [],
+    products: [{ id: 'product-it-infra', name: 'IT-INFRA', teamId: 'team-infra' }],
+    teams: [{ id: 'team-infra', name: 'IT-INFRA Team' }],
+    advisories: [],
+    auditLog: [],
+    reportSnapshots: []
+  }, '', { role: 'admin' });
+  assert.equal(payload.results.length, 1);
+  assert.equal(payload.results[0].inventoryItemId, 'inventory-legacy');
+  assert.equal(payload.results[0].component, 'Google Chrome');
+  assert.equal(payload.results[0].teamId, 'team-infra');
+  assert.equal(payload.results[0].teamName, 'IT-INFRA Team');
+});
+
+test('reports retain explicit inventory team ownership ahead of product team fallback', () => {
+  const payload = buildReportsPayload({
+    results: [
+      { id: 'finding', inventoryItemId: 'inventory-a', product: 'IT-INFRA', status: 'Open', verdict: 'IMPACTED' }
+    ],
+    inventory: [{ id: 'inventory-a', product: 'IT-INFRA', component: 'Google Chrome', teamId: 'team-inventory' }],
+    onPremInventory: [],
+    products: [{ id: 'product-a', name: 'IT-INFRA', teamId: 'team-product' }],
+    teams: [{ id: 'team-inventory', name: 'Inventory Team' }, { id: 'team-product', name: 'Product Team' }],
+    advisories: [], auditLog: [], reportSnapshots: []
+  }, '', { role: 'admin' });
+  assert.equal(payload.results[0].teamId, 'team-inventory');
+  assert.equal(payload.results[0].teamName, 'Inventory Team');
+});
+
 test('report snapshot is recorded only by the explicit generate action', async () => {
   let snapshots = 0;
   let response;
