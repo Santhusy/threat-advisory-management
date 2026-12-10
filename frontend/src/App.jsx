@@ -547,10 +547,10 @@ function DashboardPage({ user, onNavigate }) {
     finally { setScanBusy(false); }
   }
 
-  async function toggleFindingHistory(group) {
-    const row = group?.latest;
+  async function toggleFindingHistory(row) {
+    const group = latestComponentGroups.find(item => item.latest?.id === row?.id);
     const findingId = row?.id;
-    if (!findingId) return;
+    if (!findingId || !group) return;
     if (expandedFindingId === findingId) {
       setExpandedFindingId("");
       return;
@@ -795,7 +795,7 @@ function DashboardPage({ user, onNavigate }) {
                     </ul></details>}
                   </td><td>{row.product || "—"}</td><td>{row.publishedDate || row.reportedDate ? formatDate(row.publishedDate || row.reportedDate).split(",")[0] : "—"}</td><td>{row.severity || "—"}</td><td><StatusPill value={row.verdict} /></td><td>{row.teamName || teamName(row.teamId)}</td>
                   <td><StatusPill value={row.status || "Open"} /></td><td>{latestUpdate.notes || "—"}</td><td>{formatDate(latestUpdate.remediationUpdatedAt || latestUpdate.updatedAt)}</td>
-                  <td><button className="legacy-link-button" type="button" aria-expanded={expanded} onClick={() => toggleFindingHistory(group)}>{expanded ? "Hide history" : "View history"}</button></td>
+                  <td><button className="legacy-link-button" type="button" aria-expanded={expanded} onClick={() => toggleFindingHistory(row)}>{expanded ? "Hide history" : "View history"}</button></td>
                 </tr>
                 {expanded && <tr key={row.id + "-audit"} className="legacy-history-row"><td colSpan={11}>
                   <section className="legacy-history-expanded" aria-label={"Audit history for " + (row.component || row.cve || row.advisoryId || row.id)}>
