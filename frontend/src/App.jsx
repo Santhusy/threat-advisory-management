@@ -766,12 +766,16 @@ function DashboardPage({ user, onNavigate }) {
             <span className="legacy-updated-label">{latestComponentGroups.length} component(s) · {latestFindings.length} CVE finding(s)</span>
           </div>
           {latestFindings.length ? <div className="table-scroll"><table className="legacy-table"><thead><tr><th>CVE</th><th>Component</th><th>Product</th><th>Reported date</th><th>Severity</th><th>Verdict</th><th>Team</th><th>Action status</th><th>Latest comment</th><th>Updated</th><th>Audit history</th></tr></thead><tbody>
-            {latestFindings.map(row => {
+            {latestComponentGroups.map(group => {\n              const row = group.latest;
               const expanded = expandedFindingId === row.id;
               const history = historyByFinding[row.id] || [];
               return <Fragment key={row.id}>
                 <tr><td><button className="legacy-link-button" type="button" onClick={() => onNavigate("results")}>{row.cve || row.advisoryId || "—"}</button></td>
-                  <td>{row.component || "—"}</td><td>{row.product || "—"}</td><td>{row.publishedDate || row.reportedDate ? formatDate(row.publishedDate || row.reportedDate).split(",")[0] : "—"}</td><td>{row.severity || "—"}</td><td><StatusPill value={row.verdict} /></td><td>{row.teamName || teamName(row.teamId)}</td>
+                  <td><strong>{row.component || "—"}</strong>
+                    {group.cveCount > 1 && <details className="component-cve-expander"><summary>{group.cveCount} associated CVEs</summary><ul>
+                      {group.rows.map(item => <li key={item.id}><span>{item.cve || item.advisoryId || "Advisory"} · {item.publishedDate || item.reportedDate ? formatDate(item.publishedDate || item.reportedDate).split(",")[0] : "date unavailable"} · {item.severity || "Unrated"}</span><small>{item.status || "Open"} · {item.verdict || "Unknown"}</small></li>)}
+                    </ul></details>}
+                  </td><td>{row.product || "—"}</td><td>{row.publishedDate || row.reportedDate ? formatDate(row.publishedDate || row.reportedDate).split(",")[0] : "—"}</td><td>{row.severity || "—"}</td><td><StatusPill value={row.verdict} /></td><td>{row.teamName || teamName(row.teamId)}</td>
                   <td><StatusPill value={row.status || "Open"} /></td><td>{row.notes || "—"}</td><td>{formatDate(row.updatedAt)}</td>
                   <td><button className="legacy-link-button" type="button" aria-expanded={expanded} onClick={() => toggleFindingHistory(row)}>{expanded ? "Hide history" : "View history"}</button></td>
                 </tr>
