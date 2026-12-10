@@ -751,18 +751,23 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
    // The remediation chart follows the N/A KPI's current-inventory rule for every status.
    // Keep historical/orphaned findings in Impact Results, but exclude them from this dashboard chart.
    // Send component keys so the client can union them across verdict groups without double-counting.
-   const groupMap=new Map();
+   // A component can have several CVE result rows. Its dashboard status must come
+   // from the most recently updated remediation record, not from every historical CVE row.
+   const latestResultByInventory=new Map();
    for(const row of results){
     const inventoryId=String(row.inventoryItemId||'').trim();
     if(!inventoryId||!currentInventoryIds.has(inventoryId))continue;
+    const current=latestResultByInventory.get(inventoryId);
+    const rowUpdatedAt=Date.parse(row.remediationUpdatedAt||row.updatedAt||'')||0;
+    const currentUpdatedAt=Date.parse(current?.remediationUpdatedAt||current?.updatedAt||'')||0;
+    if(!current||rowUpdatedAt>=currentUpdatedAt)latestResultByInventory.set(inventoryId,row);
+   }
+   const groupMap=new Map();
+   for(const [inventoryId,row] of latestResultByInventory){
     const teamId=String(row.teamId||'');
     const status=String(row.status||'Open');
     // Keep the N/A remediation distribution aligned with the current-inventory KPI.
     // Historical/orphaned N/A results remain in Impact Results, not this chart.
-    if(status.trim().toUpperCase()==='N/A'){
-     const inventoryId=String(row.inventoryItemId||'').trim();
-     if(!inventoryId||!currentInventoryIds.has(inventoryId))continue;
-    }
     const verdict=String(row.verdict||'Unknown');
     const key=teamId+'|'+status+'|'+verdict;
     const item=groupMap.get(key)||{teamId,teamName:teamById.get(teamId)||'Unassigned',status,verdict,componentKeys:new Set()};
