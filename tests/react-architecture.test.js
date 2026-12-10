@@ -282,3 +282,14 @@ test('Latest Impact Findings expands to a status-bearing remediation audit histo
   assert.ok(modules.includes('Status: Not recorded for this event'));
   assert.ok(server.includes('previousStatus:before.status,status:r.status||\'Open\''));
 });
+
+test('Critical Advisory Management global disable hides navigation for every signed-in user', () => {
+  const app = read('frontend/src/App.jsx');
+  const server = read('src/server.js');
+
+  assert.ok(app.includes('user?.criticalAdvisoryModuleEnabled === true'));
+  assert.ok(app.includes('const identity = await api("/api/me")'));
+  assert.ok(app.includes('window.setInterval(refreshModuleEntitlements, 15000)'));
+  assert.ok(app.includes('user?.criticalAdvisoryModuleEnabled === false && activePage === "critical-advisories"'));
+  assert.ok(server.includes("criticalAdvisoryModuleEnabled:criticalAdvisoryModuleEnabled()"));
+});
