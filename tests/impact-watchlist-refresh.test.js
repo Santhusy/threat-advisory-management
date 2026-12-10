@@ -35,3 +35,15 @@ test('dashboard watchlist supports reported-date filtering and sorting', () => {
   assert.ok(app.includes('Reported date'));
   assert.ok(server.includes('publishedDate:row.publishedDate||row.reportedDate||'));
 });
+
+test('dashboard watchlist renders one row per CVE and preserves all linked component and product matches', () => {
+  const app = readFrontendSource();
+  const server = readServerSource();
+  assert.ok(server.includes("const key=cve||'record:'+String(row.id||uniqueWatch.size)"));
+  assert.ok(server.includes('componentMatches:[],productMatches:[],inventoryMatches:[]'));
+  assert.ok(server.includes("add('componentMatches',row.component)"));
+  assert.ok(server.includes("add('productMatches',row.product)"));
+  assert.ok(server.includes('inventoryItemId:row.inventoryItemId||row.inventoryId||row.inventoryComponentId||'));
+  assert.ok(app.includes('row.componentMatches || []'));
+  assert.ok(app.includes('row.productMatches || []'));
+});
