@@ -28,7 +28,7 @@ test('React Reports includes security posture and inventory health metrics', () 
   const reports = frontend.slice(start, end);
   for (const marker of [
     'Security Posture', 'Inventory Health', 'Total components',
-    'Verified patched findings', 'CISA KEV', 'High EPSS', 'Data completeness',
+    'Verified patched components', 'CISA KEV', 'High EPSS', 'Data completeness',
     'Potential duplicates', 'Missing inventory information', 'Component support lifecycle', 'EOL passed', 'EOL due ≤90d', 'Missing CPE/PURL',
     'End of support passed', 'Support due within 90 days', 'Lifecycle date missing', 'Missing CPE / PURL',
     'Not updated in 90 days', 'Finding age profile', 'Download CSV', 'Export Excel', 'Print / Save PDF'
