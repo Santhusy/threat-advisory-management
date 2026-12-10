@@ -1441,11 +1441,12 @@ function RemediationPage({ user, section = "remediation" }) {
 
 function ReportsPage({ user }) {
   const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [period, setPeriod] = useState("12");
   const [granularity, setGranularity] = useState("monthly");
   const [report, setReport] = useState("posture");
+  const [groupBy, setGroupBy] = useState("components");
   const [customFrom, setCustomFrom] = useState(() => {
     const date = new Date(); date.setMonth(date.getMonth() - 11, 1); return dateInput(date);
   });
@@ -1453,13 +1454,11 @@ function ReportsPage({ user }) {
 
   const load = useCallback(async () => {
     setLoading(true); setError("");
-    try { setData(await api("/api/reports/data")); }
+    try { setData(await api("/api/reports/generate", { method: "POST", body: {} })); }
     catch (requestError) { setError(shortError(requestError)); }
     finally { setLoading(false); }
   }, []);
-  useEffect(() => { load(); }, [load]);
-
-  const rows = data?.results || [];
+  const rawRows = data?.results || [];
   const inventory = [...(data?.inventory || []), ...(data?.onPremInventory || [])];
   const snapshots = (data?.snapshots || []).slice().sort((a, b) => String(a.date).localeCompare(String(b.date)));
   const auditLog = data?.auditLog || [];
@@ -1477,6 +1476,25 @@ function ReportsPage({ user }) {
     if (severity.includes("low") || (Number.isFinite(score) && score < 4)) return "Low";
     return "Unrated";
   };
+  const severityRank = { Critical: 5, High: 4, Medium: 3, Low: 2, Unrated: 1 };
+  const componentRows = groupFindingsByComponent(rawRows).map(group => {
+    const severityRow = [...group.rows].sort((left, right) => {
+      const rankDifference = (severityRank[severityOf(right)] || 0) - (severityRank[severityOf(left)] || 0);
+      return rankDifference || (Number(right.cvss) || 0) - (Number(left.cvss) || 0);
+    })[0] || group.latest;
+    const latestUpdated = group.latestUpdated || group.latest;
+    return {
+      ...group.latest,
+      status: latestUpdated?.status || group.latest?.status || "Open",
+      teamId: latestUpdated?.teamId || group.latest?.teamId || "",
+      teamName: latestUpdated?.teamName || group.latest?.teamName || "",
+      severity: severityOf(severityRow),
+      cvss: severityRow?.cvss ?? group.latest?.cvss,
+      cveCount: group.cveCount,
+      cveList: group.rows.map(item => item.cve || item.advisoryId).filter(Boolean)
+    };
+  });
+  const rows = groupBy === "components" ? componentRows : rawRows;
   const isKev = row => {
     const advisory = advisoryFor(row);
     const value = row.kev ?? row.cisaKev ?? advisory.kev ?? advisory.cisaKev;
@@ -1768,15 +1786,13 @@ function ReportsPage({ user }) {
       ? [["Period", "New findings recorded", "Verified patched events", "Open backlog", "Critical", "High", "Snapshot date"],
         ...trendHistory.map(item => [item.period, item.identified, item.patched, item.open, item.critical, item.high, item.snapshotDate])]
       : [
-        ["Security Posture Metric", "Value"], ["Identified / affected", identified.length], ["Tracked affected + patched", rows.length],
-        ["Critical findings", critical], ["High findings", high], ["Open / actionable findings", active.length],
-        ["Verified patched findings", rows.filter(row => String(row.status || "").toLowerCase() === "verified patched").length],
-        ["CISA KEV findings", kevCount], ["High EPSS findings (>=0.10)", highEpss], ["Findings older than 30 days", agingSummary[0][1]], ["Findings older than 60 days", agingSummary[1][1]], ["Findings older than 90 days", agingSummary[2][1]], [""], ["Severity", "Findings"], ...severityRows,
-        [""], ["Team", "Findings"], ...teamCounts, [""], ["Product", "Findings"], ...productCounts,
-        [""], ["Period", "Tracked", "Identified", "Critical", "High", "Open", "Verified patched", "KEV", "High EPSS", "Snapshot date"],
-        ...postureHistory.map(item => [item.period, item.total, item.identified, item.critical, item.high, item.open, item.patched, item.kev, item.epss, item.snapshotDate]),
-        [""], ["CVE", "Product", "Component", "Severity", "CVSS", "EPSS", "Verdict", "Status"],
-        ...rows.map(row => [row.cve || row.advisoryId, row.product, row.component, severityOf(row), row.cvss ?? advisoryFor(row).cvss, row.epss ?? advisoryFor(row).epss, row.verdict, row.status])
+        ["Security Posture Metric", "Value"], ["Identified / affected components", identified.length], ["Tracked components", rows.length],
+        ["Critical components", critical], ["High components", high], ["Open / actionable components", active.length],
+        ["Verified patched components", rows.filter(row => String(row.status || "").toLowerCase() === "verified patched").length],
+        ["CISA KEV components", kevCount], ["High EPSS components (>=0.10)", highEpss], ["Components older than 30 days", agingSummary[0][1]], ["Components older than 60 days", agingSummary[1][1]], ["Components older than 90 days", agingSummary[2][1]], [""], ["Severity", "Components"], ...severityRows,
+        [""], ["Team", "Components"], ...teamCounts, [""], ["Product", "Components"], ...productCounts,
+        [""], ["Component", "Product", "Severity", "CVSS", "CVE count", "Status"],
+        ...rows.map(row => [row.component, row.product, severityOf(row), row.cvss ?? advisoryFor(row).cvss, row.cveCount || 1, row.status])
       ];
 
   function downloadTable(fileName, table, excel = false) {
@@ -1811,27 +1827,26 @@ function ReportsPage({ user }) {
 
   return (
     <section className="reports-page">
-      <PageHeading eyebrow="EXECUTIVE VISIBILITY" title="Reports" description={data?.scope === "team" ? "Team-specific security posture, affected products and remediation progress for your assigned team." : "Organization-wide security posture, inventory health and vulnerability trends using persisted Threavise records."}
-        actions={<><button className="secondary-button" type="button" onClick={load} disabled={loading}>↻ Refresh</button><button className="secondary-button" type="button" onClick={() => window.print()}>Print / Save PDF</button></>} />
+      <PageHeading eyebrow="EXECUTIVE VISIBILITY" title="Reports" description={data?.scope === "team" ? "Team-specific component security posture, affected products and remediation progress." : "Generate organization-wide security posture, inventory health and vulnerability trends on demand."}
+        actions={<button className="secondary-button" type="button" onClick={() => window.print()} disabled={!data || loading}>Print / Save PDF</button>} />
       <ModuleError error={error} retry={load} />
       {data?.snapshotWarning && <div className="error-banner">Snapshot warning: {data.snapshotWarning}</div>}
       <div className="report-controls reports-toolbar">
         <label>Report<select value={report} onChange={event => setReport(event.target.value)}><option value="posture">Security Posture</option><option value="inventory">Inventory Health</option><option value="products">Product-wise Analysis</option><option value="teams">Team Impact Analysis</option><option value="trends">Vulnerability Trend Analysis</option></select></label>
         <label>Period<select value={period} onChange={event => setPeriod(event.target.value)}><option value="3">Last 3 months</option><option value="6">Last 6 months</option><option value="12">Last 12 months</option><option value="current-year">Current year</option><option value="previous-year">Previous year</option><option value="custom">Custom date range</option></select></label>
+        <label>Group by<select value={groupBy} onChange={event => setGroupBy(event.target.value)}><option value="components">Components (deduplicated)</option><option value="cves">Individual CVEs</option></select></label>
         <label>Group by<select value={granularity} onChange={event => setGranularity(event.target.value)}><option value="monthly">Monthly</option><option value="quarterly">Quarterly</option><option value="yearly">Yearly</option></select></label>
-        {period === "custom" && <>
-          <label>From<input type="date" value={customFrom} onChange={event => setCustomFrom(event.target.value)} /></label>
-          <label>To<input type="date" value={customTo} onChange={event => setCustomTo(event.target.value)} /></label>
-        </>}
-        <button className="secondary-button" type="button" onClick={load} disabled={loading}>Refresh</button>
+        <label>From<input type="date" value={customFrom} max={customTo || undefined} onChange={event => { setCustomFrom(event.target.value); setPeriod("custom"); }} /></label>
+        <label>To<input type="date" value={customTo} min={customFrom || undefined} onChange={event => { setCustomTo(event.target.value); setPeriod("custom"); }} /></label>
+        <button className="primary-button" type="button" onClick={load} disabled={loading || !validRange}>{loading ? "Generating…" : "Generate Report"}</button>
         <button className="secondary-button" type="button" onClick={() => downloadTable("Threavise_Report_" + report, exportRows)} disabled={!data}>Download CSV</button>
         <button className="secondary-button" type="button" onClick={() => downloadTable("Threavise_Report_" + report, exportRows, true)} disabled={!data}>Export Excel</button>
       </div>
-      <div className="reports-status" role="status" aria-live="polite">{loading ? "Loading report data…" : "Report refreshed. " + snapshots.length + " historical snapshot date(s) available."}</div>
+      <div className="reports-status" role="status" aria-live="polite">{loading ? "Generating report…" : data ? "Report generated. " + snapshots.length + " historical snapshot date(s) available." : "Select a period or date range, then click Generate Report."}</div>
       {data?.scope === "team" && <div className="subtle-note reports-scope-note">Team-scoped report: only findings, products, inventory and remediation history assigned to your team are included. Organization-wide historical snapshots are not exposed in team reports.</div>}
       {data?.scope === "organization" && <div className="subtle-note reports-scope-note">Organization-wide report: includes all teams visible to your administrator account.</div>}
       {!validRange && !loading && <div className="error-banner">The report start date must be earlier than or equal to the end date.</div>}
-      {loading ? <ModuleLoading label="Generating reports…" /> : data && validRange ? <>
+      {loading ? <ModuleLoading label="Generating report…" /> : !data ? <EmptyRows>Choose a period or date range, then click Generate Report.</EmptyRows> : data && validRange ? <>
         <div className="reports-section-title"><h2>{reportTitle}</h2><span>{period === "custom" ? dateRange.from + " to " + dateRange.to : period === "current-year" ? "Current year" : period === "previous-year" ? "Previous year" : "Last " + period + " months"} · Grouped {granularity}</span></div>
         {report === "teams" ? <>
           <div className="metric-grid module-metrics">
@@ -1964,23 +1979,17 @@ function ReportsPage({ user }) {
             <Card title="Finding age profile" description="Age is calculated from the recorded identification or first-seen timestamp; missing timestamps remain unknown.">
               <DataTable columns={[{ key: "age", label: "Age band" }, { key: "count", label: "Findings" }]} rows={agingSummary.map(item => ({ age: item[0], count: item[1] }))} />
             </Card>
-            <Card title="Severity distribution" description="Current finding counts grouped by severity and CVSS.">
+            <Card title="Component severity distribution" description="Each component is counted once at its highest associated CVE severity.">
               <div className="reports-bar-list">{severityRows.map(item => <div className="reports-bar-row" key={item[0]}><span className="reports-bar-label">{item[0]}</span><span className="reports-bar-track"><i style={{ width: ((item[1] / Math.max(1, ...severityRows.map(value => value[1]))) * 100) + "%" }} /></span><strong className="reports-bar-value">{item[1]}</strong></div>)}</div>
             </Card>
-            <Card title="Findings by team" description="Top 10 team groupings.">
-              <DataTable columns={[{ key: "team", label: "Team" }, { key: "count", label: "Findings" }]} rows={teamCounts.map(item => ({ team: item[0], count: item[1] }))} />
+            <Card title="Components by team" description="Top 10 team groupings. Each component is counted once, regardless of its CVE count.">
+              <DataTable columns={[{ key: "team", label: "Team" }, { key: "count", label: "Components" }]} rows={teamCounts.map(item => ({ team: item[0], count: item[1] }))} />
             </Card>
-            <Card title="Findings by product" description="Top 10 product groupings.">
-              <DataTable columns={[{ key: "product", label: "Product" }, { key: "count", label: "Findings" }]} rows={productCounts.map(item => ({ product: item[0], count: item[1] }))} />
+            <Card title="Components by product" description="Top 10 product groupings. Each component is counted once.">
+              <DataTable columns={[{ key: "product", label: "Product" }, { key: "count", label: "Components" }]} rows={productCounts.map(item => ({ product: item[0], count: item[1] }))} />
             </Card>
           </div>
 
-          <Card title="Period-wise security posture" description="Last saved daily snapshot in each selected period. Historical backlog is unavailable until snapshots exist.">
-            <DataTable columns={[{ key: "period", label: "Period" }, { key: "total", label: "Tracked" }, { key: "identified", label: "Identified / affected" }, { key: "critical", label: "Critical" }, { key: "high", label: "High" }, { key: "open", label: "Open backlog" }, { key: "patched", label: "Verified patched" }, { key: "kev", label: "CISA KEV" }, { key: "epss", label: "High EPSS" }, { key: "snapshotDate", label: "Snapshot date" }]} rows={postureHistory} />
-          </Card>
-          <Card title="Latest actionable findings" description="Current saved impact assessments; this register is not limited by the historical period selector.">
-            <DataTable columns={[{ key: "cve", label: "CVE", render: row => row.cve || row.advisoryId || "—" }, { key: "product", label: "Product / component", render: row => <>{row.product || "—"}<div className="table-sub">{row.component || "—"}</div></> }, { key: "severity", label: "Severity", render: row => <StatusTag value={severityOf(row)} /> }, { key: "cvss", label: "CVSS", render: row => row.cvss ?? advisoryFor(row).cvss ?? "—" }, { key: "epss", label: "EPSS", render: row => row.epss ?? advisoryFor(row).epss ?? "—" }, { key: "verdict", label: "Verdict", render: row => <StatusTag value={row.verdict || "Unknown"} /> }, { key: "status", label: "Remediation", render: row => <StatusTag value={row.status || "Open"} /> }]} rows={rows.slice(0, 100)} empty="No findings are available." />
-          </Card>
         </>}
       </> : !loading && data ? <EmptyRows>No report data is available.</EmptyRows> : null}
       {data && <div className="reports-data-note">Generated: {dateLabel(data.generatedAt)} · {snapshots.length} snapshot date(s) available. Historical trend values use saved snapshots and dated audit events only; missing periods are not estimated. Inventory completeness measures required fields and does not mean every component has been assessed against every advisory. Viewer: {user.displayName || user.username || user.role}.</div>}
