@@ -9,30 +9,40 @@ function buildReportsPayload(db, snapshotWarning, user) {
   const inventory = allInventory.concat(allOnPremInventory);
   const inventoryById = new Map(inventory.map(item => [String(item.id || ''), item]).filter(([id]) => id));
   const norm = value => String(value || '').trim().toLowerCase();
+  const products = db.products || [];
+  const productsById = new Map(products.map(product => [String(product.id || ''), product]).filter(([id]) => id));
+  const productsByName = new Map(products.map(product => [norm(product.name), product]).filter(([name]) => name));
   const matchInventory = row => {
     const id = String(row.inventoryItemId || row.inventoryId || row.inventoryComponentId || '').trim();
     if (id && inventoryById.has(id)) return inventoryById.get(id);
-    const component = norm(row.component || row.componentName || row.matched);
+    // "matched" is the inventory component name; "component" may be the advisory's name.
+    const component = norm(row.matched || row.component || row.componentName);
     if (!component) return null;
     const productId = String(row.productId || row.productMasterId || '').trim();
     const product = norm(row.product);
     let candidates = inventory.filter(item => norm(item.component) === component &&
-      (!productId || String(item.productId || item.productMasterId || '') === productId) &&
+      (!productId || [item.productId, item.productMasterId].some(value => String(value || '') === productId)) &&
       (!product || norm(item.product) === product));
-    if (row.teamId) candidates = candidates.filter(item => String(item.teamId || '') === String(row.teamId));
+    if (row.teamId) {
+      const teamCandidates = candidates.filter(item => String(item.teamId || '') === String(row.teamId));
+      if (teamCandidates.length) candidates = teamCandidates;
+    }
     return candidates.length === 1 ? candidates[0] : null;
   };
   const teamsById = new Map((db.teams || []).map(team => [String(team.id || ''), team]));
   const normalizedResults = (db.results || []).map(row => {
     const inventoryItem = matchInventory(row);
-    const teamId = String(inventoryItem?.teamId || row.teamId || '');
+    const productId = String(row.productId || row.productMasterId || inventoryItem?.productId || inventoryItem?.productMasterId || '');
+    const productRecord = (productId && productsById.get(productId)) || productsByName.get(norm(row.product || inventoryItem?.product));
+    // Resolve ownership from the actual inventory record first, then its product master.
+    const teamId = String(inventoryItem?.teamId || row.teamId || productRecord?.teamId || '');
     const team = teamsById.get(teamId);
     return {
       ...row,
       inventoryItemId: row.inventoryItemId || inventoryItem?.id || '',
-      product: row.product || inventoryItem?.product || '',
-      productId: row.productId || inventoryItem?.productId || inventoryItem?.productMasterId || '',
-      component: row.component || row.componentName || inventoryItem?.component || row.matched || '',
+      product: row.product || inventoryItem?.product || productRecord?.name || '',
+      productId: productId || productRecord?.id || '',
+      component: inventoryItem?.component || row.matched || row.component || row.componentName || '',
       teamId,
       teamName: team?.name || team?.displayName || team?.teamName || row.teamName || ''
     };
