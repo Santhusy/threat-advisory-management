@@ -34,6 +34,34 @@ function isElevated(user) {
   return ["admin", "superadmin"].includes(String(user?.role || "").toLowerCase());
 }
 
+function componentFindingKey(row) {
+  const inventoryId = String(row?.inventoryItemId || row?.inventoryId || row?.inventoryComponentId || "").trim();
+  if (inventoryId) return "inventory:" + inventoryId;
+  const productId = String(row?.productId || row?.productMasterId || row?.product || "").trim().toLowerCase();
+  const component = String(row?.component || row?.componentName || "").trim().toLowerCase();
+  const team = String(row?.teamId || "").trim();
+  const deployment = String(row?.deployment || row?.scope || "").trim().toLowerCase();
+  return "component:" + [productId, component, team, deployment].join("|");
+}
+
+function groupFindingsByComponent(rows) {
+  const groups = new Map();
+  for (const row of rows || []) {
+    const key = componentFindingKey(row);
+    const group = groups.get(key) || { key, rows: [] };
+    group.rows.push(row);
+    groups.set(key, group);
+  }
+  return [...groups.values()].map(group => {
+    const ordered = [...group.rows].sort((a, b) => {
+      const aDate = Date.parse(a.publishedDate || a.reportedDate || "") || 0;
+      const bDate = Date.parse(b.publishedDate || b.reportedDate || "") || 0;
+      return bDate - aDate || (Date.parse(b.updatedAt || "") || 0) - (Date.parse(a.updatedAt || "") || 0);
+    });
+    return { ...group, rows: ordered, latest: ordered[0], cveCount: ordered.length };
+  }).sort((a, b) => (Date.parse(b.latest?.publishedDate || b.latest?.reportedDate || "") || 0) - (Date.parse(a.latest?.publishedDate || a.latest?.reportedDate || "") || 0));
+}
+
 function formatDate(value) {
   if (!value) return "—";
   const date = new Date(value);
