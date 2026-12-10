@@ -9,9 +9,9 @@ function buildReportsPayload(db, snapshotWarning, user) {
   const inventory = allInventory.concat(allOnPremInventory);
   const inventoryById = new Map(inventory.map(item => [String(item.id || ''), item]).filter(([id]) => id));
   const norm = value => String(value || '').trim().toLowerCase();
-  const products = db.products || [];
-  const productsById = new Map(products.map(product => [String(product.id || ''), product]).filter(([id]) => id));
-  const productsByName = new Map(products.map(product => [norm(product.name), product]).filter(([name]) => name));
+  const productRecords = db.products || [];
+  const productsById = new Map(productRecords.map(product => [String(product.id || ''), product]).filter(([id]) => id));
+  const productsByName = new Map(productRecords.map(product => [norm(product.name), product]).filter(([name]) => name));
   const matchInventory = row => {
     const id = String(row.inventoryItemId || row.inventoryId || row.inventoryComponentId || '').trim();
     if (id && inventoryById.has(id)) return inventoryById.get(id);
