@@ -815,9 +815,14 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
     row.priority=watchPriority(row);
     if(row.priority)candidates.push(row);
    });
-   // The watchlist is a CVE register: one row per CVE, even when the same
-   // vulnerability is linked to multiple component descriptions or products.
-   // Preserve every associated match on the aggregate row instead of dropping it.
+   // Group repeated version descriptions under a canonical component family.
+   // Keep different component families separate even when they share a CVE.
+   const canonicalWatchComponent=value=>{
+    const label=String(value||'').trim().replace(/\\s+/g,' ');
+    if(!label)return '';
+    if(/^microsoft\\s+\\.net\\s+framework\\b/i.test(label))return 'Microsoft .NET Framework';
+    return label;
+   };
    const uniqueWatch=new Map();
    const candidateStrength=row=>[
     row.priority==='Critical'?2:1,
@@ -831,14 +836,15 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
    };
    candidates.forEach(row=>{
     const cve=String(row.cve||row.advisoryId||'').trim().toUpperCase();
-    const key=cve||'record:'+String(row.id||uniqueWatch.size);
+    const componentFamily=canonicalWatchComponent(row.component);
+    const key=(cve||'record:'+String(row.id||uniqueWatch.size))+'|'+componentFamily.toLowerCase();
     let aggregate=uniqueWatch.get(key);
     if(!aggregate){
-     aggregate={...row,componentMatches:[],productMatches:[],inventoryMatches:[]};
+     aggregate={...row,component:componentFamily||row.component,componentMatches:[],productMatches:[],inventoryMatches:[]};
      uniqueWatch.set(key,aggregate);
     }else if(stronger(row,aggregate)){
      const matches={componentMatches:aggregate.componentMatches,productMatches:aggregate.productMatches,inventoryMatches:aggregate.inventoryMatches};
-     Object.assign(aggregate,row,matches);
+     Object.assign(aggregate,row,matches,{component:componentFamily||row.component});
     }
     const add=(field,value)=>{
      const label=String(value||'').trim();
