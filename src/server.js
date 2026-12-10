@@ -818,9 +818,9 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
    // Group repeated version descriptions under a canonical component family.
    // Keep different component families separate even when they share a CVE.
    const canonicalWatchComponent=value=>{
-    const label=String(value||'').trim().replace(/\\s+/g,' ');
+    const label=String(value||'').trim().replace(/\s+/g,' ');
     if(!label)return '';
-    if(/^microsoft\\s+\\.net\\s+framework\\b/i.test(label))return 'Microsoft .NET Framework';
+    if(/^microsoft\s+\.net\s+framework\b/i.test(label))return 'Microsoft .NET Framework';
     return label;
    };
    const uniqueWatch=new Map();
