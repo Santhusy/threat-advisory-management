@@ -1769,9 +1769,9 @@ function ReportsPage({ user }) {
 
   const reportTitle = report === "inventory" ? "Inventory Health Report" : report === "trends" ? "Vulnerability Trend Analysis" : report === "products" ? "Product Security Analysis" : report === "teams" ? "Team Impact Analysis" : "Security Posture Report";
   const exportRows = report === "teams"
-    ? [["Team", "Tracked findings", "Open", "In progress / patch applied", "Verified patched", "Critical", "High", "Affected products"], ...teamReportRows.map(item => [item.team, item.total, item.open, item.inProgress, item.patched, item.critical, item.high, item.products])]
+    ? [["Team", "Tracked components", "Open", "In progress / patch applied", "Verified patched", "Critical components", "High components", "Affected products"], ...teamReportRows.map(item => [item.team, item.total, item.open, item.inProgress, item.patched, item.critical, item.high, item.products])]
     : report === "products"
-    ? [["Product", "Affected", "Pending", "In progress", "Closed / verified patched", "Critical", "High", "Medium", "Low", "Owning / assigned teams", "Closure rate"], ...productReportRows.map(item => [item.product, item.affected, item.pending, item.inProgress, item.closed, item.critical, item.high, item.medium, item.low, item.teamNames, item.closureRate + "%"]) ]
+    ? [["Product", "Affected components", "Pending", "In progress", "Closed / verified patched", "Critical components", "High components", "Medium components", "Low components", "Owning / assigned teams", "Closure rate"], ...productReportRows.map(item => [item.product, item.affected, item.pending, item.inProgress, item.closed, item.critical, item.high, item.medium, item.low, item.teamNames, item.closureRate + "%"]) ]
     : report === "inventory"
     ? [
       ["Inventory Health Metric", "Value"], ["Total inventory records", inventory.length], ["Complete records", complete],
@@ -1836,8 +1836,8 @@ function ReportsPage({ user }) {
         <label>Period<select value={period} onChange={event => setPeriod(event.target.value)}><option value="3">Last 3 months</option><option value="6">Last 6 months</option><option value="12">Last 12 months</option><option value="current-year">Current year</option><option value="previous-year">Previous year</option><option value="custom">Custom date range</option></select></label>
         <label>Group by<select value={groupBy} onChange={event => setGroupBy(event.target.value)}><option value="components">Components (deduplicated)</option><option value="cves">Individual CVEs</option></select></label>
         <label>Group by<select value={granularity} onChange={event => setGranularity(event.target.value)}><option value="monthly">Monthly</option><option value="quarterly">Quarterly</option><option value="yearly">Yearly</option></select></label>
-        <label>From<input type="date" value={customFrom} max={customTo || undefined} onChange={event => { setCustomFrom(event.target.value); setPeriod("custom"); }} /></label>
-        <label>To<input type="date" value={customTo} min={customFrom || undefined} onChange={event => { setCustomTo(event.target.value); setPeriod("custom"); }} /></label>
+        <label>From<input type="date" value={period === "custom" ? customFrom : dateRange.from} max={(period === "custom" ? customTo : dateRange.to) || undefined} onChange={event => { setCustomFrom(event.target.value); setPeriod("custom"); }} /></label>
+        <label>To<input type="date" value={period === "custom" ? customTo : dateRange.to} min={(period === "custom" ? customFrom : dateRange.from) || undefined} onChange={event => { setCustomTo(event.target.value); setPeriod("custom"); }} /></label>
         <button className="primary-button" type="button" onClick={load} disabled={loading || !validRange}>{loading ? "Generating…" : "Generate Report"}</button>
         <button className="secondary-button" type="button" onClick={() => downloadTable("Threavise_Report_" + report, exportRows)} disabled={!data}>Download CSV</button>
         <button className="secondary-button" type="button" onClick={() => downloadTable("Threavise_Report_" + report, exportRows, true)} disabled={!data}>Export Excel</button>
@@ -1859,9 +1859,9 @@ function ReportsPage({ user }) {
             <Card title="Team impact and remediation" description="Finding counts grouped by owning team. Team accounts see only their assigned team's records.">
               <DataTable columns={[
                 { key: "team", label: "Team", render: row => <strong>{row.team}</strong> },
-                { key: "total", label: "Tracked" }, { key: "open", label: "Open" },
+                { key: "total", label: groupBy === "components" ? "Tracked components" : "Tracked CVEs" }, { key: "open", label: "Open" },
                 { key: "inProgress", label: "In progress / patch applied" }, { key: "patched", label: "Verified patched" },
-                { key: "critical", label: "Critical" }, { key: "high", label: "High" }, { key: "products", label: "Affected products" }
+                { key: "critical", label: groupBy === "components" ? "Critical components" : "Critical CVEs" }, { key: "high", label: groupBy === "components" ? "High components" : "High CVEs" }, { key: "products", label: "Affected products" }
               ]} rows={teamReportRows} empty="No team-linked impact findings are available." />
             </Card>
             <Card title="Team product exposure" description="Products associated with current team findings, ranked by affected count.">
@@ -1979,13 +1979,13 @@ function ReportsPage({ user }) {
             <Card title="Finding age profile" description="Age is calculated from the recorded identification or first-seen timestamp; missing timestamps remain unknown.">
               <DataTable columns={[{ key: "age", label: "Age band" }, { key: "count", label: "Findings" }]} rows={agingSummary.map(item => ({ age: item[0], count: item[1] }))} />
             </Card>
-            <Card title="Component severity distribution" description="Each component is counted once at its highest associated CVE severity.">
+            <Card title="Component severity distribution" description={groupBy === "components" ? "Each component is counted once at its highest associated CVE severity." : "Individual CVE records are counted by severity."}>
               <div className="reports-bar-list">{severityRows.map(item => <div className="reports-bar-row" key={item[0]}><span className="reports-bar-label">{item[0]}</span><span className="reports-bar-track"><i style={{ width: ((item[1] / Math.max(1, ...severityRows.map(value => value[1]))) * 100) + "%" }} /></span><strong className="reports-bar-value">{item[1]}</strong></div>)}</div>
             </Card>
-            <Card title="Components by team" description="Top 10 team groupings. Each component is counted once, regardless of its CVE count.">
-              <DataTable columns={[{ key: "team", label: "Team" }, { key: "count", label: "Components" }]} rows={teamCounts.map(item => ({ team: item[0], count: item[1] }))} />
+            <Card title="Components by team" description={groupBy === "components" ? "Top 10 team groupings. Each component is counted once, regardless of its CVE count." : "Top 10 team groupings by individual CVE."}>
+              <DataTable columns={[{ key: "team", label: "Team" }, { key: "count", label: groupBy === "components" ? "Components" : "CVEs" }]} rows={teamCounts.map(item => ({ team: item[0], count: item[1] }))} />
             </Card>
-            <Card title="Components by product" description="Top 10 product groupings. Each component is counted once.">
+            <Card title="Components by product" description={groupBy === "components" ? "Top 10 product groupings. Each component is counted once." : "Top 10 product groupings by individual CVE."}>
               <DataTable columns={[{ key: "product", label: "Product" }, { key: "count", label: "Components" }]} rows={productCounts.map(item => ({ product: item[0], count: item[1] }))} />
             </Card>
           </div>
