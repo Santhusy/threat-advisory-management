@@ -1965,11 +1965,11 @@ function ReportsPage({ user }) {
           </Card>
         </> : <>
           <div className="metric-grid module-metrics">
-            <MetricCardModule title="Total findings" value={rows.length.toLocaleString()} detail="Affected and verified-patched findings" />
-            <MetricCardModule title="Identified / affected" value={identified.length.toLocaleString()} detail="Not yet verified patched" />
-            <MetricCardModule title="Critical" value={critical.toLocaleString()} detail="Severity Critical or CVSS ≥ 9" />
-            <MetricCardModule title="High" value={high.toLocaleString()} detail="Severity High or CVSS 7–8.9" />
-            <MetricCardModule title="Open / actionable" value={active.length.toLocaleString()} detail="Open, acknowledged, in progress or awaiting validation" />
+            <MetricCardModule title={groupBy === "components" ? "Total components" : "Total CVEs"} value={rows.length.toLocaleString()} detail="Affected and verified-patched records" />
+            <MetricCardModule title={groupBy === "components" ? "Identified / affected components" : "Identified / affected CVEs"} value={identified.length.toLocaleString()} detail="Not yet verified patched" />
+            <MetricCardModule title={groupBy === "components" ? "Critical components" : "Critical CVEs"} value={critical.toLocaleString()} detail="Highest severity among grouped CVEs" />
+            <MetricCardModule title={groupBy === "components" ? "High components" : "High CVEs"} value={high.toLocaleString()} detail="Severity High or CVSS 7–8.9" />
+            <MetricCardModule title={groupBy === "components" ? "Open / actionable components" : "Open / actionable CVEs"} value={active.length.toLocaleString()} detail="Open, acknowledged, in progress or awaiting validation" />
             <MetricCardModule title="Verified patched" value={(rows.length - identified.length).toLocaleString()} detail="Verified through inventory confirmation" />
             <MetricCardModule title="CISA KEV" value={kevCount.toLocaleString()} detail="Known exploited vulnerability matches" />
             <MetricCardModule title="High EPSS" value={highEpss.toLocaleString()} detail="EPSS score ≥ 0.10" />
