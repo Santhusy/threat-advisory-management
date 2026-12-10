@@ -207,7 +207,11 @@ export default function App() {
     }
     saveToken(result.token);
     window.localStorage.setItem(LAST_ACTIVITY_KEY, String(Date.now()));
-    setUser(result.user);
+    // Load the authoritative profile, including the global module switches,
+    // before rendering role- and module-scoped navigation after login.
+    const identity = await api("/api/me");
+    if (!identity?.user?.id) throw new Error("The server did not return a valid user profile.");
+    setUser(identity.user);
     setBootError("");
   }, [setupRequired]);
 
@@ -471,7 +475,7 @@ function Sidebar({ user, activePage, collapsed, mobileOpen, onNavigate, onToggle
   const visibleItems = NAV_ITEMS.filter(item =>
     (!item.admin || isElevated(user)) &&
     (!item.superAdmin || String(user?.role || "").toLowerCase() === "superadmin") &&
-    (item.id !== "critical-advisories" || (user?.criticalAdvisoryModuleEnabled !== false && (isElevated(user) || user?.criticalAdvisoryTeamAccess === true)))
+    (item.id !== "critical-advisories" || (user?.criticalAdvisoryModuleEnabled === true && (isElevated(user) || user?.criticalAdvisoryTeamAccess === true)))
   );
   return (
     <aside className={"sidebar legacy-sidebar" + (collapsed ? " is-collapsed" : "") + (mobileOpen ? " is-mobile-open" : "")} id="appSidebar">
