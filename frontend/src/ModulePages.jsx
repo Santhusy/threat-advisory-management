@@ -1981,6 +1981,7 @@ function AdministrationPage({ user, initialTab = "users" }) {
   const [users, setUsers] = useState([]);
   const [teams, setTeams] = useState([]);
   const [auth, setAuth] = useState(null);
+  const [criticalModuleEnabled,setCriticalModuleEnabled]=useState(true);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -2001,13 +2002,13 @@ function AdministrationPage({ user, initialTab = "users" }) {
     setLoading(true); setError("");
     try {
       const requests = [api("/api/users")];
-      if (superAdmin) requests.push(api("/api/admin/auth-config"));
+      if (superAdmin) requests.push(api("/api/admin/auth-config"),api("/api/admin/critical-advisory-module"));
       const values = await Promise.all(requests);
       if (directoryRequestId === directoryRequestSequence.current) {
         setUsers(values[0]?.users || []); setTeams(values[0]?.teams || []);
       }
       if (requestId === loadRequestSequence.current) {
-        if (superAdmin) { setAuth(values[1]); setAuthForm(values[1]); }
+        if (superAdmin) { setAuth(values[1]); setAuthForm(values[1]); setCriticalModuleEnabled(values[2]?.enabled!==false); }
       }
     } catch (requestError) {
       if (requestId === loadRequestSequence.current) setError(shortError(requestError));
@@ -2102,6 +2103,12 @@ function AdministrationPage({ user, initialTab = "users" }) {
     } catch (requestError) { setError(shortError(requestError)); }
     finally { setBusy(false); }
   }
+  async function toggleCriticalModule(event) {
+    const enabled=event.target.checked;setBusy(true);setError("");setNotice("");
+    try { const result=await api("/api/admin/critical-advisory-module",{method:"PUT",body:{enabled}});setCriticalModuleEnabled(result.enabled!==false);setNotice(result.enabled?"Critical Advisory Management enabled.":"Critical Advisory Management disabled. Existing data is retained."); }
+    catch(requestError){setError(shortError(requestError));}
+    finally{setBusy(false);}
+  }
   async function saveAuth(event) {
     event.preventDefault(); setBusy(true); setError("");
     const body = {
@@ -2153,7 +2160,11 @@ function AdministrationPage({ user, initialTab = "users" }) {
           { key: "actions", label: "Actions", render: row => <div className="table-actions"><button className="text-button" type="button" onClick={() => editTeam(row)}>Edit</button><button className="text-button danger-text" type="button" onClick={() => removeTeam(row)}>Remove</button></div> }
         ]} rows={teams} empty="No teams found." />}
       </Card>}
-      {tab === "settings" && superAdmin && <>
+      {tab === "settings" && superAdmin && <>        <Card title="Critical Advisory Management" description="Turn the complete module on or off. Disabling stops module access and background processing. Existing advisory records and configuration are retained.">
+          <label className="inline-check"><input type="checkbox" checked={criticalModuleEnabled} disabled={busy||loading} onChange={toggleCriticalModule}/> Enable Critical Advisory Management</label>
+          <div className="field-wide subtle-note">Status: {criticalModuleEnabled?"Enabled":"Disabled"} · You can re-enable this module at any time.</div>
+        </Card>
+
         <Card title="Database & storage health" description="Probe the configured Prisma Postgres connection without modifying any records."
           actions={<button type="button" className="secondary-button" onClick={checkStorageHealth} disabled={healthBusy}>{healthBusy ? "Checking…" : "Check connection"}</button>}>
           {storageHealth ? <div className="details-grid"><div><span>Connection</span><strong>{storageHealth.connected ? "Connected" : "Not connected"}</strong></div><div><span>Mode</span><strong>{storageHealth.storageMode || storageHealth.mode || "—"}</strong></div><div><span>Last persisted</span><strong>{dateLabel(storageHealth.lastPersistedAt)}</strong></div><div><span>Reconnect count</span><strong>{storageHealth.reconnectCount ?? "—"}</strong></div></div> : <div className="subtle-note">Not checked yet.</div>}
