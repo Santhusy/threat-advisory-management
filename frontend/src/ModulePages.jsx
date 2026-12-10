@@ -35,7 +35,11 @@ function groupFindingsByComponent(rows) {
       const bDate = Date.parse(b.publishedDate || b.reportedDate || "") || 0;
       return bDate - aDate || (Date.parse(b.updatedAt || "") || 0) - (Date.parse(a.updatedAt || "") || 0);
     });
-    return { ...group, rows: ordered, latest: ordered[0], cveCount: ordered.length };
+    const latestUpdated = [...ordered].sort((a, b) =>
+      (Date.parse(b.remediationUpdatedAt || b.updatedAt || "") || 0) -
+      (Date.parse(a.remediationUpdatedAt || a.updatedAt || "") || 0)
+    )[0] || ordered[0];
+    return { ...group, rows: ordered, latest: ordered[0], latestUpdated, cveCount: ordered.length };
   }).sort((a, b) => (Date.parse(b.latest?.publishedDate || b.latest?.reportedDate || "") || 0) - (Date.parse(a.latest?.publishedDate || a.latest?.reportedDate || "") || 0));
 }
 
@@ -1065,7 +1069,7 @@ function ImpactResultsPage({ user }) {
     setNotice("");
     try {
       await api("/api/result", { method: "POST", body: {
-        id: row.id, status: draft.status, notes: draft.notes, patchedVersion: draft.patchedVersion
+        id: row.statusFindingId || row.id, status: draft.status, notes: draft.notes, patchedVersion: draft.patchedVersion
       }});
       setNotice("Finding updated. Remediation history and the dashboard have been refreshed.");
       setDrafts(current => { const next = { ...current }; delete next[row.id]; return next; });
@@ -1149,7 +1153,16 @@ function ImpactResultsPage({ user }) {
   }
 
   const componentGroups = groupFindingsByComponent(result.items);
-  const displayedFindings = showIndividualFindings ? result.items : componentGroups.map(group => group.latest);
+  const displayedFindings = showIndividualFindings ? result.items : componentGroups.map(group => ({
+    ...group.latest,
+    // Keep the newest reported CVE as the visible representative, but show and edit
+    // the component's latest remediation state across all of its CVE records.
+    status: group.latestUpdated?.status || group.latest?.status || "Open",
+    patchedVersion: group.latestUpdated?.patchedVersion || "",
+    notes: group.latestUpdated?.notes || "",
+    remediationUpdatedAt: group.latestUpdated?.remediationUpdatedAt || group.latestUpdated?.updatedAt || "",
+    statusFindingId: group.latestUpdated?.id || group.latest?.id
+  }));
   const totalComponentsOnPage = componentGroups.length;
   const total = Number(result.total) || 0;
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
