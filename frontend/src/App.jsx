@@ -34,6 +34,34 @@ function isElevated(user) {
   return ["admin", "superadmin"].includes(String(user?.role || "").toLowerCase());
 }
 
+function componentFindingKey(row) {
+  const inventoryId = String(row?.inventoryItemId || row?.inventoryId || row?.inventoryComponentId || "").trim();
+  if (inventoryId) return "inventory:" + inventoryId;
+  const productId = String(row?.productId || row?.productMasterId || row?.product || "").trim().toLowerCase();
+  const component = String(row?.component || row?.componentName || "").trim().toLowerCase();
+  const team = String(row?.teamId || "").trim();
+  const deployment = String(row?.deployment || row?.scope || "").trim().toLowerCase();
+  return "component:" + [productId, component, team, deployment].join("|");
+}
+
+function groupFindingsByComponent(rows) {
+  const groups = new Map();
+  for (const row of rows || []) {
+    const key = componentFindingKey(row);
+    const group = groups.get(key) || { key, rows: [] };
+    group.rows.push(row);
+    groups.set(key, group);
+  }
+  return [...groups.values()].map(group => {
+    const ordered = [...group.rows].sort((a, b) => {
+      const aDate = Date.parse(a.publishedDate || a.reportedDate || "") || 0;
+      const bDate = Date.parse(b.publishedDate || b.reportedDate || "") || 0;
+      return bDate - aDate || (Date.parse(b.updatedAt || "") || 0) - (Date.parse(a.updatedAt || "") || 0);
+    });
+    return { ...group, rows: ordered, latest: ordered[0], cveCount: ordered.length };
+  }).sort((a, b) => (Date.parse(b.latest?.publishedDate || b.latest?.reportedDate || "") || 0) - (Date.parse(a.latest?.publishedDate || a.latest?.reportedDate || "") || 0));
+}
+
 function formatDate(value) {
   if (!value) return "—";
   const date = new Date(value);
@@ -625,6 +653,7 @@ function DashboardPage({ user, onNavigate }) {
     }
     return direction === "asc" ? comparison : -comparison;
   });
+  const latestComponentGroups = groupFindingsByComponent(latestFindings);
   const metric = value => Number(value || 0).toLocaleString();
   const teamName = id => teams.find(team => String(team.id) === String(id || ""))?.name || "Unassigned";
   const watchFrom = filteredWatchRows.length ? safePage * watchPageSize + 1 : 0;
@@ -716,7 +745,7 @@ function DashboardPage({ user, onNavigate }) {
         </div>
 
         <section className="legacy-panel legacy-latest-findings">
-          <div className="legacy-panel-heading"><div><h2>Latest impact findings</h2><p>Action status, latest comment and automatic team assignment are shown together.</p></div>
+          <div className="legacy-panel-heading"><div><h2>Latest impact findings</h2><p>One row per inventory component; the newest reported CVE is highlighted and older CVEs remain expandable.</p></div>
             <button className="legacy-link-button" type="button" onClick={() => onNavigate("results")}>View all →</button></div>
           <div className="legacy-watchlist-tools latest-findings-tools">
             {isElevated(user) && <label>Team <select value={latestTeamFilter} onChange={event => setLatestTeamFilter(event.target.value)}><option value="">All teams</option>{teams.map(team => <option key={team.id} value={team.id}>{team.name}</option>)}</select></label>}
@@ -734,15 +763,20 @@ function DashboardPage({ user, onNavigate }) {
               <option value="status-asc">Status: A–Z</option><option value="cve-asc">CVE: A–Z</option>
             </select></label>
             <button className="legacy-link-button" type="button" onClick={() => { setLatestTeamFilter(""); setLatestProductFilter(""); setLatestStatusFilter(""); setLatestVerdictFilter(""); setLatestDateFrom(""); setLatestDateTo(""); setLatestSort("updated-desc"); }}>Clear filters</button>
-            <span className="legacy-updated-label">{latestFindings.length} finding(s)</span>
+            <span className="legacy-updated-label">{latestComponentGroups.length} component(s) · {latestFindings.length} CVE finding(s)</span>
           </div>
           {latestFindings.length ? <div className="table-scroll"><table className="legacy-table"><thead><tr><th>CVE</th><th>Component</th><th>Product</th><th>Reported date</th><th>Severity</th><th>Verdict</th><th>Team</th><th>Action status</th><th>Latest comment</th><th>Updated</th><th>Audit history</th></tr></thead><tbody>
-            {latestFindings.map(row => {
+            {latestComponentGroups.map(group => {
+              const row = group.latest;
               const expanded = expandedFindingId === row.id;
               const history = historyByFinding[row.id] || [];
               return <Fragment key={row.id}>
                 <tr><td><button className="legacy-link-button" type="button" onClick={() => onNavigate("results")}>{row.cve || row.advisoryId || "—"}</button></td>
-                  <td>{row.component || "—"}</td><td>{row.product || "—"}</td><td>{row.publishedDate || row.reportedDate ? formatDate(row.publishedDate || row.reportedDate).split(",")[0] : "—"}</td><td>{row.severity || "—"}</td><td><StatusPill value={row.verdict} /></td><td>{row.teamName || teamName(row.teamId)}</td>
+                  <td><strong>{row.component || "—"}</strong>
+                    {group.cveCount > 1 && <details className="component-cve-expander"><summary>{group.cveCount} associated CVEs</summary><ul>
+                      {group.rows.map(item => <li key={item.id}><span>{item.cve || item.advisoryId || "Advisory"} · {item.publishedDate || item.reportedDate ? formatDate(item.publishedDate || item.reportedDate).split(",")[0] : "date unavailable"} · {item.severity || "Unrated"}</span><small>{item.status || "Open"} · {item.verdict || "Unknown"}</small></li>)}
+                    </ul></details>}
+                  </td><td>{row.product || "—"}</td><td>{row.publishedDate || row.reportedDate ? formatDate(row.publishedDate || row.reportedDate).split(",")[0] : "—"}</td><td>{row.severity || "—"}</td><td><StatusPill value={row.verdict} /></td><td>{row.teamName || teamName(row.teamId)}</td>
                   <td><StatusPill value={row.status || "Open"} /></td><td>{row.notes || "—"}</td><td>{formatDate(row.updatedAt)}</td>
                   <td><button className="legacy-link-button" type="button" aria-expanded={expanded} onClick={() => toggleFindingHistory(row)}>{expanded ? "Hide history" : "View history"}</button></td>
                 </tr>
