@@ -699,7 +699,7 @@ function DashboardPage({ user, onNavigate }) {
               const epss = row.epss !== undefined && row.epss !== null && row.epss !== "";
               return <tr key={(row.cve || row.advisoryId || index) + "|" + (row.component || "") + "|" + (row.product || "")}>
                 <td><button className="legacy-link-button" type="button" onClick={() => onNavigate("results")}>{row.cve || row.advisoryId || "—"}</button></td>
-                <td>{row.publishedDate ? formatDate(row.publishedDate).split(",")[0] : "—"}</td><td>{row.component || "—"}</td><td>{row.product && row.product !== "—" ? row.product : "No inventory match"}</td>
+                <td>{row.publishedDate ? formatDate(row.publishedDate).split(",")[0] : "—"}</td><td>{(row.componentMatches || []).length > 1 ? <><strong>{row.componentMatches[0]}</strong><small className="watchlist-match-summary">+{row.componentMatches.length - 1} related component(s): {row.componentMatches.slice(1).join(", ")}</small></> : row.component || "—"}</td><td>{(row.productMatches || []).length > 1 ? <><strong>{row.productMatches[0]}</strong><small className="watchlist-match-summary">Also linked to: {row.productMatches.slice(1).join(", ")}</small></> : row.product && row.product !== "—" ? row.product : "No inventory match"}</td>
                 <td>{row.cvss !== undefined && row.cvss !== null && row.cvss !== "" ? Number(row.cvss).toFixed(1) : "—"}</td>
                 <td>{epss ? (Number(row.epss) * 100).toFixed(2) + "%" : "—"}</td>
                 <td>{kev ? "Exploited (CISA KEV)" : epss ? "EPSS score available" : "EPSS unavailable"}</td>
