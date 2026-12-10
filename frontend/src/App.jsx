@@ -207,9 +207,36 @@ export default function App() {
     }
     saveToken(result.token);
     window.localStorage.setItem(LAST_ACTIVITY_KEY, String(Date.now()));
-    setUser(result.user);
+    // Resolve the authoritative profile after login; it includes the global module switch.
+    const identity = await api("/api/me");
+    if (!identity?.user?.id) throw new Error("Unable to load the authenticated user profile.");
+    setUser(identity.user);
     setBootError("");
   }, [setupRequired]);
+
+  useEffect(() => {
+    if (!user?.id) return undefined;
+    let active = true;
+    const refreshModuleEntitlements = async () => {
+      try {
+        const identity = await api("/api/me");
+        if (active && identity?.user?.id) setUser(identity.user);
+      } catch {
+        // Session validation and sign-out are handled by the existing heartbeat.
+      }
+    };
+    const interval = window.setInterval(refreshModuleEntitlements, 15000);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+    };
+  }, [user?.id]);
+
+  useEffect(() => {
+    if (user?.criticalAdvisoryModuleEnabled === false && activePage === "critical-advisories") {
+      setActivePage("dashboard");
+    }
+  }, [user?.criticalAdvisoryModuleEnabled, activePage]);
 
   const handleLogout = useCallback((reason = "") => {
     const hadSession = !!window.localStorage.getItem("tas_token");
@@ -471,7 +498,7 @@ function Sidebar({ user, activePage, collapsed, mobileOpen, onNavigate, onToggle
   const visibleItems = NAV_ITEMS.filter(item =>
     (!item.admin || isElevated(user)) &&
     (!item.superAdmin || String(user?.role || "").toLowerCase() === "superadmin") &&
-    (item.id !== "critical-advisories" || (user?.criticalAdvisoryModuleEnabled !== false && (isElevated(user) || user?.criticalAdvisoryTeamAccess === true)))
+    (item.id !== "critical-advisories" || (user?.criticalAdvisoryModuleEnabled === true && (isElevated(user) || user?.criticalAdvisoryTeamAccess === true)))
   );
   return (
     <aside className={"sidebar legacy-sidebar" + (collapsed ? " is-collapsed" : "") + (mobileOpen ? " is-mobile-open" : "")} id="appSidebar">
