@@ -467,7 +467,7 @@ function Sidebar({ user, activePage, collapsed, mobileOpen, onNavigate, onToggle
   const visibleItems = NAV_ITEMS.filter(item =>
     (!item.admin || isElevated(user)) &&
     (!item.superAdmin || String(user?.role || "").toLowerCase() === "superadmin") &&
-    (item.id !== "critical-advisories" || isElevated(user) || user?.criticalAdvisoryTeamAccess === true)
+    (item.id !== "critical-advisories" || (user?.criticalAdvisoryModuleEnabled !== false && (isElevated(user) || user?.criticalAdvisoryTeamAccess === true)))
   );
   return (
     <aside className={"sidebar legacy-sidebar" + (collapsed ? " is-collapsed" : "") + (mobileOpen ? " is-mobile-open" : "")} id="appSidebar">

@@ -113,7 +113,9 @@ settings.rssFeeds=settings.rssFeeds||[{id:'bleepingcomputer',name:'BleepingCompu
 settings.customSources=settings.customSources||[];
 if(!settings.customSources.some(x=>x.id==='certin'))settings.customSources.push({id:'certin',name:'CERT-In',type:'Website Monitoring',url:'https://www.cert-in.org.in/',listingUrl:'https://www.cert-in.org.in/s2cMainServlet?pageid=PUBADVLIST',parser:'certin',intervalMinutes:30,enabled:true});
  settings.sourceEnabled=settings.sourceEnabled||{cisaKev:true,cveProgram:true,nvd:true,euvd:true,epss:true};
-settings.priorityRules=settings.priorityRules||{critical:{cvss:9},high:{cvss:7},medium:{cvss:4},low:{cvss:0.1},epssThreshold:0.1};settings.priorityRules.epssThreshold=Number.isFinite(Number(settings.priorityRules.epssThreshold))?Number(settings.priorityRules.epssThreshold):0.1;
+settings.priorityRules=settings.priorityRules||{critical:{cvss:9},high:{cvss:7},medium:{cvss:4},low:{cvss:0.1},epssThreshold:0.1};
+settings.criticalAdvisoryModuleEnabled=settings.criticalAdvisoryModuleEnabled!==false;
+function criticalAdvisoryModuleEnabled(){return settings.criticalAdvisoryModuleEnabled!==false}settings.priorityRules.epssThreshold=Number.isFinite(Number(settings.priorityRules.epssThreshold))?Number(settings.priorityRules.epssThreshold):0.1;
 let feedRunBusy=false;
 let impactScanScheduler = null;
 let inventoryImpactWorker = null;
@@ -132,7 +134,7 @@ let feedRefreshStatus={running:false,startedAt:null,startedBy:'',phase:'Idle',la
 function feedRefreshSnapshot(){return {...feedRefreshStatus,running:!!feedRunBusy,phase:feedRunBusy?(feedRefreshStatus.phase||"Refreshing threat feeds"):feedRefreshStatus.phase}}
 function beginFeedRefreshStatus(actor,phase){feedRefreshStatus={...feedRefreshStatus,running:true,startedAt:new Date().toISOString(),startedBy:actor?.displayName||actor?.username||String(actor||"System"),phase:phase||"Refreshing threat feeds",lastError:""}}
 function setFeedRefreshPhase(phase){feedRefreshStatus={...feedRefreshStatus,phase:String(phase||"Refreshing threat feeds")}}
-function synchronizeCriticalAdvisoriesFromFeed(){try{const result=discoverCriticalCases({db,crypto,user:{id:'system',displayName:'Feed refresh synchronization'},timeZone:process.env.CRITICAL_ADVISORY_TIME_ZONE||'Asia/Kolkata'});if(result.created||result.updated){saveDb();console.log('Feed-to-critical advisory synchronization: '+result.created+' created, '+result.updated+' updated, '+result.unmatched+' unmatched.')}return result}catch(error){console.error('Feed-to-critical advisory synchronization failed:',error.message||error);return null}}
+function synchronizeCriticalAdvisoriesFromFeed(){if(!criticalAdvisoryModuleEnabled())return null;try{const result=discoverCriticalCases({db,crypto,user:{id:'system',displayName:'Feed refresh synchronization'},timeZone:process.env.CRITICAL_ADVISORY_TIME_ZONE||'Asia/Kolkata'});if(result.created||result.updated){saveDb();console.log('Feed-to-critical advisory synchronization: '+result.created+' created, '+result.updated+' updated, '+result.unmatched+' unmatched.')}return result}catch(error){console.error('Feed-to-critical advisory synchronization failed:',error.message||error);return null}}
 function finishFeedRefreshStatus(error){feedRefreshStatus={...feedRefreshStatus,running:false,phase:error?"Failed":"Completed",lastCompletedAt:new Date().toISOString(),lastError:error?String(error.message||error):""};synchronizeCriticalAdvisoriesFromFeed();db.advisoryIndexVersion=(Number(db.advisoryIndexVersion)||0)+1;if(impactScanScheduler)impactScanScheduler.schedule();if(inventoryImpactWorker)inventoryImpactWorker.wake()}
 const feedRefreshState={snapshot:feedRefreshSnapshot,begin:beginFeedRefreshStatus,setPhase:setFeedRefreshPhase,finish:finishFeedRefreshStatus,isBusy:()=>feedRunBusy||!!inventoryImpactWorker?.isActive(),setBusy:value=>{feedRunBusy=!!value},setLastResult:result=>{feedRefreshStatus={...feedRefreshStatus,lastResult:result}}};
 function cookieToken(req){const h=req.headers.authorization||'';if(h.startsWith('Bearer '))return h.slice(7);const c=req.headers.cookie||'';const m=c.match(/(?:^|;\s*)tas_session=([^;]+)/);return m?decodeURIComponent(m[1]):''}
@@ -400,7 +402,7 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
     if(timeoutHandle)clearTimeout(timeoutHandle);
    }
   }
-  if(req.method==='GET'&&u.pathname==='/api/public/critical-advisories'){
+  if(req.method==='GET'&&u.pathname==='/api/public/critical-advisories'){if(!criticalAdvisoryModuleEnabled())return send(res,404,{error:'Critical Advisory Management is disabled.'});
    const items=(db.criticalAdvisories||[]).filter(item=>item.publication?.published).map(item=>({
     advisoryId:item.publication.advisoryId,cve:item.publication.cve,shortenedDescription:item.publication.shortenedDescription,
     status:item.publication.status,severity:item.publication.severity,products:item.publication.products,
@@ -410,7 +412,7 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
    }));
    return send(res,200,{items});
   }
-  if(req.method==='GET'&&u.pathname.startsWith('/api/public/critical-advisories/')){
+  if(req.method==='GET'&&u.pathname.startsWith('/api/public/critical-advisories/')){if(!criticalAdvisoryModuleEnabled())return send(res,404,{error:'Critical Advisory Management is disabled.'});
    const id=decodeURIComponent(u.pathname.split('/').pop());
    const item=(db.criticalAdvisories||[]).find(row=>row.publication?.published&&row.publication.advisoryId===id);
    if(!item)return send(res,404,{error:'Published advisory not found.'});
@@ -419,6 +421,9 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
   }
   const a=await requireAuth(req,res);if(!a)return;
   if(req.method==='POST'&&u.pathname==='/api/session/activity'){const refreshed=await refreshSessionActivity(a.sessionKey,a.user.id);if(!refreshed)return send(res,401,{error:'Please sign in again.'});return send(res,200,{ok:true,idleTimeoutMs:SESSION_IDLE_TIMEOUT_MS})}
+  if(req.method==='GET'&&u.pathname==='/api/admin/critical-advisory-module'){if(a.user.role!=='superadmin')return send(res,403,{error:'Only a Super Admin can view module settings.'});return send(res,200,{enabled:criticalAdvisoryModuleEnabled()})}
+  if(req.method==='PUT'&&u.pathname==='/api/admin/critical-advisory-module'){if(a.user.role!=='superadmin')return send(res,403,{error:'Only a Super Admin can change module settings.'});const b=await body(req);if(typeof b.enabled!=='boolean')return send(res,400,{error:'enabled must be true or false.'});settings.criticalAdvisoryModuleEnabled=b.enabled;saveSettings();return send(res,200,{ok:true,enabled:criticalAdvisoryModuleEnabled()})}
+  if((u.pathname.startsWith('/api/critical-advisories')||u.pathname.startsWith('/api/critical-advisory-'))&&!criticalAdvisoryModuleEnabled())return send(res,404,{error:'Critical Advisory Management is disabled.'});
   if(await handleCriticalAdvisoryRoutes({req,res,u,a,body,send,requireRole,db,teams,users,crypto,saveDb,isCrossTeamUser,userTeamSet,sendApplicationEmail,smtpIsConfigured}))return;
   if(await handleReportsRoute({req,res,u,a,requireRole,recordReportSnapshot,db,send}))return;
   if(handleAdvisoryRoute({req,res,u,db,settings,send}))return;
@@ -428,7 +433,7 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
    if(await handleFeedRoutes({req,res,u,a,requireRole,body,send,settings,db,saveSettings,saveDb,flushPersistence:()=>postgresStateStore.flush(),feedIngestion,feedRefreshScheduler,feedRefreshState,impactScanScheduler,crypto,feedItems,priorityFor,exploitationSignal}))return;
    if(await handleRemediationNotificationRoutes({req,res,u,a,send,requireRole,body,assignedNotifications,getImpactNotificationSettings,smtpIsConfigured:()=>smtpIsConfigured(),getDb:()=>db,getUsers:()=>users,getTeams:()=>teams,saveDb,processImpactEmailOutbox,queueImpactEmailForUser,crypto}))return;
   if(req.method==='POST'&&u.pathname==='/api/logout'){await revokeSession(a.sessionKey);return send(res,200,{ok:true})}
-  if(req.method==='GET'&&u.pathname==='/api/me'){const memberTeams=isCrossTeamUser(a.user)?teams:teams.filter(t=>userTeamSet(a.user).has(String(t.id||'')));return send(res,200,{user:cleanAuthenticatedUser(a.user,teams),teams:memberTeams});}
+  if(req.method==='GET'&&u.pathname==='/api/me'){const memberTeams=isCrossTeamUser(a.user)?teams:teams.filter(t=>userTeamSet(a.user).has(String(t.id||'')));return send(res,200,{user:{...cleanAuthenticatedUser(a.user,teams),criticalAdvisoryModuleEnabled:criticalAdvisoryModuleEnabled()},teams:memberTeams});}
   if(req.method==='GET'&&u.pathname==='/api/admin/auth-config'){if(a.user.role!=='superadmin')return send(res,403,{error:'Only a Super Admin can view authentication settings.'});return send(res,200,{googleSsoEnabled:googleSsoIsConfigured(),allowedGoogleDomains:allowedGoogleDomains(),googleRedirectUri:googleRedirectUri(),googleClientId:authSetting('GOOGLE_CLIENT_ID')||'',googleClientSecretSet:authSettingSaved('GOOGLE_CLIENT_SECRET'),smtpConfigured:smtpIsConfigured(),smtpHost:authSetting('SMTP_HOST')||'',smtpPort:Number(authSetting('SMTP_PORT'))||587,smtpSecure:String(authSetting('SMTP_SECURE')||'').toLowerCase()==='true',smtpUser:authSetting('SMTP_USER')||'',smtpPasswordSet:authSettingSaved('SMTP_PASS'),smtpFrom:authSetting('SMTP_FROM')||'',sessionTtlDays:Math.round(SESSION_TTL_MS/86400000)})}
   if(req.method==='POST'&&u.pathname==='/api/admin/email-test'){if(a.user.role!=='superadmin')return send(res,403,{error:'Only a Super Admin can send authentication test emails.'});const b=await body(req);if(!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(String(b.to||'')))return send(res,400,{error:'Enter a valid test recipient email.'});try{await sendApplicationEmail(String(b.to).trim(),'Threavise email test','The configured application email service is working.');return send(res,200,{ok:true,message:'Test email sent.'})}catch(error){return send(res,502,{error:'Email delivery failed: '+error.message})}}
   if(req.method==='POST'&&u.pathname==='/api/admin/auth-config'){
@@ -444,7 +449,7 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
   }
 
 
-  if(req.method==='POST'&&u.pathname==='/api/onprem-inventory'){if(!requireRole(a,res,['admin','analyst']))return;const b=await body(req);if(!b.product?.trim()||!b.component?.trim())return send(res,400,{error:'Product and component are required.'});const t=teams.find(x=>x.id===b.teamId);if(b.teamId&&!t)return send(res,400,{error:'Invalid team.'});const item={id:crypto.randomUUID(),product:String(b.product).trim(),component:String(b.component).trim(),version:String(b.version||'').trim(),usedFor:String(b.usedFor||'').trim(),environment:String(b.environment||'On-premises').trim(),owner:String(b.owner||'').trim(),teamId:b.teamId||'',scope:'onprem'};db.onPremInventory.push(item);const analysisJobs=await persistInventoryAndQueueImpact([item],'onprem-inventory-add');const criticalAdvisorySync=discoverCriticalCases({db,crypto,user:{id:'system',displayName:'Inventory synchronization'},timeZone:process.env.CRITICAL_ADVISORY_TIME_ZONE||'Asia/Kolkata'});if(criticalAdvisorySync.created||criticalAdvisorySync.updated)saveDb();return send(res,201,{ok:true,item,analysisQueued:true,analysisJobs,criticalAdvisorySync})}
+  if(req.method==='POST'&&u.pathname==='/api/onprem-inventory'){if(!requireRole(a,res,['admin','analyst']))return;const b=await body(req);if(!b.product?.trim()||!b.component?.trim())return send(res,400,{error:'Product and component are required.'});const t=teams.find(x=>x.id===b.teamId);if(b.teamId&&!t)return send(res,400,{error:'Invalid team.'});const item={id:crypto.randomUUID(),product:String(b.product).trim(),component:String(b.component).trim(),version:String(b.version||'').trim(),usedFor:String(b.usedFor||'').trim(),environment:String(b.environment||'On-premises').trim(),owner:String(b.owner||'').trim(),teamId:b.teamId||'',scope:'onprem'};db.onPremInventory.push(item);const analysisJobs=await persistInventoryAndQueueImpact([item],'onprem-inventory-add');const criticalAdvisorySync=criticalAdvisoryModuleEnabled()?discoverCriticalCases({db,crypto,user:{id:'system',displayName:'Inventory synchronization'},timeZone:process.env.CRITICAL_ADVISORY_TIME_ZONE||'Asia/Kolkata'}):{created:0,updated:0,unmatched:0,disabled:true};if(criticalAdvisorySync.created||criticalAdvisorySync.updated)saveDb();return send(res,201,{ok:true,item,analysisQueued:true,analysisJobs,criticalAdvisorySync})}
   if(req.method==='DELETE'&&u.pathname.startsWith('/api/onprem-inventory/')){if(!requireRole(a,res,['admin','analyst']))return;const id=u.pathname.split('/').pop(),removed=db.onPremInventory.find(x=>x.id===id);if(!removed)return send(res,404,{error:'Inventory item not found.'});archiveInventoryFindings(db,removed,appendRemediationAudit);db.onPremInventory=db.onPremInventory.filter(x=>x.id!==id);saveDb();if(postgresStateStore.enabled){await postgresStateStore.flush();await postgresStateStore.deleteInventoryItems([id])}return send(res,200,{ok:true,scanRequired:true})}
   if(req.method==='POST'&&u.pathname==='/api/notification-queue/generate'){if(!requireRole(a,res,['admin','analyst']))return;const results=scan();const pending=(db.notificationQueue||[]).filter(x=>x.status==='Pending review').length;saveDb();return send(res,200,{ok:true,scanned:results.length,pending,created:(db.notificationQueue||[]).filter(x=>x.createdAt&&Date.now()-new Date(x.createdAt).getTime()<5000).length})}
   if(req.method==='GET'&&u.pathname==='/api/notification-queue'){if(!requireRole(a,res,['admin']))return;return send(res,200,{items:db.notificationQueue||[]})}
@@ -525,7 +530,7 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
    // Preserve ownership behavior and re-analyze only components belonging to this product.
    for(const i of linkedItems)Object.assign(i,{product:p.name,teamId:p.teamId,spocId:p.spocId});
    const analysisJobs=linkedItems.length?await persistInventoryAndQueueImpact(linkedItems,'product-ownership-update'):(saveDb(),[]);
-   const criticalAdvisorySync=discoverCriticalCases({db,crypto,user:{id:'system',displayName:'Product ownership synchronization'},timeZone:process.env.CRITICAL_ADVISORY_TIME_ZONE||'Asia/Kolkata'});if(criticalAdvisorySync.created||criticalAdvisorySync.updated)saveDb();
+   const criticalAdvisorySync=criticalAdvisoryModuleEnabled()?discoverCriticalCases({db,crypto,user:{id:'system',displayName:'Product ownership synchronization'},timeZone:process.env.CRITICAL_ADVISORY_TIME_ZONE||'Asia/Kolkata'}):{created:0,updated:0,unmatched:0,disabled:true};if(criticalAdvisorySync.created||criticalAdvisorySync.updated)saveDb();
    return send(res,200,{ok:true,product:p,analysisQueued:analysisJobs.length>0,analysisJobs,criticalAdvisorySync});
   }
   if(req.method==='DELETE'&&u.pathname.startsWith('/api/products/')){
@@ -577,7 +582,7 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
     return {id:crypto.randomUUID(),productId:product.id,product:product.name,component:String(x.component).trim(),version:String(x.version||'').trim(),usedFor:String(x.usedFor||'').trim(),environment:String(x.environment||'').trim(),deployment,teamId:deployment==='None'?team.id:deployment==='On-premise'?onPremTeamId:saasTeamId,spocId:deployment==='None'?spoc.id:deployment==='On-premise'?onPremSpocId:saasSpocId,saasTeamId,saasSpocId,onPremTeamId,onPremSpocId};
    });
    db.inventory.push(...added);const analysisJobs=await persistInventoryAndQueueImpact(added,'inventory-add');
-   const criticalAdvisorySync=discoverCriticalCases({db,crypto,user:{id:'system',displayName:'Inventory synchronization'},timeZone:process.env.CRITICAL_ADVISORY_TIME_ZONE||'Asia/Kolkata'});if(criticalAdvisorySync.created||criticalAdvisorySync.updated)saveDb();
+   const criticalAdvisorySync=criticalAdvisoryModuleEnabled()?discoverCriticalCases({db,crypto,user:{id:'system',displayName:'Inventory synchronization'},timeZone:process.env.CRITICAL_ADVISORY_TIME_ZONE||'Asia/Kolkata'}):{created:0,updated:0,unmatched:0,disabled:true};if(criticalAdvisorySync.created||criticalAdvisorySync.updated)saveDb();
    return send(res,201,{ok:true,imported:added.length,analysisQueued:true,analysisJobs,criticalAdvisorySync,items:added});
   }
   if(req.method==='PUT'&&u.pathname.startsWith('/api/inventory-items/')){
@@ -599,7 +604,7 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
    }
    Object.assign(item,{productId:product.id,product:product.name,component,version:String(b.version||'').trim(),usedFor:String(b.usedFor||'').trim(),environment:String(b.environment||'').trim(),deployment,teamId:deployment==='None'?team.id:deployment==='On-premise'?onPremTeamId:saasTeamId,spocId:deployment==='None'?spoc.id:deployment==='On-premise'?onPremSpocId:saasSpocId,saasTeamId,saasSpocId,onPremTeamId,onPremSpocId});
    const analysisJobs=await persistInventoryAndQueueImpact([item],'inventory-update');
-   const criticalAdvisorySync=discoverCriticalCases({db,crypto,user:{id:'system',displayName:'Inventory synchronization'},timeZone:process.env.CRITICAL_ADVISORY_TIME_ZONE||'Asia/Kolkata'});if(criticalAdvisorySync.created||criticalAdvisorySync.updated)saveDb();
+   const criticalAdvisorySync=criticalAdvisoryModuleEnabled()?discoverCriticalCases({db,crypto,user:{id:'system',displayName:'Inventory synchronization'},timeZone:process.env.CRITICAL_ADVISORY_TIME_ZONE||'Asia/Kolkata'}):{created:0,updated:0,unmatched:0,disabled:true};if(criticalAdvisorySync.created||criticalAdvisorySync.updated)saveDb();
    return send(res,200,{ok:true,item,analysisQueued:true,analysisJobs,criticalAdvisorySync});
   }
   if(req.method==='DELETE'&&u.pathname.startsWith('/api/inventory-items/')){
@@ -934,7 +939,7 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
    });
    if(errors.length)return send(res,400,{error:'Inventory file validation failed. Correct the listed rows and upload again.',errors,validRows:added.length});
    db.inventory.push(...added);const analysisJobs=await persistInventoryAndQueueImpact(added,'inventory-csv-upload');
-   const criticalAdvisorySync=discoverCriticalCases({db,crypto,user:{id:'system',displayName:'Inventory synchronization'},timeZone:process.env.CRITICAL_ADVISORY_TIME_ZONE||'Asia/Kolkata'});if(criticalAdvisorySync.created||criticalAdvisorySync.updated)saveDb();
+   const criticalAdvisorySync=criticalAdvisoryModuleEnabled()?discoverCriticalCases({db,crypto,user:{id:'system',displayName:'Inventory synchronization'},timeZone:process.env.CRITICAL_ADVISORY_TIME_ZONE||'Asia/Kolkata'}):{created:0,updated:0,unmatched:0,disabled:true};if(criticalAdvisorySync.created||criticalAdvisorySync.updated)saveDb();
    return send(res,201,{ok:true,imported:added.length,analysisQueued:true,analysisJobs,criticalAdvisorySync,product:productMaster.name,team:team.name,spoc:spoc.displayName,items:added});
   }
   /* inventory-delta-import-with-automatic-analysis-v2 */
@@ -1077,11 +1082,8 @@ async function startServer(){
  await initializeStorage();
  getImpactNotificationSettings();
  const criticalAdvisoryDiscovery=synchronizeCriticalAdvisoriesFromFeed;
- const criticalAdvisoryReminderSweep=()=>{try{if(!getImpactNotificationSettings().enabled)return;const result=queueCriticalAdvisoryReminders({db,users,queueEmail:queueImpactEmailForUser,now:new Date()});if(result.queued){saveDb();console.log('Critical advisory reminders: '+result.queued+' queued across '+result.cases+' case(s).')}}catch(error){console.error('Critical advisory reminder sweep failed:',error.message||error)}};
- criticalAdvisoryDiscovery();
- setInterval(criticalAdvisoryDiscovery,60000).unref?.();
- criticalAdvisoryReminderSweep();
- setInterval(criticalAdvisoryReminderSweep,60000).unref?.();
+ const criticalAdvisoryReminderSweep=()=>{try{if(!criticalAdvisoryModuleEnabled()||!getImpactNotificationSettings().enabled)return;const result=queueCriticalAdvisoryReminders({db,users,queueEmail:queueImpactEmailForUser,now:new Date()});if(result.queued){saveDb();console.log('Critical advisory reminders: '+result.queued+' queued across '+result.cases+' case(s).')}}catch(error){console.error('Critical advisory reminder sweep failed:',error.message||error)}};
+ if(criticalAdvisoryModuleEnabled()){criticalAdvisoryDiscovery();setInterval(()=>{if(criticalAdvisoryModuleEnabled())criticalAdvisoryDiscovery()},60000).unref?.();criticalAdvisoryReminderSweep();setInterval(()=>{if(criticalAdvisoryModuleEnabled())criticalAdvisoryReminderSweep()},60000).unref?.();}
  setInterval(()=>processImpactEmailOutbox().catch(()=>{}),15000).unref?.();
  if(postgresStateStore.enabled){
   let lastFlushError='';
