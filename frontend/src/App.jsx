@@ -58,7 +58,11 @@ function groupFindingsByComponent(rows) {
       const bDate = Date.parse(b.publishedDate || b.reportedDate || "") || 0;
       return bDate - aDate || (Date.parse(b.updatedAt || "") || 0) - (Date.parse(a.updatedAt || "") || 0);
     });
-    return { ...group, rows: ordered, latest: ordered[0], cveCount: ordered.length };
+    const latestUpdated = [...ordered].sort((a, b) =>
+      (Date.parse(b.remediationUpdatedAt || b.updatedAt || "") || 0) -
+      (Date.parse(a.remediationUpdatedAt || a.updatedAt || "") || 0)
+    )[0] || ordered[0];
+    return { ...group, rows: ordered, latest: ordered[0], latestUpdated, cveCount: ordered.length };
   }).sort((a, b) => (Date.parse(b.latest?.publishedDate || b.latest?.reportedDate || "") || 0) - (Date.parse(a.latest?.publishedDate || a.latest?.reportedDate || "") || 0));
 }
 
@@ -544,27 +548,39 @@ function DashboardPage({ user, onNavigate }) {
   }
 
   async function toggleFindingHistory(row) {
-    if (expandedFindingId === row.id) {
+    const group = latestComponentGroups.find(item => item.latest?.id === row?.id);
+    const findingId = row?.id;
+    if (!findingId || !group) return;
+    if (expandedFindingId === findingId) {
       setExpandedFindingId("");
       return;
     }
-    setExpandedFindingId(row.id);
-    setHistoryErrorByFinding(current => ({ ...current, [row.id]: "" }));
-    if (Object.prototype.hasOwnProperty.call(historyByFinding, row.id)) return;
-    setHistoryLoadingId(row.id);
+    setExpandedFindingId(findingId);
+    setHistoryErrorByFinding(current => ({ ...current, [findingId]: "" }));
+    if (Object.prototype.hasOwnProperty.call(historyByFinding, findingId)) return;
+    setHistoryLoadingId(findingId);
     try {
-      const response = await api("/api/remediation/history?resultId=" + encodeURIComponent(row.id));
-      setHistoryByFinding(current => ({
-        ...current,
-        [row.id]: Array.isArray(response?.items) ? response.items : []
+      const findingsInGroup = Array.isArray(group.rows) ? group.rows : [row];
+      const responses = await Promise.all(findingsInGroup.map(async finding => {
+        const response = await api("/api/remediation/history?resultId=" + encodeURIComponent(finding.id));
+        return (Array.isArray(response?.items) ? response.items : []).map(item => ({
+          ...item,
+          cve: item.cve || finding.cve || finding.advisoryId || "Advisory",
+          findingId: finding.id
+        }));
       }));
+      const combined = responses.flat().sort((a, b) =>
+        (Date.parse(b.changedAt || b.createdAt || "") || 0) -
+        (Date.parse(a.changedAt || a.createdAt || "") || 0)
+      );
+      setHistoryByFinding(current => ({ ...current, [findingId]: combined }));
     } catch (requestError) {
       setHistoryErrorByFinding(current => ({
         ...current,
-        [row.id]: requestError.message || "Unable to load this finding's audit history."
+        [findingId]: requestError.message || "Unable to load this component's audit history."
       }));
     } finally {
-      setHistoryLoadingId(current => current === row.id ? "" : current);
+      setHistoryLoadingId(current => current === findingId ? "" : current);
     }
   }
 
@@ -768,6 +784,7 @@ function DashboardPage({ user, onNavigate }) {
           {latestFindings.length ? <div className="table-scroll"><table className="legacy-table"><thead><tr><th>CVE</th><th>Component</th><th>Product</th><th>Reported date</th><th>Severity</th><th>Verdict</th><th>Team</th><th>Action status</th><th>Latest comment</th><th>Updated</th><th>Audit history</th></tr></thead><tbody>
             {latestComponentGroups.map(group => {
               const row = group.latest;
+              const latestUpdate = group.latestUpdated || row;
               const expanded = expandedFindingId === row.id;
               const history = historyByFinding[row.id] || [];
               return <Fragment key={row.id}>
@@ -777,13 +794,13 @@ function DashboardPage({ user, onNavigate }) {
                       {group.rows.map(item => <li key={item.id}><span>{item.cve || item.advisoryId || "Advisory"} · {item.publishedDate || item.reportedDate ? formatDate(item.publishedDate || item.reportedDate).split(",")[0] : "date unavailable"} · {item.severity || "Unrated"}</span><small>{item.status || "Open"} · {item.verdict || "Unknown"}</small></li>)}
                     </ul></details>}
                   </td><td>{row.product || "—"}</td><td>{row.publishedDate || row.reportedDate ? formatDate(row.publishedDate || row.reportedDate).split(",")[0] : "—"}</td><td>{row.severity || "—"}</td><td><StatusPill value={row.verdict} /></td><td>{row.teamName || teamName(row.teamId)}</td>
-                  <td><StatusPill value={row.status || "Open"} /></td><td>{row.notes || "—"}</td><td>{formatDate(row.updatedAt)}</td>
+                  <td><StatusPill value={latestUpdate.status || "Open"} /></td><td>{latestUpdate.notes || "—"}</td><td>{formatDate(latestUpdate.remediationUpdatedAt || latestUpdate.updatedAt)}</td>
                   <td><button className="legacy-link-button" type="button" aria-expanded={expanded} onClick={() => toggleFindingHistory(row)}>{expanded ? "Hide history" : "View history"}</button></td>
                 </tr>
                 {expanded && <tr key={row.id + "-audit"} className="legacy-history-row"><td colSpan={11}>
-                  <section className="legacy-history-expanded" aria-label={"Audit history for " + (row.cve || row.advisoryId || row.id)}>
-                    <div className="legacy-history-heading"><div><strong>Remediation audit history · {row.cve || row.advisoryId || row.id}</strong><p>Ownership, status, comments and patch changes recorded for this finding.</p></div>
-                      <span className="legacy-history-current">Current status <StatusPill value={row.status || "Open"} /></span>
+                  <section className="legacy-history-expanded" aria-label={"Audit history for " + (row.component || row.cve || row.advisoryId || row.id)}>
+                    <div className="legacy-history-heading"><div><strong>Remediation audit history · {row.component || row.cve || row.advisoryId || row.id}</strong><p>Combined timeline across all {group.cveCount} CVE finding(s) for this inventory component.</p></div>
+                      <span className="legacy-history-current">Current status <StatusPill value={latestUpdate.status || "Open"} /></span>
                     </div>
                     {historyLoadingId === row.id ? <div className="legacy-empty">Loading audit history…</div>
                       : historyErrorByFinding[row.id] ? <div className="error-banner" role="alert">{historyErrorByFinding[row.id]}</div>
@@ -793,6 +810,7 @@ function DashboardPage({ user, onNavigate }) {
                             || item.status !== undefined && item.status !== null && item.status !== "";
                           return <article key={item.id || index}>
                             <div className="legacy-history-event-head"><strong>{item.event || item.action || "Remediation update"}</strong><time>{formatDate(item.changedAt || item.createdAt)}</time></div>
+                            <p><b>CVE:</b> {item.cve || "Advisory"}</p>
                             <p><b>Status:</b> {hasStatus ? (item.previousStatus ? item.previousStatus + " → " : "") + (item.status || "Updated") : "Not recorded for this event"}</p>
                             {(item.previousAssignee !== undefined || item.newAssignee !== undefined) && <p><b>Assignee:</b> {item.previousAssignee || "Unassigned"} → {item.newAssignee || item.assignedTo || "Unassigned"}</p>}
                             {(item.previousVersion !== undefined || item.newVersion !== undefined) && <p><b>Inventory version:</b> {item.previousVersion || "Not recorded"} → {item.newVersion || "Not recorded"}</p>}

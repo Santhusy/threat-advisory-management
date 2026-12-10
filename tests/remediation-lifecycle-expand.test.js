@@ -15,6 +15,7 @@ test('React Latest Impact Findings expands into a status-bearing remediation aud
   assert.ok(app.includes('api("/api/remediation/history?resultId="'));
   assert.ok(app.includes('Remediation audit history ·'));
   assert.ok(app.includes('Current status'));
+  assert.ok(app.includes('<StatusPill value={latestUpdate.status || "Open"} />'));
   assert.ok(app.includes('Not recorded for this event'));
   assert.ok(modules.includes('Remediation history ·'));
   assert.ok(server.includes('const impactScanner = createImpactScanner'));
