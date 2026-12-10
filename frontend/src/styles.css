@@ -849,3 +849,11 @@ html[data-theme="dark"] .critical-summary-card,html[data-theme="dark"] .critical
 .critical-email-editor-heading small{color:var(--muted);font-size:12px}
 @media(max-width:900px){.critical-dashboard-lower{grid-template-columns:1fr}}
 @media(max-width:600px){.critical-dashboard-intro,.critical-playbook-heading{flex-direction:column}.critical-dashboard-snapshot{grid-template-columns:1fr 1fr}.critical-playbook-step{align-items:flex-start;flex-wrap:wrap}.critical-playbook-step-copy{flex-basis:calc(100% - 46px)}}
+
+/* Component-level CVE grouping in Dashboard and Impact Results */
+.component-cve-expander{margin-top:5px;font-size:11px}
+.component-cve-expander summary{color:var(--accent,#3768d8);cursor:pointer;font-weight:600}
+.component-cve-expander ul{margin:6px 0 2px;padding-left:16px;max-height:180px;overflow:auto}
+.component-cve-expander li{padding:3px 0;line-height:1.35}
+.component-cve-expander li small{display:block;color:var(--muted,#687386)}
+.impact-grouping-toggle{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 12px;font-size:12px;color:var(--muted,#687386)}
