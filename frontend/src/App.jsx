@@ -547,17 +547,21 @@ function DashboardPage({ user, onNavigate }) {
     finally { setScanBusy(false); }
   }
 
-  async function toggleFindingHistory(row) {
-    if (expandedFindingId === row.id) {
+  async function toggleFindingHistory(group) {
+    const row = group?.latest;
+    const findingId = row?.id;
+    if (!findingId) return;
+    if (expandedFindingId === findingId) {
       setExpandedFindingId("");
       return;
     }
-    setExpandedFindingId(row.id);
-    setHistoryErrorByFinding(current => ({ ...current, [row.id]: "" }));
-    if (Object.prototype.hasOwnProperty.call(historyByFinding, row.id)) return;
-    setHistoryLoadingId(row.id);
+    setExpandedFindingId(findingId);
+    setHistoryErrorByFinding(current => ({ ...current, [findingId]: "" }));
+    if (Object.prototype.hasOwnProperty.call(historyByFinding, findingId)) return;
+    setHistoryLoadingId(findingId);
     try {
-      const responses = await Promise.all(group.rows.map(async finding => {
+      const findingsInGroup = Array.isArray(group.rows) ? group.rows : [row];
+      const responses = await Promise.all(findingsInGroup.map(async finding => {
         const response = await api("/api/remediation/history?resultId=" + encodeURIComponent(finding.id));
         return (Array.isArray(response?.items) ? response.items : []).map(item => ({
           ...item,
@@ -569,14 +573,14 @@ function DashboardPage({ user, onNavigate }) {
         (Date.parse(b.changedAt || b.createdAt || "") || 0) -
         (Date.parse(a.changedAt || a.createdAt || "") || 0)
       );
-      setHistoryByFinding(current => ({ ...current, [row.id]: combined }));
+      setHistoryByFinding(current => ({ ...current, [findingId]: combined }));
     } catch (requestError) {
       setHistoryErrorByFinding(current => ({
         ...current,
-        [row.id]: requestError.message || "Unable to load this component's audit history."
+        [findingId]: requestError.message || "Unable to load this component's audit history."
       }));
     } finally {
-      setHistoryLoadingId(current => current === row.id ? "" : current);
+      setHistoryLoadingId(current => current === findingId ? "" : current);
     }
   }
 
@@ -796,7 +800,7 @@ function DashboardPage({ user, onNavigate }) {
                 {expanded && <tr key={row.id + "-audit"} className="legacy-history-row"><td colSpan={11}>
                   <section className="legacy-history-expanded" aria-label={"Audit history for " + (row.component || row.cve || row.advisoryId || row.id)}>
                     <div className="legacy-history-heading"><div><strong>Remediation audit history · {row.component || row.cve || row.advisoryId || row.id}</strong><p>Combined timeline across all {group.cveCount} CVE finding(s) for this inventory component.</p></div>
-                      <span className="legacy-history-current">Latest update <StatusPill value={latestUpdate.status || "Open"} /></span>
+                      <span className="legacy-history-current">Current status <StatusPill value={latestUpdate.status || "Open"} /></span>
                     </div>
                     {historyLoadingId === row.id ? <div className="legacy-empty">Loading audit history…</div>
                       : historyErrorByFinding[row.id] ? <div className="error-banner" role="alert">{historyErrorByFinding[row.id]}</div>
