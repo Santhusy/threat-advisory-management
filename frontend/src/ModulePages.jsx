@@ -11,6 +11,34 @@ function elevated(user) {
 function canEdit(user) {
   return EDIT_ROLES.includes(String(user?.role || "").toLowerCase());
 }
+function componentFindingKey(row) {
+  const inventoryId = String(row?.inventoryItemId || row?.inventoryId || row?.inventoryComponentId || "").trim();
+  if (inventoryId) return "inventory:" + inventoryId;
+  const productId = String(row?.productId || row?.productMasterId || row?.product || "").trim().toLowerCase();
+  const component = String(row?.component || row?.componentName || "").trim().toLowerCase();
+  const team = String(row?.teamId || "").trim();
+  const deployment = String(row?.deployment || row?.scope || "").trim().toLowerCase();
+  return "component:" + [productId, component, team, deployment].join("|");
+}
+
+function groupFindingsByComponent(rows) {
+  const groups = new Map();
+  for (const row of rows || []) {
+    const key = componentFindingKey(row);
+    const group = groups.get(key) || { key, rows: [] };
+    group.rows.push(row);
+    groups.set(key, group);
+  }
+  return [...groups.values()].map(group => {
+    const ordered = [...group.rows].sort((a, b) => {
+      const aDate = Date.parse(a.publishedDate || a.reportedDate || "") || 0;
+      const bDate = Date.parse(b.publishedDate || b.reportedDate || "") || 0;
+      return bDate - aDate || (Date.parse(b.updatedAt || "") || 0) - (Date.parse(a.updatedAt || "") || 0);
+    });
+    return { ...group, rows: ordered, latest: ordered[0], cveCount: ordered.length };
+  }).sort((a, b) => (Date.parse(b.latest?.publishedDate || b.latest?.reportedDate || "") || 0) - (Date.parse(a.latest?.publishedDate || a.latest?.reportedDate || "") || 0));
+}
+
 function dateLabel(value) {
   if (!value) return "—";
   const date = new Date(value);
@@ -953,6 +981,7 @@ function ImpactResultsPage({ user }) {
   const [historyBusy, setHistoryBusy] = useState(false);
   const [historyError, setHistoryError] = useState("");
   const [refreshKey, setRefreshKey] = useState(0);
+  const [showIndividualFindings, setShowIndividualFindings] = useState(false);
   const requestSequence = useRef(0);
   const writable = canEdit(user);
 
@@ -1119,6 +1148,9 @@ function ImpactResultsPage({ user }) {
     return drafts[row.id] || { status: row.status || "Open", patchedVersion: row.patchedVersion || "", notes: row.notes || "" };
   }
 
+  const componentGroups = groupFindingsByComponent(result.items);
+  const displayedFindings = showIndividualFindings ? result.items : componentGroups.map(group => group.latest);
+  const totalComponentsOnPage = componentGroups.length;
   const total = Number(result.total) || 0;
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
   const from = total ? (page - 1) * pageSize + 1 : 0;
@@ -1138,8 +1170,8 @@ function ImpactResultsPage({ user }) {
 
       <div className="impact-results-toolbar content-card">
         <div className="impact-results-toolbar-title">
-          <div><h2>Impact findings</h2><p>{total.toLocaleString()} finding(s) · CVSS, EPSS, CISA KEV and remediation tracking</p></div>
-          <span className="impact-results-count">{total.toLocaleString()} total</span>
+          <div><h2>Impact findings</h2><p>{total.toLocaleString()} CVE finding(s) · grouped by inventory component by default · CVSS, EPSS, CISA KEV and remediation tracking</p></div>
+          <span className="impact-results-count">{total.toLocaleString()} findings · {totalComponentsOnPage} components on this page</span>
         </div>
         <div className="impact-results-filters">
           <label className="impact-search-field"><span>Search</span>
@@ -1179,7 +1211,8 @@ function ImpactResultsPage({ user }) {
         </div>
       </div>
 
-      <Card title="Findings register" description={loading ? "Retrieving the latest team-scoped findings…" : "Showing " + from.toLocaleString() + "–" + to.toLocaleString() + " of " + total.toLocaleString() + " findings"}>
+      <Card title="Findings register" description={loading ? "Retrieving the latest team-scoped findings…" : (showIndividualFindings ? "Showing individual CVE findings " : "Showing component groups ") + from.toLocaleString() + "–" + to.toLocaleString() + " of " + total.toLocaleString() + " findings"}>
+        <div className="impact-grouping-toggle"><span>{showIndividualFindings ? "Individual CVE view" : "Component view"}</span><button type="button" className="secondary-button" onClick={() => setShowIndividualFindings(value => !value)}>{showIndividualFindings ? "Group by component" : "Show individual CVEs"}</button></div>
         {loading ? <ModuleLoading label="Loading Impact Results…" /> : result.items.length ? (
           <div className="table-scroll impact-results-table-scroll">
             <table className="impact-results-table">
@@ -1190,14 +1223,16 @@ function ImpactResultsPage({ user }) {
                 <th>Assigned team</th><th>Assigned SPOC / assignee</th><th>Patch verification</th>
                 <th>Patched version</th><th>Action status</th><th>Comment / update</th><th>Save</th>
               </tr></thead>
-              <tbody>{result.items.map(row => {
+              <tbody>{displayedFindings.map(row => {
                 const draft = findingDraft(row);
                 const availableStatuses = [...new Set([...RESULT_STATUSES, ...(row.status ? [row.status] : [])])];
                 return (
                   <tr key={row.id}>
                     <td>{vulnerabilitySourceUrl(row) ? <a className="cve-cell" href={vulnerabilitySourceUrl(row)} target="_blank" rel="noopener noreferrer" title="Open the source vulnerability record">{row.cve || row.advisoryId || "—"}</a> : <strong className="cve-cell">{row.cve || row.advisoryId || "—"}</strong>}</td>
                     <td>{row.publishedDate ? dateLabel(row.publishedDate).split(",")[0] : "—"}</td>
-                    <td>{row.source || "—"}</td><td>{row.component || "—"}</td><td><strong>{row.product || "—"}</strong></td>
+                    <td>{row.source || "—"}</td><td>{row.component || "—"}{!showIndividualFindings && componentGroups.find(group => group.latest.id === row.id)?.cveCount > 1 && <details className="component-cve-expander"><summary>{componentGroups.find(group => group.latest.id === row.id).cveCount} CVEs in this component</summary><ul>
+                      {componentGroups.find(group => group.latest.id === row.id).rows.map(item => <li key={item.id}><button type="button" className="text-button" onClick={() => showDetails(item)}>{item.cve || item.advisoryId || "Advisory"}</button><small>{item.publishedDate ? dateLabel(item.publishedDate).split(",")[0] : "Date unavailable"} · CVSS {item.cvss ?? "—"} · {item.status || "Open"}</small></li>)}
+                    </ul></details>}</td><td><strong>{row.product || "—"}</strong></td>
                     <td className="numeric-cell">{row.cvss ?? "—"}</td><td className="numeric-cell">{percentLabel(row.epss)}</td>
                     <td className="numeric-cell">{percentLabel(row.epssPercentile)}</td><td><StatusTag value={kevLabel(row.kev)} /></td>
                     <td><StatusTag value={row.priority || "Unrated"} /></td><td>{row.matched || "—"}</td>
