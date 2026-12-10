@@ -35,3 +35,19 @@ test('dashboard watchlist supports reported-date filtering and sorting', () => {
   assert.ok(app.includes('Reported date'));
   assert.ok(server.includes('publishedDate:row.publishedDate||row.reportedDate||'));
 });
+
+test('dashboard watchlist groups by CVE and canonical component family while preserving source descriptions', () => {
+  const app = readFrontendSource();
+  const server = readServerSource();
+  assert.ok(server.includes('const canonicalWatchComponent=value=>'));
+  assert.ok(server.includes("'Microsoft .NET Framework'"));
+  assert.ok(server.includes("(cve||'record:'+String(row.id||uniqueWatch.size))+'|'+componentFamily.toLowerCase()"));
+  assert.ok(server.includes('componentMatches:[],productMatches:[],inventoryMatches:[]'));
+  assert.ok(server.includes("add('componentMatches',row.component)"));
+  assert.ok(server.includes("add('productMatches',row.product)"));
+  assert.ok(server.includes('inventoryItemId:row.inventoryItemId||row.inventoryId||row.inventoryComponentId||'));
+  assert.ok(app.includes('row.componentMatches || []'));
+  assert.ok(app.includes('row.productMatches || []'));
+  assert.ok(app.includes('watchlist-match-details'));
+  assert.ok(app.includes('affected-version descriptions'));
+});
