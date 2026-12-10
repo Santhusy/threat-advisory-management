@@ -48,4 +48,6 @@ test('dashboard watchlist groups by CVE and canonical component family while pre
   assert.ok(server.includes('inventoryItemId:row.inventoryItemId||row.inventoryId||row.inventoryComponentId||'));
   assert.ok(app.includes('row.componentMatches || []'));
   assert.ok(app.includes('row.productMatches || []'));
+  assert.ok(app.includes('watchlist-match-details'));
+  assert.ok(app.includes('affected-version descriptions'));
 });
