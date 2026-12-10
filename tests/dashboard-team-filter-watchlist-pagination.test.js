@@ -141,7 +141,7 @@ test('Dashboard groups CVE findings by inventory component and retains an expand
 });
 
 test('Impact Results defaults to component groups and retains individual CVE management view', () => {
-  const modules = require('./helpers/application-source').read('frontend/src/ModulePages.jsx');
+  const modules = readFrontendSource();
   assert.ok(modules.includes('const [showIndividualFindings, setShowIndividualFindings] = useState(false)'));
   assert.ok(modules.includes('const displayedFindings = showIndividualFindings ? result.items : componentGroups.map(group => group.latest)'));
   assert.ok(modules.includes('Group by component'));
