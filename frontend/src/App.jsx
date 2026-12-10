@@ -625,6 +625,7 @@ function DashboardPage({ user, onNavigate }) {
     }
     return direction === "asc" ? comparison : -comparison;
   });
+  const latestComponentGroups = groupFindingsByComponent(latestFindings);
   const metric = value => Number(value || 0).toLocaleString();
   const teamName = id => teams.find(team => String(team.id) === String(id || ""))?.name || "Unassigned";
   const watchFrom = filteredWatchRows.length ? safePage * watchPageSize + 1 : 0;
@@ -716,7 +717,7 @@ function DashboardPage({ user, onNavigate }) {
         </div>
 
         <section className="legacy-panel legacy-latest-findings">
-          <div className="legacy-panel-heading"><div><h2>Latest impact findings</h2><p>Action status, latest comment and automatic team assignment are shown together.</p></div>
+          <div className="legacy-panel-heading"><div><h2>Latest impact findings</h2><p>One row per inventory component; the newest reported CVE is highlighted and older CVEs remain expandable.</p></div>
             <button className="legacy-link-button" type="button" onClick={() => onNavigate("results")}>View all →</button></div>
           <div className="legacy-watchlist-tools latest-findings-tools">
             {isElevated(user) && <label>Team <select value={latestTeamFilter} onChange={event => setLatestTeamFilter(event.target.value)}><option value="">All teams</option>{teams.map(team => <option key={team.id} value={team.id}>{team.name}</option>)}</select></label>}
@@ -734,7 +735,7 @@ function DashboardPage({ user, onNavigate }) {
               <option value="status-asc">Status: A–Z</option><option value="cve-asc">CVE: A–Z</option>
             </select></label>
             <button className="legacy-link-button" type="button" onClick={() => { setLatestTeamFilter(""); setLatestProductFilter(""); setLatestStatusFilter(""); setLatestVerdictFilter(""); setLatestDateFrom(""); setLatestDateTo(""); setLatestSort("updated-desc"); }}>Clear filters</button>
-            <span className="legacy-updated-label">{latestFindings.length} finding(s)</span>
+            <span className="legacy-updated-label">{latestComponentGroups.length} component(s) · {latestFindings.length} CVE finding(s)</span>
           </div>
           {latestFindings.length ? <div className="table-scroll"><table className="legacy-table"><thead><tr><th>CVE</th><th>Component</th><th>Product</th><th>Reported date</th><th>Severity</th><th>Verdict</th><th>Team</th><th>Action status</th><th>Latest comment</th><th>Updated</th><th>Audit history</th></tr></thead><tbody>
             {latestFindings.map(row => {
