@@ -74,7 +74,7 @@ test('CVE 5 affected ranges and records are parsed without URL or network depend
 });
 
 const { handleAuthenticationRoute } = require('../src/routes/authentication');
-const { buildReportsPayload } = require('../src/routes/reports');
+const { buildReportsPayload, handleReportsRoute } = require('../src/routes/reports');
 const { buildCertInLatestResponse } = require('../src/routes/advisory');
 const { handleInventoryTemplateRoute, redactImpactScanStatus, buildInventoryImpactRefreshPayload } = require('../src/routes/inventory');
 const { redactFeedRefreshStatus } = require('../src/routes/feeds');
@@ -109,6 +109,45 @@ test('reports route module preserves terminal statuses and filters irrelevant fi
   assert.deepEqual(payload.results.map(row => row.id), ['a', 'b', 'd']);
   assert.equal(payload.snapshots.length, 1);
   assert.ok(payload.generatedAt);
+});
+
+
+test('report payload resolves missing finding team from its linked inventory component', () => {
+  const payload = buildReportsPayload({
+    results: [
+      { id: 'finding-linked', inventoryItemId: 'inventory-a', component: 'Google Chrome', product: 'IT-INFRA', status: 'Open', verdict: 'IMPACTED' },
+      { id: 'finding-other', component: 'Unmatched Component', status: 'Open', verdict: 'IMPACTED' }
+    ],
+    inventory: [{ id: 'inventory-a', product: 'IT-INFRA', component: 'Google Chrome', teamId: 'team-a' }],
+    onPremInventory: [],
+    products: [],
+    teams: [{ id: 'team-a', name: 'IT Team' }],
+    advisories: [],
+    auditLog: [],
+    reportSnapshots: []
+  }, '', { role: 'analyst', teamIds: ['team-a'] });
+  assert.deepEqual(payload.results.map(row => row.id), ['finding-linked']);
+  assert.equal(payload.results[0].teamId, 'team-a');
+  assert.equal(payload.results[0].teamName, 'IT Team');
+  assert.equal(payload.results[0].inventoryItemId, 'inventory-a');
+});
+
+test('report snapshot is recorded only by the explicit generate action', async () => {
+  let snapshots = 0;
+  let response;
+  const deps = {
+    req: { method: 'GET' }, res: {}, u: { pathname: '/api/reports/generate' },
+    a: { user: { role: 'admin' } }, requireRole: () => true,
+    recordReportSnapshot: () => { snapshots += 1; },
+    db: { results: [], inventory: [], onPremInventory: [], products: [], teams: [], advisories: [], auditLog: [], reportSnapshots: [] },
+    send: (_res, status, payload) => { response = { status, payload }; }
+  };
+  assert.equal(await handleReportsRoute(deps), false);
+  assert.equal(snapshots, 0);
+  deps.req = { method: 'POST' };
+  assert.equal(await handleReportsRoute(deps), true);
+  assert.equal(snapshots, 1);
+  assert.equal(response.status, 200);
 });
 
 test('advisory route module builds the CERT-In latest response from saved advisories', () => {

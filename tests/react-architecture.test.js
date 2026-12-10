@@ -213,7 +213,7 @@ test('React Reports restores legacy custom ranges, monthly/quarterly/yearly grou
   for (const option of ['current-year', 'previous-year', 'custom', 'monthly', 'quarterly', 'yearly']) {
     assert.ok(reports.includes('"' + option + '"'), 'Missing report filter option: ' + option);
   }
-  for (const feature of ['data?.auditLog', 'Severity distribution', 'Findings by team', 'Findings by product', 'Potential duplicate groups', 'Missing inventory information', 'Identified vs. verified patched', 'Period-end vulnerability position']) {
+  for (const feature of ['data?.auditLog', 'Component severity distribution', 'Components by team', 'Components by product', 'Potential duplicate groups', 'Missing inventory information', 'Identified vs. verified patched', 'Period-end vulnerability position']) {
     assert.ok(reports.includes(feature), 'Missing report view: ' + feature);
   }
   assert.ok(reports.includes('findingScope === "affected-and-verified-patched"'));

@@ -17,7 +17,7 @@ test('Reports is available to team users and administrators with server-side tea
   assert.ok(app.includes('id: "reports"'));
   assert.equal(app.includes('{ id: "reports", label: "Reports", icon: "▥", admin: true }'), false);
   assert.ok(frontend.includes('function ReportsPage({ user })'));
-  assert.ok(reportsRoute.includes("u.pathname !== '/api/reports/data'"));
+  assert.ok(reportsRoute.includes("u.pathname !== '/api/reports/generate'"));
   assert.ok(reportsRoute.includes("requireRole(a, res, ['admin', 'superadmin', 'analyst', 'viewer'])"));
   assert.ok(server.includes('handleReportsRoute'));
 });
@@ -27,8 +27,8 @@ test('React Reports includes security posture and inventory health metrics', () 
   const end = frontend.indexOf('\nfunction AdministrationPage', start);
   const reports = frontend.slice(start, end);
   for (const marker of [
-    'Security Posture', 'Inventory Health', 'Total findings',
-    'Verified patched findings', 'CISA KEV', 'High EPSS', 'Data completeness',
+    'Security Posture', 'Inventory Health', 'Total components',
+    'Verified patched components', 'CISA KEV', 'High EPSS', 'Data completeness',
     'Potential duplicates', 'Missing inventory information', 'Component support lifecycle', 'EOL passed', 'EOL due ≤90d', 'Missing CPE/PURL',
     'End of support passed', 'Support due within 90 days', 'Lifecycle date missing', 'Missing CPE / PURL',
     'Not updated in 90 days', 'Finding age profile', 'Download CSV', 'Export Excel', 'Print / Save PDF'
@@ -60,6 +60,20 @@ test('Historical backlog uses daily snapshots and never fabricates older periods
   assert.ok(reportingService.includes('60*60*1000'));
 });
 
+
+test('Reports generate only on explicit action and default to component-level aggregation', () => {
+  const start = frontend.indexOf('function ReportsPage({ user })');
+  const end = frontend.indexOf('\nfunction AdministrationPage', start);
+  const reports = frontend.slice(start, end);
+  assert.ok(reports.includes('groupFindingsByComponent(rawRows)'));
+  assert.ok(reports.includes('Components (deduplicated)'));
+  assert.ok(reports.includes('Generate Report'));
+  assert.ok(reports.includes('api("/api/reports/generate", { method: "POST", body: {} })'));
+  assert.equal(reports.includes('useEffect(() => { load(); }, [load]);'), false);
+  assert.equal(reports.includes('Period-wise security posture'), false);
+  assert.equal(reports.includes('Latest actionable findings'), false);
+});
+
 test('Reports exports CSV and Excel and supports print-to-PDF', () => {
   const start = frontend.indexOf('function ReportsPage({ user })');
   const end = frontend.indexOf('\nfunction AdministrationPage', start);
@@ -74,8 +88,8 @@ test('Reports are read-only and the API authenticates before dispatch', () => {
   const endpoint = server.indexOf('handleReportsRoute({req,res,u,a,requireRole,recordReportSnapshot,db,send})');
   assert.ok(auth >= 0 && endpoint > auth);
   assert.ok(reportsRoute.includes("requireRole(a, res, ['admin', 'superadmin', 'analyst', 'viewer'])"));
-  assert.ok(frontend.includes('api("/api/reports/data")'));
-  assert.ok(reportsRoute.includes("req.method !== 'GET'"));
+  assert.ok(frontend.includes('api("/api/reports/generate", { method: "POST", body: {} })'));
+  assert.ok(reportsRoute.includes("req.method !== 'POST'"));
   assert.ok(!frontend.includes('saveReport'));
 });
 
