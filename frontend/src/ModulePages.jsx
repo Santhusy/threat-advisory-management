@@ -1839,7 +1839,7 @@ function ReportsPage({ user }) {
         <label>Report<select value={report} onChange={event => setReport(event.target.value)}><option value="posture">Security Posture</option><option value="inventory">Inventory Health</option><option value="products">Product-wise Analysis</option><option value="teams">Team Impact Analysis</option><option value="trends">Vulnerability Trend Analysis</option></select></label>
         <label>Period<select value={period} onChange={event => setPeriod(event.target.value)}><option value="3">Last 3 months</option><option value="6">Last 6 months</option><option value="12">Last 12 months</option><option value="current-year">Current year</option><option value="previous-year">Previous year</option><option value="custom">Custom date range</option></select></label>
         <label>Group by<select value={groupBy} onChange={event => setGroupBy(event.target.value)}><option value="components">Components (deduplicated)</option><option value="cves">Individual CVEs</option></select></label>
-        <label>Group by<select value={granularity} onChange={event => setGranularity(event.target.value)}><option value="monthly">Monthly</option><option value="quarterly">Quarterly</option><option value="yearly">Yearly</option></select></label>
+        <label>Period grouping<select value={granularity} onChange={event => setGranularity(event.target.value)}><option value="monthly">Monthly</option><option value="quarterly">Quarterly</option><option value="yearly">Yearly</option></select></label>
         <label>From<input type="date" value={period === "custom" ? customFrom : dateRange.from} max={(period === "custom" ? customTo : dateRange.to) || undefined} onChange={event => { setCustomFrom(event.target.value); setPeriod("custom"); }} /></label>
         <label>To<input type="date" value={period === "custom" ? customTo : dateRange.to} min={(period === "custom" ? customFrom : dateRange.from) || undefined} onChange={event => { setCustomTo(event.target.value); setPeriod("custom"); }} /></label>
         <button className="primary-button" type="button" onClick={load} disabled={loading || !validRange}>{loading ? "Generating…" : "Generate Report"}</button>
@@ -1990,7 +1990,7 @@ function ReportsPage({ user }) {
               <DataTable columns={[{ key: "team", label: "Team" }, { key: "count", label: groupBy === "components" ? "Components" : "CVEs" }]} rows={teamCounts.map(item => ({ team: item[0], count: item[1] }))} />
             </Card>
             <Card title="Components by product" description={groupBy === "components" ? "Top 10 product groupings. Each component is counted once." : "Top 10 product groupings by individual CVE."}>
-              <DataTable columns={[{ key: "product", label: "Product" }, { key: "count", label: "Components" }]} rows={productCounts.map(item => ({ product: item[0], count: item[1] }))} />
+              <DataTable columns={[{ key: "product", label: "Product" }, { key: "count", label: groupBy === "components" ? "Components" : "CVEs" }]} rows={productCounts.map(item => ({ product: item[0], count: item[1] }))} />
             </Card>
           </div>
 
