@@ -740,6 +740,9 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
    const uniqueComponentCount=rows=>new Set(rows.map(componentKey)).size;
    const currentInventoryIds=new Set([...inventory,...onPremInventory]
     .map(item=>String(item.id||'').trim()).filter(Boolean));
+   const currentInventoryResults=results.filter(row=>currentInventoryIds.has(String(row.inventoryItemId||'').trim()));
+   const pendingCveStatuses=new Set(['open','acknowledged','in progress','patch applied','validation pending']);
+   const terminalCveStatuses=new Set(['verified patched','not affected','accepted risk','false positive','n/a','closed']);
    const dashboardLifecycleStatuses=new Set(['OPEN','ACKNOWLEDGED','IN PROGRESS','PATCH APPLIED','VALIDATION PENDING','VERIFIED PATCHED','NOT AFFECTED','ACCEPTED RISK','FALSE POSITIVE']);
    const resultActivityAt=row=>Math.max(0,...[
     row.remediationUpdatedAt,row.identifiedAt,row.updatedAt,row.publishedDate,row.reportedDate,row.lastSeenAt
@@ -795,9 +798,12 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
     const status=summary.status;
     const verdict=summary.verdict||'Unknown';
     const key=teamId+'|'+status+'|'+verdict;
-    const item=groupMap.get(key)||{teamId,teamName:teamById.get(teamId)||'Unassigned',status,verdict,componentKeys:new Set(),actionRequiredCount:0};
+    const item=groupMap.get(key)||{teamId,teamName:teamById.get(teamId)||'Unassigned',status,verdict,componentKeys:new Set(),actionRequiredCount:0,cveCount:0,actionableCveCount:0,verifiedPatchedCveCount:0};
     item.componentKeys.add('inventory:'+inventoryId);
     item.actionRequiredCount+=summary.actionRequiredCount;
+    item.cveCount+=summary.cveCount;
+    item.actionableCveCount+=summary.actionableCount;
+    item.verifiedPatchedCveCount+=Number(summary.statusCounts?.['Verified Patched']||0);
     groupMap.set(key,item);
    }
    const teamStatusSummary=[...groupMap.values()].map(({componentKeys,...item})=>({
@@ -946,6 +952,11 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
      // Count only N/A findings linked to inventory records that still exist.
      // Historical/orphaned results remain available in Impact Results but do not
      // inflate the current-inventory dashboard KPI.
+     totalCves:currentInventoryResults.length,
+     impactedCves:currentInventoryResults.filter(row=>String(row.verdict||'').toUpperCase()==='IMPACTED').length,
+     needsReviewCves:currentInventoryResults.filter(row=>['LIKELY IMPACTED','VERIFY MATCH'].includes(String(row.verdict||'').toUpperCase())).length,
+     actionRequiredCves:currentInventoryResults.filter(row=>pendingCveStatuses.has(String(row.status||'Open').trim().toLowerCase())||(['IMPACTED','LIKELY IMPACTED','VERIFY MATCH'].includes(String(row.verdict||'').toUpperCase())&&!terminalCveStatuses.has(String(row.status||'Open').trim().toLowerCase()))).length,
+     verifiedPatchedCves:currentInventoryResults.filter(row=>String(row.status||'').trim().toLowerCase()==='verified patched').length,
      naComponents:new Set(results.filter(row=>{
       const inventoryId=String(row.inventoryItemId||'').trim();
       return inventoryId&&currentInventoryIds.has(inventoryId)&&String(row.status||'').trim().toUpperCase()==='N/A';
