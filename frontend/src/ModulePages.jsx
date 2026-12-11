@@ -1044,7 +1044,7 @@ function ImpactResultsPage({ user }) {
     const controller = new AbortController();
     const requestId = ++requestSequence.current;
     const parts = sortValue.split("-");
-    const qs = queryString({ q: query, verdict, teamId, dateFrom, dateTo, page, pageSize, sort: parts[0], direction: parts[1] });
+    const qs = queryString({ q: query, verdict, teamId, dateFrom, dateTo, page, pageSize, sort: parts[0], direction: parts[1], view: showIndividualFindings ? 'individual' : 'component' });
     setLoading(true);
     setError("");
 
@@ -1076,7 +1076,7 @@ function ImpactResultsPage({ user }) {
     }
     load();
     return () => controller.abort();
-  }, [query, verdict, teamId, dateFrom, dateTo, sortValue, page, pageSize, refreshKey]);
+  }, [query, verdict, teamId, dateFrom, dateTo, sortValue, page, pageSize, refreshKey, showIndividualFindings]);
 
   function updateDraft(row, field, value) {
     setDrafts(current => ({
@@ -1202,6 +1202,7 @@ function ImpactResultsPage({ user }) {
   }));
   const totalComponentsOnPage = componentGroups.length;
   const total = Number(result.total) || 0;
+  const totalFindings = Number(result.totalFindings) || total;
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
   const from = total ? (page - 1) * pageSize + 1 : 0;
   const to = Math.min(page * pageSize, total);
@@ -1220,7 +1221,7 @@ function ImpactResultsPage({ user }) {
 
       <div className="impact-results-toolbar content-card">
         <div className="impact-results-toolbar-title">
-          <div><h2>Impact findings</h2><p>{total.toLocaleString()} CVE finding(s) · grouped by inventory component by default · CVSS, EPSS, CISA KEV and remediation tracking</p></div>
+          <div><h2>Impact findings</h2><p>{showIndividualFindings ? total.toLocaleString() + " CVE findings" : total.toLocaleString() + " components · " + totalFindings.toLocaleString() + " CVE findings"} · latest applicable CVE assigned per component and deployment track</p></div>
           <span className="impact-results-count">{total.toLocaleString()} findings · {totalComponentsOnPage} components on this page</span>
         </div>
         <div className="impact-results-filters">
@@ -1261,7 +1262,7 @@ function ImpactResultsPage({ user }) {
         </div>
       </div>
 
-      <Card title="Findings register" description={loading ? "Retrieving the latest team-scoped findings…" : (showIndividualFindings ? "Showing individual CVE findings " : "Showing component groups ") + from.toLocaleString() + "–" + to.toLocaleString() + " of " + total.toLocaleString() + " findings"}>
+      <Card title="Findings register" description={loading ? "Retrieving the latest team-scoped findings…" : (showIndividualFindings ? "Showing individual CVE findings " : "Showing component remediation assignments ") + from.toLocaleString() + "–" + to.toLocaleString() + " of " + total.toLocaleString() + (showIndividualFindings ? " findings" : " components")}>
         <div className="impact-grouping-toggle"><span>{showIndividualFindings ? "Individual CVE view" : "Component view"}</span><button type="button" className="secondary-button" onClick={() => setShowIndividualFindings(value => !value)}>{showIndividualFindings ? "Group by component" : "Show individual CVEs"}</button></div>
         {loading ? <ModuleLoading label="Loading Impact Results…" /> : result.items.length ? (
           <div className="table-scroll impact-results-table-scroll">
@@ -1285,7 +1286,7 @@ function ImpactResultsPage({ user }) {
                     </ul></details>}</td><td><strong>{row.product || "—"}</strong></td>
                     <td className="numeric-cell">{row.cvss ?? "—"}</td><td className="numeric-cell">{percentLabel(row.epss)}</td>
                     <td className="numeric-cell">{percentLabel(row.epssPercentile)}</td><td><StatusTag value={kevLabel(row.kev)} /></td>
-                    <td><StatusTag value={row.priority || "Unrated"} /></td><td><StatusTag value={row.assignmentPriority || "Standard"} /></td><td>{row.matched || "—"}</td>
+                    <td><StatusTag value={row.priority || "Unrated"} /></td><td><StatusTag value={row.remediationAssignmentPriority || row.assignmentPriority || "Standard"} /></td><td>{row.matched || "—"}</td>
                     <td className="impact-version-check">{row.versionCheck || "—"}</td><td><StatusTag value={row.verdict || "Unknown"} /></td>
                     <td><button type="button" className="text-button" onClick={() => showDetails(row)}>View details</button></td>
                     <td>{teamLabel(row)}</td><td>{assigneeLabel(row)}</td>
@@ -1305,7 +1306,7 @@ function ImpactResultsPage({ user }) {
           </div>
         ) : <EmptyRows>{query || verdict || teamId || dateFrom || dateTo ? "No impact results match the selected filters." : "No impact results are available yet. Add product components to the inventory and run an impact scan."}</EmptyRows>}
         <div className="pagination-row impact-pagination">
-          <span>Showing {from.toLocaleString()}–{to.toLocaleString()} of {total.toLocaleString()} records · {pageSize} per page</span>
+          <span>Showing {from.toLocaleString()}–{to.toLocaleString()} of {total.toLocaleString()} {showIndividualFindings ? "findings" : "components"} · {pageSize} per page</span>
           <div><button type="button" className="secondary-button" disabled={page <= 1 || loading} onClick={() => setPage(value => Math.max(1, value - 1))}>Previous</button>
             <span className="impact-page-number">Page {page} of {pageCount}</span>
             <button type="button" className="secondary-button" disabled={page >= pageCount || loading} onClick={() => setPage(value => Math.min(pageCount, value + 1))}>Next</button>
