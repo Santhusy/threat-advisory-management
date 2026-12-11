@@ -1202,7 +1202,10 @@ r.remediationUpdatedBy=String((typeof a!=='undefined'&&a&&a.user&&(a.user.displa
 
 async function startServer(){
  await initializeStorage();
- getImpactNotificationSettings();
+ const impactEmailSettings=getImpactNotificationSettings();
+ // If notifications were already enabled before this baseline feature was deployed,
+ // establish the baseline on startup so legacy findings do not trigger an email wave.
+ if(impactEmailSettings.enabled&&!db.impactBaseline?.completedAt){baselineExistingImpactFindings({db,actor:'System - initial impact email baseline'});saveDb();}
  const criticalAdvisoryDiscovery=synchronizeCriticalAdvisoriesFromFeed;
  const criticalAdvisoryReminderSweep=()=>{try{if(!criticalAdvisoryModuleEnabled()||!getImpactNotificationSettings().enabled)return;const result=queueCriticalAdvisoryReminders({db,users,queueEmail:queueImpactEmailForUser,now:new Date()});if(result.queued){saveDb();console.log('Critical advisory reminders: '+result.queued+' queued across '+result.cases+' case(s).')}}catch(error){console.error('Critical advisory reminder sweep failed:',error.message||error)}};
  if(criticalAdvisoryModuleEnabled()){criticalAdvisoryDiscovery();setInterval(()=>{if(criticalAdvisoryModuleEnabled())criticalAdvisoryDiscovery()},60000).unref?.();criticalAdvisoryReminderSweep();setInterval(()=>{if(criticalAdvisoryModuleEnabled())criticalAdvisoryReminderSweep()},60000).unref?.();}
