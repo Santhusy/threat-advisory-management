@@ -1195,6 +1195,8 @@ function ImpactResultsPage({ user }) {
     isComponentGroup: group.cveCount > 1,
     primaryRemediationCve: group.latest?.cve || group.latest?.advisoryId || "",
     assignmentPriority: group.latest?.remediationAssignmentPriority || "No Active Assignment",
+    remediationCycleId: group.latest?.remediationCycleId || "",
+    remediationCycleStatus: group.latest?.remediationCycleStatus || "No Active Cycle",
     isPrimaryRemediationAssignment: group.latest?.isPrimaryRemediationAssignment === true,
     isComponentView: true,
     patchedVersion: group.latest?.patchedVersion || "",
