@@ -50,6 +50,6 @@ test('Impact findings supports action-status sorting for team-scoped and elevate
   assert.ok(server.includes("['status','published_date','assignment_priority'].includes(queryOptions.sort)"),
     "Impact Results supports status, publication-date and critical-assignment sorting");
   assert.ok(server.includes("normalizeStatus(left.status).localeCompare(normalizeStatus(right.status)"));
-  assert.ok(relational.includes("['epss','cvss','updated_at','status','published_date'].includes(String(options.sort || ''))"));
+  assert.ok(relational.includes("['epss','cvss','updated_at','status','published_date','assignment_priority'].includes(String(options.sort || ''))"));
   assert.ok(relational.includes("LOWER(CASE WHEN status IN ('Patched','Validation Pending') THEN 'Patch Applied' ELSE COALESCE(status,'Open') END)"));
 });
