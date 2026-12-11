@@ -41,6 +41,69 @@ function buildCleanupPreview(db, from, to) {
   return { totalInRange: eligible + protectedCount, eligible, protected: protectedCount, missingDate, from, to };
 }
 
+
+function buildRetentionPreview(db, retentionDays, now = new Date()) {
+  const cutoff = now.getTime() - Math.max(1, Number(retentionDays) || 10) * 86400000;
+  const advisories = Array.isArray(db.advisories) ? db.advisories : [];
+  const results = Array.isArray(db.results) ? db.results : [];
+  const linkedIds = new Set(), linkedCves = new Set();
+  for (const result of results) {
+    if (result?.advisoryId) linkedIds.add(String(result.advisoryId));
+    if (result?.id) linkedIds.add(String(result.id));
+    if (result?.cve) linkedCves.add(String(result.cve).toUpperCase());
+  }
+  let eligible = 0, protectedCount = 0, missingFirstSeenAt = 0;
+  for (const item of advisories) {
+    const firstSeen = Date.parse(item?.firstSeenAt || '');
+    if (!Number.isFinite(firstSeen)) { missingFirstSeenAt++; continue; }
+    if (firstSeen > cutoff) continue;
+    const ids = [item.id, item.advisoryId].filter(Boolean).map(String);
+    const cve = String(item.cve || '').toUpperCase();
+    if (ids.some(id => linkedIds.has(id)) || (!!cve && linkedCves.has(cve))) protectedCount++;
+    else eligible++;
+  }
+  return { eligible, protected: protectedCount, missingFirstSeenAt, cutoff: new Date(cutoff).toISOString(), retentionDays: Math.max(1, Number(retentionDays) || 10) };
+}
+
+function runAutomaticAdvisoryCleanup({ db, settings, saveDb, crypto, now = new Date() }) {
+  const config = settings?.advisoryRetention || {};
+  if (config.enabled !== true) return { skipped: true, reason: 'disabled' };
+  const days = Math.max(1, Math.min(365, Number(config.retentionDays) || 10));
+  const preview = buildRetentionPreview(db, days, now);
+  const cutoff = Date.parse(preview.cutoff);
+  const results = Array.isArray(db.results) ? db.results : [];
+  const linkedIds = new Set(), linkedCves = new Set();
+  for (const result of results) {
+    if (result?.advisoryId) linkedIds.add(String(result.advisoryId));
+    if (result?.id) linkedIds.add(String(result.id));
+    if (result?.cve) linkedCves.add(String(result.cve).toUpperCase());
+  }
+  const before = Array.isArray(db.advisories) ? db.advisories : [];
+  const kept = [];
+  let deleted = 0;
+  for (const item of before) {
+    const firstSeen = Date.parse(item?.firstSeenAt || '');
+    if (!Number.isFinite(firstSeen) || firstSeen > cutoff) { kept.push(item); continue; }
+    const ids = [item.id, item.advisoryId].filter(Boolean).map(String);
+    const cve = String(item.cve || '').toUpperCase();
+    const linked = ids.some(id => linkedIds.has(id)) || (!!cve && linkedCves.has(cve));
+    if (linked) kept.push(item); else deleted++;
+  }
+  db.advisories = kept;
+  db.auditLog = Array.isArray(db.auditLog) ? db.auditLog : [];
+  db.auditLog.unshift({
+    id: crypto.randomUUID(), event: 'Automatic advisory retention cleanup',
+    action: 'Expired unlinked advisory records deleted', changedBy: 'System (Automatic Retention)',
+    changedById: '', changedAt: now.toISOString(), source: 'Automatic Advisory Retention',
+    retentionDays: days, cutoffAt: preview.cutoff, deletedCount: deleted,
+    protectedCount: preview.protected, missingFirstSeenAt: preview.missingFirstSeenAt,
+    comment: 'Deleted only expired unlinked advisory feed records. Linked findings and all inventory, remediation, users, teams and audit history were preserved.'
+  });
+  db.auditLog = db.auditLog.slice(0, 5000);
+  saveDb();
+  return { deleted, protected: preview.protected, missingFirstSeenAt: preview.missingFirstSeenAt, retentionDays: days, cutoff: preview.cutoff };
+}
+
 async function handleHistoricalAdvisoryCleanupRoute({ req, res, u, a, body, send, requireRole, db, saveDb, crypto }) {
   if (!['/api/admin/advisory-cleanup/preview', '/api/admin/advisory-cleanup/delete'].includes(u.pathname)) return false;
   if (!requireRole(a, res, ['superadmin'])) return true;
@@ -107,4 +170,4 @@ async function handleHistoricalAdvisoryCleanupRoute({ req, res, u, a, body, send
   return true;
 }
 
-module.exports = { handleHistoricalAdvisoryCleanupRoute, buildCleanupPreview };
+module.exports = { handleHistoricalAdvisoryCleanupRoute, buildCleanupPreview, buildRetentionPreview, runAutomaticAdvisoryCleanup };
