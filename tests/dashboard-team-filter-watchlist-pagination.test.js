@@ -71,11 +71,10 @@ test('Dashboard includes a distinct N/A components KPI counted by unique invento
   assert.ok(server.includes("String(row.status||'').trim().toUpperCase()==='N/A'"));
   assert.ok(server.includes(".map(row=>'inventory:'+String(row.inventoryItemId).trim())"));
   assert.ok(server.includes('Historical/orphaned results remain available in Impact Results'));
-  assert.ok(server.includes('const latestResultByInventory=new Map()'));
-  assert.ok(server.includes('for(const [inventoryId,row] of latestResultByInventory)'),
-    'remediation distribution must use one latest status per current inventory component');
-  assert.ok(server.includes('if(!inventoryId||!currentInventoryIds.has(inventoryId))continue;'),
-    'remediation distribution must exclude historical/orphaned N/A results');
+  assert.ok(server.includes('const currentInventoryById=new Map([...inventory,...onPremInventory]'));
+  assert.ok(server.includes('const findingsByInventory=new Map()'));
+  assert.ok(server.includes('const summary=summarizeComponentRemediation(componentFindings)'),
+    'remediation distribution must aggregate every CVE for the current component');
 });
 
 
@@ -125,7 +124,7 @@ test('manual sign-out does not pass a React click event into the login page erro
 test('remediation status distribution counts unique current inventory components once per status', () => {
   const server = readServerSource();
   const app = readFrontendSource();
-  assert.ok(server.includes('if(!inventoryId||!currentInventoryIds.has(inventoryId))continue'));
+  assert.ok(server.includes('if(!inventoryId||!currentInventoryById.has(inventoryId))continue'));
   assert.ok(server.includes("item.componentKeys.add('inventory:'+inventoryId)"));
   assert.ok(server.includes('componentKeys:[...componentKeys],count:componentKeys.size'));
   assert.ok(app.includes('const componentKeys = new Set()'));
@@ -140,13 +139,18 @@ test('Dashboard groups CVE findings by inventory component and retains an expand
   assert.ok(app.includes('latestComponentGroups.map(group =>'));
   assert.ok(app.includes('group.cveCount > 1'));
   assert.ok(app.includes('older CVEs remain expandable'));
+  assert.ok(app.includes('function summarizeComponentRemediation(rows)'));
+  assert.ok(app.includes('componentStatus.status'));
+  assert.ok(app.includes('componentStatus.summaryText'));
 });
 
 test('Impact Results defaults to component groups and retains individual CVE management view', () => {
   const modules = readFrontendSource();
   assert.ok(modules.includes('const [showIndividualFindings, setShowIndividualFindings] = useState(false)'));
   assert.ok(modules.includes('const displayedFindings = showIndividualFindings ? result.items : componentGroups.map(group => ({'));
-  assert.ok(modules.includes('status: group.latestUpdated?.status || group.latest?.status || "Open"'));
+  assert.ok(modules.includes('status: group.remediationSummary.status'));
+  assert.ok(modules.includes('componentSummary: group.remediationSummary'));
+  assert.ok(modules.includes('isComponentGroup: group.cveCount > 1'));
   assert.ok(modules.includes('Group by component'));
   assert.ok(modules.includes('Show individual CVEs'));
   assert.ok(modules.includes('componentGroups.find(group => group.latest.id === row.id).rows.map(item =>'));
@@ -162,6 +166,6 @@ test('component remediation status uses the latest update across CVEs in Impact 
   assert.ok(modules.includes('id: row.statusFindingId || row.id'));
   assert.ok(server.includes('const latestResultByInventory=new Map()'));
   assert.ok(server.includes('row.remediationUpdatedAt||row.updatedAt'));
-  assert.ok(server.includes('for(const [inventoryId,row] of latestResultByInventory)'));
+  assert.ok(server.includes('for(const [inventoryId,componentFindings] of findingsByInventory)'));
   assert.ok(server.includes("item.componentKeys.add('inventory:'+inventoryId)"));
 });
