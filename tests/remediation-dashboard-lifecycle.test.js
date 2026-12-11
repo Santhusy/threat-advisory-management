@@ -27,7 +27,8 @@ test('dashboard findings expose the latest remediation timestamp and actor for c
   const server = readServerSource();
   const frontend = readFrontendSource();
   assert.ok(server.includes('remediationUpdatedAt:row.remediationUpdatedAt||row.updatedAt||'));
-  assert.ok(server.includes('Date.parse(right.remediationUpdatedAt||right.identifiedAt||right.updatedAt||right.publishedDate||right.reportedDate||right.lastSeenAt||0)'));
+  assert.ok(server.includes('const resultActivityAt=row=>Math.max(0,...['));
+  assert.ok(server.includes('row.remediationUpdatedAt,row.identifiedAt,row.updatedAt,row.publishedDate,row.reportedDate,row.lastSeenAt'));
   assert.ok(frontend.includes('Date.parse(b.remediationUpdatedAt || b.updatedAt || b.identifiedAt || "")'));
   assert.ok(frontend.includes('const latestUpdated ='));
 });
