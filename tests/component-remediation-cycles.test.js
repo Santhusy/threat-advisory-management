@@ -37,6 +37,15 @@ test('a new CVE starts a fresh cycle after all prior cycle findings are terminal
   assert.equal(fresh.remediationCycleStatus, 'Active');
 });
 
+test('a remediation cycle closes when all linked CVEs become terminal', () => {
+  const rows = [
+    row('one', { remediationCycleId: 'RC-ONE', status: 'Verified Patched' }),
+    row('two', { remediationCycleId: 'RC-ONE', status: 'Not Affected' })
+  ];
+  assignComponentRemediationCycles(rows, { trackKeyFor: componentTrackKey });
+  assert.ok(rows.every(item => item.remediationCycleStatus === 'Closed'));
+});
+
 test('SaaS and On-premises use independent remediation cycles', () => {
   const rows = [row('saas'), row('onprem', { deployment: 'On-premises' })];
   assignComponentRemediationCycles(rows, { trackKeyFor: componentTrackKey });
