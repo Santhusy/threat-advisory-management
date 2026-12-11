@@ -90,7 +90,7 @@ test('dashboard impact KPIs and team summaries count unique components while ret
   assert.ok(server.includes("item.componentKeys.add('inventory:'+inventoryId)"));
   assert.ok(server.includes("return component?'component:'+product+'|'+component"));
   assert.ok(server.includes('advisories:advisories.length'));
-  assert.ok(server.includes('const recentResults=[...results]'));
+  assert.ok(server.includes('let recentResults=[...results]'), 'recent findings are enriched with the complete component remediation aggregate');
   assert.ok(frontend.includes('Latest impact findings'));
   assert.ok(frontend.includes('CVE</th><th>Component</th>'));
 });
