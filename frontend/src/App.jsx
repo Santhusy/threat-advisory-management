@@ -629,6 +629,7 @@ function DashboardPage({ user, onNavigate }) {
   const teams = Array.isArray(data?.teams) ? data.teams : [];
   const findings = Array.isArray(data?.recentResults) ? data.recentResults : [];
   const grouped = Array.isArray(data?.teamStatusSummary) ? data.teamStatusSummary : [];
+  const cveStatusSummary = Array.isArray(data?.cveStatusSummary) ? data.cveStatusSummary : [];
   const watchRows = Array.isArray(data?.watchlist) ? data.watchlist : [];
   const watchCounts = data?.watchlistCounts || {};
   const statusOptions = [...new Set(["Open", "Acknowledged", "In Progress", "Patch Applied", "Verified Patched", "Not Affected", "Accepted risk", "False positive", "N/A", ...grouped.map(row => row.status).filter(Boolean)])];
@@ -662,6 +663,7 @@ function DashboardPage({ user, onNavigate }) {
     return { status, count: componentKeys.size };
   }).filter(row => row.count > 0).sort((a, b) => b.count - a.count);
   const statusTotal = statusSummary.reduce((sum, row) => sum + row.count, 0);
+  const cveStatusTotal = cveStatusSummary.reduce((sum, row) => sum + Number(row.count || 0), 0);
   const impactByTeam = teamSummary.filter(row => row.impacted || row.patched).sort((a, b) => b.impacted + b.patched - a.impacted - a.patched);
   const impactedTotal = impactByTeam.reduce((sum, row) => sum + row.impacted, 0);
   const verifiedTotal = impactByTeam.reduce((sum, row) => sum + row.patched, 0);
@@ -803,6 +805,8 @@ function DashboardPage({ user, onNavigate }) {
             <div className="legacy-status-chart">{statusSummary.length ? statusSummary.map(row => <button type="button" key={row.status} className={"legacy-status-row" + (statusFilter === row.status ? " is-selected" : "")} aria-pressed={statusFilter === row.status} onClick={() => setStatusFilter(current => current === row.status ? "" : row.status)}>
               <span className="legacy-status-name">{row.status}</span><span className="legacy-status-track"><i style={{ width: (row.count / maxStatus * 100) + "%" }} /></span><span className="legacy-status-value">{metric(row.count)}</span><span className="legacy-status-percent">{statusTotal ? (row.count / statusTotal * 100).toFixed(1) : "0.0"}%</span>
             </button>) : <div className="legacy-empty">No findings match the selected filters.</div>}</div>
+            <div className="legacy-chart-caption"><strong>{metric(cveStatusTotal)}</strong><span>current inventory CVE records by remediation status</span></div>
+            <div className="legacy-cve-status-breakdown">{cveStatusSummary.map(row => <span key={row.status}>{row.status}: {metric(row.count)}</span>)}</div>
           </section>
           <section className="legacy-panel"><h2>Impacts by team</h2>
             <div className="legacy-chart-summary"><div className="is-impacted"><span>Impacted / awaiting action</span><strong>{metric(impactedTotal)}</strong><small>Open, in progress, patch applied or awaiting verification</small></div>
