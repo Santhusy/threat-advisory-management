@@ -218,9 +218,10 @@ function createImpactScanner(getContext) {
   await forEachWithYield(allPreviousResults,row=>{if(scanComponents.has(norm(row.component))||scanComponents.has(norm(row.matched)))previousScanResults.push(row)});
  }
  if(!scanComponents&&!scanInventoryItemIds)dedupeAdvisoryRecords();
- const scanAdvisories=scanInventoryItemIds
+ const candidateAdvisories=scanInventoryItemIds
   ?await advisoryRowsForComponents(db,[...scanIdentityKeys],norm)
   :scanComponents?await advisoryRowsForComponents(db,[...scanComponents],norm):(Array.isArray(db.advisories)?db.advisories:[]);
+ const scanAdvisories=options.source==='feed-refresh'?candidateAdvisories.filter(advisory=>advisory.scanStatus==='Pending'):candidateAdvisories;
  let __impactScanned=0,__impactMatches=0,__impactTotal=scanAdvisories.length;updateImpactScanProgress(0,__impactTotal,0);
  const previousByTracking=new Map(),previousByLegacy=new Map();
  await forEachWithYield(previousScanResults,old=>{if(old.trackingKey)previousByTracking.set(old.trackingKey,old);const legacy=legacyResultTrackingKey(old);if(!previousByLegacy.has(legacy))previousByLegacy.set(legacy,old)});
@@ -278,7 +279,10 @@ out.push(result);
   }
   __impactScanned++;a.scanStatus='Scanned';if(__impactScanned%5===0||__impactScanned===__impactTotal)updateImpactScanProgress(__impactScanned,__impactTotal,__impactMatches);a.lastScanned=new Date().toISOString();
  }
- if(scanComponents||scanInventoryItemIds){
+ if(options.source==='feed-refresh'){
+  const replacedKeys=new Set(out.flatMap(row=>[String(row.id||''),String(row.trackingKey||'')]).filter(Boolean));
+  db.results=[...allPreviousResults.filter(row=>!replacedKeys.has(String(row.id||''))&&!replacedKeys.has(String(row.trackingKey||''))),...out];
+ }else if(scanComponents||scanInventoryItemIds){
   const retainedResults=[];
   await forEachWithYield(allPreviousResults,row=>{
    const selectedById=scanInventoryItemIds&&scanInventoryItemIds.has(String(row.inventoryItemId||''));
