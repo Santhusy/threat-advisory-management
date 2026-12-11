@@ -179,3 +179,15 @@ test('component remediation status aggregates all CVEs and keeps grouped rows re
   assert.ok(server.includes('for(const [inventoryId,componentFindings] of findingsByInventory)'));
   assert.ok(server.includes("item.componentKeys.add('inventory:'+inventoryId)"));
 });
+
+
+test('Impact Results component status aggregates CVEs across pagination boundaries', () => {
+  const server = readServerSource();
+  const modules = readFrontendSource();
+  assert.ok(server.includes('const scopedResults=teamScopedResults(a.user);'));
+  assert.ok(server.includes('const componentRemediationSummaryByInventory=new Map();'));
+  assert.ok(server.includes('componentRemediationSummaryByInventory.set(inventoryId,summarizeComponentRemediation(componentFindings))'));
+  assert.ok(server.includes('componentRemediationSummary:summary'));
+  assert.ok(modules.includes('row.componentRemediationSummary)?.componentRemediationSummary'));
+  assert.ok(modules.includes('cveCount: remediationSummary.cveCount || ordered.length'));
+});
