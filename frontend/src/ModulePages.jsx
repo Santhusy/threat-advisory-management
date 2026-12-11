@@ -1195,6 +1195,8 @@ function ImpactResultsPage({ user }) {
     isComponentGroup: group.cveCount > 1,
     primaryRemediationCve: group.latest?.cve || group.latest?.advisoryId || "",
     assignmentPriority: group.latest?.remediationAssignmentPriority || "No Active Assignment",
+    isPrimaryRemediationAssignment: group.latest?.isPrimaryRemediationAssignment === true,
+    isComponentView: true,
     patchedVersion: group.latest?.patchedVersion || "",
     notes: group.latest?.notes || "",
     remediationUpdatedAt: group.latest?.remediationUpdatedAt || group.latest?.updatedAt || group.latest?.identifiedAt || "",
@@ -1291,14 +1293,14 @@ function ImpactResultsPage({ user }) {
                     <td><button type="button" className="text-button" onClick={() => showDetails(row)}>View details</button></td>
                     <td>{teamLabel(row)}</td><td>{assigneeLabel(row)}</td>
                     <td><div>{row.patchVerificationStatus || "Not submitted"}</div><small className="impact-vendor-fixed">Vendor fixed: {row.fixed || "Unknown"}</small></td>
-                    <td><input className="impact-inline-input" aria-label={"Patched version for primary CVE " + (row.cve || row.id)} disabled={!writable} value={draft.patchedVersion} onChange={event => updateDraft(row, "patchedVersion", event.target.value)} placeholder="Patched version" /></td>
-                    <td>{row.isComponentGroup ? <div><StatusTag value={row.componentSummary.status} /><small className="component-remediation-breakdown">{row.componentSummary.summaryText}</small><small className="component-remediation-breakdown">Primary: {row.primaryRemediationCve || "No active CVE"} · {row.assignmentPriority}</small><select className="impact-inline-select" aria-label={"Primary remediation status for " + (row.primaryRemediationCve || row.id)} disabled={!writable || !row.primaryRemediationCve} value={draft.status} onChange={event => updateDraft(row, "status", event.target.value)}>
+                    <td><input className="impact-inline-input" aria-label={"Patched version for primary CVE " + (row.cve || row.id)} disabled={!writable || (row.isComponentView && !row.isPrimaryRemediationAssignment)} value={draft.patchedVersion} onChange={event => updateDraft(row, "patchedVersion", event.target.value)} placeholder="Patched version" /></td>
+                    <td>{row.isComponentGroup ? <div><StatusTag value={row.componentSummary.status} /><small className="component-remediation-breakdown">{row.componentSummary.summaryText}</small><small className="component-remediation-breakdown">Primary: {row.primaryRemediationCve || "No active CVE"} · {row.assignmentPriority}</small><select className="impact-inline-select" aria-label={"Primary remediation status for " + (row.primaryRemediationCve || row.id)} disabled={!writable || !row.isPrimaryRemediationAssignment || !row.primaryRemediationCve} value={draft.status} onChange={event => updateDraft(row, "status", event.target.value)}>
                       {availableStatuses.map(status => <option key={status} value={status} disabled={status === "Verified Patched"}>{status}</option>)}
-                    </select></div> : <select className="impact-inline-select" aria-label={"Remediation status for " + (row.cve || row.id)} disabled={!writable} value={draft.status} onChange={event => updateDraft(row, "status", event.target.value)}>
+                    </select></div> : <select className="impact-inline-select" aria-label={"Remediation status for " + (row.cve || row.id)} disabled={!writable || (row.isComponentView && !row.isPrimaryRemediationAssignment)} value={draft.status} onChange={event => updateDraft(row, "status", event.target.value)}>
                       {availableStatuses.map(status => <option key={status} value={status} disabled={status === "Verified Patched"}>{status}</option>)}
                     </select>}</td>
                     <td><input className="impact-inline-input impact-notes-input" aria-label={"Remediation comment for " + (row.cve || row.id)} disabled={!writable} value={draft.notes} onChange={event => updateDraft(row, "notes", event.target.value)} placeholder="Add comment / progress" /></td>
-                    <td>{writable ? <button type="button" className="primary-button impact-save-button" disabled={busyRowId === row.id || (row.isComponentGroup && !row.primaryRemediationCve)} onClick={() => saveRow(row)}>{busyRowId === row.id ? "Saving…" : "Update primary"}</button> : <span className="read-only-label">Read only</span>}</td>
+                    <td>{writable ? <button type="button" className="primary-button impact-save-button" disabled={busyRowId === row.id || (row.isComponentView && !row.isPrimaryRemediationAssignment)} onClick={() => saveRow(row)}>{busyRowId === row.id ? "Saving…" : "Update primary"}</button> : <span className="read-only-label">Read only</span>}</td>
                   </tr>
                 );
               })}</tbody>
