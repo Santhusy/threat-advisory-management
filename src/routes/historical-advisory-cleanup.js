@@ -104,8 +104,8 @@ function runAutomaticAdvisoryCleanup({ db, settings, saveDb, crypto, now = new D
   return { deleted, protected: preview.protected, missingFirstSeenAt: preview.missingFirstSeenAt, retentionDays: days, cutoff: preview.cutoff };
 }
 
-async function handleHistoricalAdvisoryCleanupRoute({ req, res, u, a, body, send, requireRole, db, saveDb, crypto }) {
-  if (!['/api/admin/advisory-cleanup/preview', '/api/admin/advisory-cleanup/delete'].includes(u.pathname)) return false;
+async function handleHistoricalAdvisoryCleanupRoute({ req, res, u, a, body, send, requireRole, db, saveDb, crypto, settings, saveSettings }) {
+  if (!['/api/admin/advisory-cleanup/preview', '/api/admin/advisory-cleanup/delete', '/api/admin/advisory-cleanup/retention-settings'].includes(u.pathname)) return false;
   if (!requireRole(a, res, ['superadmin'])) return true;
 
   const payload = req.method === 'GET'
