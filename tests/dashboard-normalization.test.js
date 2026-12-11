@@ -3,6 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { normalizeDashboardResults } = require('../src/services/dashboard-normalization');
+const { createTeamAccessService } = require('../src/services/team-access');
 
 const inventory = [{ id: 'inv-a', productId: 'prod-a', product: 'IT-INFRA', component: 'Google Chrome', teamId: 'team-inventory' }];
 const products = [{ id: 'prod-a', name: 'IT-INFRA', teamId: 'team-product' }];
@@ -54,4 +55,28 @@ test('ambiguous component-only legacy matches are not assigned to an arbitrary i
   assert.equal(row.inventoryItemId, '');
   assert.equal(row.teamId, '');
   assert.equal(row.teamName, 'Unassigned');
+});
+
+test('team-scoped dashboard includes legacy findings through inventory and product ownership', () => {
+  const db = {
+    results: [{ id: 'legacy', matched: 'Google Chrome', component: 'Chromium advisory label', product: 'IT-INFRA', status: 'Validation Pending' }],
+    inventory: [{ id: 'inv-legacy', product: 'IT-INFRA', component: 'Google Chrome', teamId: '' }],
+    onPremInventory: [],
+    products: [{ id: 'prod-a', name: 'IT-INFRA', teamId: 'team-product' }],
+    advisories: [], auditLog: [], notificationQueue: []
+  };
+  const teams = [{ id: 'team-product', name: 'Product Team' }];
+  const service = createTeamAccessService({
+    getDb: () => db,
+    getTeams: () => teams,
+    getSettings: () => ({}),
+    norm: value => String(value || '').trim().toLowerCase(),
+    cleanUser: user => user
+  });
+  const dashboard = service.teamScopedDashboardData({ id: 'user-a', role: 'user', teamIds: ['team-product'] });
+  assert.equal(dashboard.inventory.length, 1);
+  assert.equal(dashboard.results.length, 1);
+  assert.equal(dashboard.results[0].inventoryItemId, 'inv-legacy');
+  assert.equal(dashboard.results[0].teamId, 'team-product');
+  assert.equal(dashboard.results[0].status, 'Validation Pending');
 });
