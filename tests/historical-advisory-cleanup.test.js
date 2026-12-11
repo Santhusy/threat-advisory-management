@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { handleHistoricalAdvisoryCleanupRoute, buildCleanupPreview } = require('../src/routes/historical-advisory-cleanup');
+const { handleHistoricalAdvisoryCleanupRoute, buildCleanupPreview, buildRetentionPreview, runAutomaticAdvisoryCleanup } = require('../src/routes/historical-advisory-cleanup');
 
 test('cleanup preview separates unlinked, linked and undated advisories', () => {
   const db = {
@@ -68,4 +68,41 @@ test('cleanup requires Super Admin authorization and explicit confirmation', asy
   assert.equal(response.status, 400);
   assert.match(response.payload.error, /Type DELETE/);
   assert.equal(db.advisories.length, 0);
+});
+
+
+test('automatic retention uses first-seen age and preserves linked and undated records', () => {
+  const now = new Date('2026-12-11T12:00:00.000Z');
+  const db = {
+    advisories: [
+      { id: 'expired-free', cve: 'CVE-2025-1001', firstSeenAt: '2026-11-01T00:00:00.000Z' },
+      { id: 'expired-linked', cve: 'CVE-2025-1002', firstSeenAt: '2026-11-01T00:00:00.000Z' },
+      { id: 'newly-imported-old-cve', cve: 'CVE-2019-1003', firstSeenAt: '2026-12-10T00:00:00.000Z', publishedDate: '2019-01-01' },
+      { id: 'legacy-no-first-seen', cve: 'CVE-2020-1004', publishedDate: '2020-01-01' }
+    ],
+    results: [{ id: 'finding-1', advisoryId: 'expired-linked', cve: 'CVE-2025-1002', status: 'Closed' }],
+    auditLog: []
+  };
+  const preview = buildRetentionPreview(db, 10, now);
+  assert.deepEqual({ eligible: preview.eligible, protected: preview.protected, missingFirstSeenAt: preview.missingFirstSeenAt },
+    { eligible: 1, protected: 1, missingFirstSeenAt: 1 });
+  let saved = false;
+  const summary = runAutomaticAdvisoryCleanup({
+    db, settings: { advisoryRetention: { enabled: true, retentionDays: 10 } },
+    saveDb: () => { saved = true; }, crypto: { randomUUID: () => 'retention-audit' }, now
+  });
+  assert.equal(summary.deleted, 1);
+  assert.deepEqual(db.advisories.map(item => item.id), ['expired-linked', 'newly-imported-old-cve', 'legacy-no-first-seen']);
+  assert.equal(db.auditLog[0].id, 'retention-audit');
+  assert.equal(saved, true);
+});
+
+test('automatic retention is a no-op when disabled', () => {
+  const db = { advisories: [{ id: 'keep' }], results: [], auditLog: [] };
+  const summary = runAutomaticAdvisoryCleanup({
+    db, settings: { advisoryRetention: { enabled: false, retentionDays: 10 } },
+    saveDb: () => assert.fail('disabled cleanup must not save'), crypto: { randomUUID: () => 'unused' }
+  });
+  assert.equal(summary.skipped, true);
+  assert.equal(db.advisories.length, 1);
 });
