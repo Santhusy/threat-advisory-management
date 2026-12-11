@@ -675,7 +675,7 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
      const primary=ordered.find(row=>row.isPrimaryRemediationAssignment)||ordered[0];
      const summary=summarizeComponentRemediation(ordered);
      return {...primary,componentRemediationSummary:summary,componentCveCount:ordered.length,isComponentGroup:ordered.length>1,
-      primaryRemediationCve:primary?.isPrimaryRemediationAssignment?(primary.cve||primary.advisoryId||''):'',componentFindingIds:ordered.map(row=>row.id).filter(Boolean),
+      primaryRemediationCve:primary?.isPrimaryRemediationAssignment?(primary.cve||primary.advisoryId||''):'',remediationCycleId:primary?.remediationCycleId||'',remediationCycleStatus:primary?.remediationCycleStatus||'No Active Cycle',componentFindingIds:ordered.map(row=>row.id).filter(Boolean),activeCycleFindingIds:ordered.filter(row=>primary?.remediationCycleId&&row.remediationCycleId===primary.remediationCycleId).map(row=>row.id).filter(Boolean),
       componentBackgroundFindings:ordered.filter(row=>row.id!==primary?.id).map(row=>({id:row.id,cve:row.cve||row.advisoryId||'',reportedDate:row.reportedDate||row.publishedDate||'',status:row.status||'Open',priority:row.priority||'Unrated'}))};
     }).filter(group=>group.componentFindingIds.some(id=>filteredIds.has(String(id)))||filteredIds.has(String(group.id||''))).sort((a,b)=>dateValue(b)-dateValue(a));
     const items=componentRows.slice((page-1)*pageSize,page*pageSize);
