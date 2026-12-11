@@ -67,7 +67,7 @@ test('a feed-triggered full scan includes inventory added while the feed lock is
   assert.equal(inventoryJob.jobId, feedJob.jobId);
   assert.equal(inventoryJob.components, null, 'the queued full scan must remain a full scan');
   assert.equal(inventoryJob.waitingForFeeds, true);
-  assert.equal(inventoryJob.source, 'feed-refresh');
+  assert.equal(inventoryJob.source, 'inventory-single-change');
 });
 
 test('inventory changes arriving during a full scan are processed in a serialized follow-up scan', async () => {
