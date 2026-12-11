@@ -69,7 +69,8 @@ function groupFindingsByComponent(rows) {
       (Date.parse(b.remediationUpdatedAt || b.updatedAt || b.identifiedAt || "") || 0) -
       (Date.parse(a.remediationUpdatedAt || a.updatedAt || a.identifiedAt || "") || 0)
     )[0] || ordered[0];
-    return { ...group, rows: ordered, latest: ordered[0], latestUpdated, cveCount: ordered.length, remediationSummary: summarizeComponentRemediation(ordered) };
+    const primaryCritical = ordered.find(row => row.isPrimaryCriticalAssignment === true);
+    return { ...group, rows: ordered, latest: primaryCritical || ordered[0], primaryCritical, latestUpdated, cveCount: ordered.length, remediationSummary: summarizeComponentRemediation(ordered) };
   }).sort((a, b) => (Date.parse(b.latest?.publishedDate || b.latest?.reportedDate || "") || 0) - (Date.parse(a.latest?.publishedDate || a.latest?.reportedDate || "") || 0));
 }
 
@@ -996,7 +997,7 @@ function ImpactResultsPage({ user }) {
   const [teamId, setTeamId] = useState("");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
-  const [sortValue, setSortValue] = useState("updated_at-desc");
+  const [sortValue, setSortValue] = useState("assignment_priority-desc");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(() => {
     const saved = Number(window.localStorage.getItem("tas_page_size"));
@@ -1238,7 +1239,7 @@ function ImpactResultsPage({ user }) {
           <label><span>Reported to</span><input type="date" value={dateTo} min={dateFrom || undefined} onChange={event => { setPage(1); setDateTo(event.target.value); }} /></label>
           <label><span>Sort by</span>
             <select value={sortValue} onChange={event => { setPage(1); setSortValue(event.target.value); }}>
-              <option value="updated_at-desc">Recently updated</option><option value="published_date-desc">Reported date: Newest first</option><option value="published_date-asc">Reported date: Oldest first</option>
+              <option value="assignment_priority-desc">Primary Critical CVE first</option><option value="updated_at-desc">Recently updated</option><option value="published_date-desc">Reported date: Newest first</option><option value="published_date-asc">Reported date: Oldest first</option>
               <option value="status-asc">Action status: A to Z</option><option value="status-desc">Action status: Z to A</option>
               <option value="epss-desc">EPSS: High to low</option><option value="epss-asc">EPSS: Low to high</option>
               <option value="cvss-desc">CVSS: High to low</option><option value="cvss-asc">CVSS: Low to high</option>
@@ -1263,7 +1264,7 @@ function ImpactResultsPage({ user }) {
             <table className="impact-results-table">
               <thead><tr>
                 <th>CVE</th><th>Reported date</th><th>Source</th><th>Component</th><th>Product</th>
-                <th>CVSS</th><th>EPSS</th><th>EPSS percentile</th><th>CISA KEV</th><th>Priority</th>
+                <th>CVSS</th><th>EPSS</th><th>EPSS percentile</th><th>CISA KEV</th><th>Priority</th><th>Assignment priority</th>
                 <th>Matched item</th><th>Version check</th><th>Verdict</th><th>Details</th>
                 <th>Assigned team</th><th>Assigned SPOC / assignee</th><th>Patch verification</th>
                 <th>Patched version</th><th>Action status</th><th>Comment / update</th><th>Save</th>
@@ -1276,11 +1277,11 @@ function ImpactResultsPage({ user }) {
                     <td>{vulnerabilitySourceUrl(row) ? <a className="cve-cell" href={vulnerabilitySourceUrl(row)} target="_blank" rel="noopener noreferrer" title="Open the source vulnerability record">{row.cve || row.advisoryId || "—"}</a> : <strong className="cve-cell">{row.cve || row.advisoryId || "—"}</strong>}</td>
                     <td>{row.publishedDate ? dateLabel(row.publishedDate).split(",")[0] : "—"}</td>
                     <td>{row.source || "—"}</td><td>{row.component || "—"}{!showIndividualFindings && componentGroups.find(group => group.latest.id === row.id)?.cveCount > 1 && <details className="component-cve-expander"><summary>{componentGroups.find(group => group.latest.id === row.id).cveCount} CVEs in this component</summary><ul>
-                      {componentGroups.find(group => group.latest.id === row.id).rows.map(item => <li key={item.id}><button type="button" className="text-button" onClick={() => showDetails(item)}>{item.cve || item.advisoryId || "Advisory"}</button><small>{item.publishedDate ? dateLabel(item.publishedDate).split(",")[0] : "Date unavailable"} · CVSS {item.cvss ?? "—"} · {item.status || "Open"}</small></li>)}
+                      {componentGroups.find(group => group.latest.id === row.id).rows.map(item => <li key={item.id}><button type="button" className="text-button" onClick={() => showDetails(item)}>{item.cve || item.advisoryId || "Advisory"}</button><small>{item.publishedDate ? dateLabel(item.publishedDate).split(",")[0] : "Date unavailable"} · CVSS {item.cvss ?? "—"} · {item.status || "Open"}{item.isPrimaryCriticalAssignment ? " · Primary assignment" : ""}</small></li>)}
                     </ul></details>}</td><td><strong>{row.product || "—"}</strong></td>
                     <td className="numeric-cell">{row.cvss ?? "—"}</td><td className="numeric-cell">{percentLabel(row.epss)}</td>
                     <td className="numeric-cell">{percentLabel(row.epssPercentile)}</td><td><StatusTag value={kevLabel(row.kev)} /></td>
-                    <td><StatusTag value={row.priority || "Unrated"} /></td><td>{row.matched || "—"}</td>
+                    <td><StatusTag value={row.priority || "Unrated"} /></td><td><StatusTag value={row.assignmentPriority || "Standard"} /></td><td>{row.matched || "—"}</td>
                     <td className="impact-version-check">{row.versionCheck || "—"}</td><td><StatusTag value={row.verdict || "Unknown"} /></td>
                     <td><button type="button" className="text-button" onClick={() => showDetails(row)}>View details</button></td>
                     <td>{teamLabel(row)}</td><td>{assigneeLabel(row)}</td>
