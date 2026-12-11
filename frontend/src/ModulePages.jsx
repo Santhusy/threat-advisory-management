@@ -21,6 +21,36 @@ function componentFindingKey(row) {
   return "component:" + [productId, component, team, deployment].join("|");
 }
 
+function summarizeComponentRemediation(rows) {
+  const terminal = new Set(["verified patched", "not affected", "accepted risk", "false positive", "n/a", "closed"]);
+  const pending = new Set(["open", "acknowledged", "in progress", "patch applied", "validation pending"]);
+  const counts = {};
+  let actionRequiredCount = 0;
+  let actionableCount = 0;
+  const activeActionableVerdicts = new Set();
+  for (const row of rows || []) {
+    const status = String(row.status || "Open").trim() || "Open";
+    const statusKey = status.toLowerCase();
+    counts[status] = (counts[status] || 0) + 1;
+    const actionable = ["IMPACTED", "LIKELY IMPACTED", "VERIFY MATCH"].includes(String(row.verdict || "").toUpperCase());
+    if (actionable) actionableCount += 1;
+    if (pending.has(statusKey) || (actionable && !terminal.has(statusKey))) {
+      actionRequiredCount += 1;
+      if (actionable) activeActionableVerdicts.add(String(row.verdict || '').toUpperCase());
+    }
+  }
+  const labels = ["Open", "Acknowledged", "In Progress", "Patch Applied", "Validation Pending", "Verified Patched", "Not Affected", "Accepted risk", "False positive", "N/A"];
+  const summaryText = labels.filter(label => counts[label]).map(label => counts[label] + " " + label)
+    .concat(Object.keys(counts).filter(label => !labels.includes(label)).map(label => counts[label] + " " + label)).join(" · ");
+  const statuses = Object.keys(counts);
+  const status = actionRequiredCount ? "Action Required" : statuses.length === 1 ? statuses[0] : statuses.length ? "Mixed" : "Unknown";
+  const verdictOrder = ["IMPACTED", "LIKELY IMPACTED", "VERIFY MATCH"];
+  const verdict = verdictOrder.find(value => activeActionableVerdicts.has(value)) || verdictOrder.find(value =>
+    (rows || []).some(row => String(row.verdict || "").toUpperCase() === value)
+  ) || String(rows?.[0]?.verdict || "Unknown");
+  return { status, summaryText, statusCounts: counts, cveCount: (rows || []).length, actionRequiredCount, actionableCount, verdict };
+}
+
 function groupFindingsByComponent(rows) {
   const groups = new Map();
   for (const row of rows || []) {
@@ -31,15 +61,17 @@ function groupFindingsByComponent(rows) {
   }
   return [...groups.values()].map(group => {
     const ordered = [...group.rows].sort((a, b) => {
-      const aDate = Date.parse(a.publishedDate || a.reportedDate || "") || 0;
-      const bDate = Date.parse(b.publishedDate || b.reportedDate || "") || 0;
-      return bDate - aDate || (Date.parse(b.updatedAt || "") || 0) - (Date.parse(a.updatedAt || "") || 0);
+      const aDate = Date.parse(a.identifiedAt || a.publishedDate || a.reportedDate || "") || 0;
+      const bDate = Date.parse(b.identifiedAt || b.publishedDate || b.reportedDate || "") || 0;
+      return bDate - aDate || (Date.parse(b.identifiedAt || b.updatedAt || "") || 0) - (Date.parse(a.identifiedAt || a.updatedAt || "") || 0);
     });
     const latestUpdated = [...ordered].sort((a, b) =>
-      (Date.parse(b.remediationUpdatedAt || b.updatedAt || "") || 0) -
-      (Date.parse(a.remediationUpdatedAt || a.updatedAt || "") || 0)
+      (Date.parse(b.remediationUpdatedAt || b.updatedAt || b.identifiedAt || "") || 0) -
+      (Date.parse(a.remediationUpdatedAt || a.updatedAt || a.identifiedAt || "") || 0)
     )[0] || ordered[0];
-    return { ...group, rows: ordered, latest: ordered[0], latestUpdated, cveCount: ordered.length };
+    const primaryCritical = ordered.find(row => row.isPrimaryCriticalAssignment === true);
+    const remediationSummary = ordered.find(row => row.componentRemediationSummary)?.componentRemediationSummary || summarizeComponentRemediation(ordered);
+    return { ...group, rows: ordered, latest: primaryCritical || ordered[0], primaryCritical, latestUpdated, cveCount: remediationSummary.cveCount || ordered.length, remediationSummary };
   }).sort((a, b) => (Date.parse(b.latest?.publishedDate || b.latest?.reportedDate || "") || 0) - (Date.parse(a.latest?.publishedDate || a.latest?.reportedDate || "") || 0));
 }
 
@@ -966,7 +998,7 @@ function ImpactResultsPage({ user }) {
   const [teamId, setTeamId] = useState("");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
-  const [sortValue, setSortValue] = useState("updated_at-desc");
+  const [sortValue, setSortValue] = useState("assignment_priority-desc");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(() => {
     const saved = Number(window.localStorage.getItem("tas_page_size"));
@@ -1155,13 +1187,15 @@ function ImpactResultsPage({ user }) {
   const componentGroups = groupFindingsByComponent(result.items);
   const displayedFindings = showIndividualFindings ? result.items : componentGroups.map(group => ({
     ...group.latest,
-    // Keep the newest reported CVE as the visible representative, but show and edit
-    // the component's latest remediation state across all of its CVE records.
-    status: group.latestUpdated?.status || group.latest?.status || "Open",
-    patchedVersion: group.latestUpdated?.patchedVersion || "",
-    notes: group.latestUpdated?.notes || "",
-    remediationUpdatedAt: group.latestUpdated?.remediationUpdatedAt || group.latestUpdated?.updatedAt || "",
-    statusFindingId: group.latestUpdated?.id || group.latest?.id
+    // A grouped row summarizes all CVEs; it must never borrow one CVE's status
+    // and expose it as the editable remediation state for the whole component.
+    status: group.remediationSummary.status,
+    componentSummary: group.remediationSummary,
+    isComponentGroup: group.cveCount > 1,
+    patchedVersion: group.cveCount === 1 ? (group.latestUpdated?.patchedVersion || "") : "",
+    notes: group.cveCount === 1 ? (group.latestUpdated?.notes || "") : "",
+    remediationUpdatedAt: group.latestUpdated?.remediationUpdatedAt || group.latestUpdated?.updatedAt || group.latestUpdated?.identifiedAt || "",
+    statusFindingId: group.cveCount === 1 ? (group.latest?.id || "") : ""
   }));
   const totalComponentsOnPage = componentGroups.length;
   const total = Number(result.total) || 0;
@@ -1206,7 +1240,7 @@ function ImpactResultsPage({ user }) {
           <label><span>Reported to</span><input type="date" value={dateTo} min={dateFrom || undefined} onChange={event => { setPage(1); setDateTo(event.target.value); }} /></label>
           <label><span>Sort by</span>
             <select value={sortValue} onChange={event => { setPage(1); setSortValue(event.target.value); }}>
-              <option value="updated_at-desc">Recently updated</option><option value="published_date-desc">Reported date: Newest first</option><option value="published_date-asc">Reported date: Oldest first</option>
+              <option value="assignment_priority-desc">Primary Critical CVE first</option><option value="updated_at-desc">Recently updated</option><option value="published_date-desc">Reported date: Newest first</option><option value="published_date-asc">Reported date: Oldest first</option>
               <option value="status-asc">Action status: A to Z</option><option value="status-desc">Action status: Z to A</option>
               <option value="epss-desc">EPSS: High to low</option><option value="epss-asc">EPSS: Low to high</option>
               <option value="cvss-desc">CVSS: High to low</option><option value="cvss-asc">CVSS: Low to high</option>
@@ -1231,7 +1265,7 @@ function ImpactResultsPage({ user }) {
             <table className="impact-results-table">
               <thead><tr>
                 <th>CVE</th><th>Reported date</th><th>Source</th><th>Component</th><th>Product</th>
-                <th>CVSS</th><th>EPSS</th><th>EPSS percentile</th><th>CISA KEV</th><th>Priority</th>
+                <th>CVSS</th><th>EPSS</th><th>EPSS percentile</th><th>CISA KEV</th><th>Priority</th><th>Assignment priority</th>
                 <th>Matched item</th><th>Version check</th><th>Verdict</th><th>Details</th>
                 <th>Assigned team</th><th>Assigned SPOC / assignee</th><th>Patch verification</th>
                 <th>Patched version</th><th>Action status</th><th>Comment / update</th><th>Save</th>
@@ -1244,21 +1278,21 @@ function ImpactResultsPage({ user }) {
                     <td>{vulnerabilitySourceUrl(row) ? <a className="cve-cell" href={vulnerabilitySourceUrl(row)} target="_blank" rel="noopener noreferrer" title="Open the source vulnerability record">{row.cve || row.advisoryId || "—"}</a> : <strong className="cve-cell">{row.cve || row.advisoryId || "—"}</strong>}</td>
                     <td>{row.publishedDate ? dateLabel(row.publishedDate).split(",")[0] : "—"}</td>
                     <td>{row.source || "—"}</td><td>{row.component || "—"}{!showIndividualFindings && componentGroups.find(group => group.latest.id === row.id)?.cveCount > 1 && <details className="component-cve-expander"><summary>{componentGroups.find(group => group.latest.id === row.id).cveCount} CVEs in this component</summary><ul>
-                      {componentGroups.find(group => group.latest.id === row.id).rows.map(item => <li key={item.id}><button type="button" className="text-button" onClick={() => showDetails(item)}>{item.cve || item.advisoryId || "Advisory"}</button><small>{item.publishedDate ? dateLabel(item.publishedDate).split(",")[0] : "Date unavailable"} · CVSS {item.cvss ?? "—"} · {item.status || "Open"}</small></li>)}
+                      {componentGroups.find(group => group.latest.id === row.id).rows.map(item => <li key={item.id}><button type="button" className="text-button" onClick={() => showDetails(item)}>{item.cve || item.advisoryId || "Advisory"}</button><small>{item.publishedDate ? dateLabel(item.publishedDate).split(",")[0] : "Date unavailable"} · CVSS {item.cvss ?? "—"} · {item.status || "Open"}{item.isPrimaryCriticalAssignment ? " · Primary assignment" : ""}</small></li>)}
                     </ul></details>}</td><td><strong>{row.product || "—"}</strong></td>
                     <td className="numeric-cell">{row.cvss ?? "—"}</td><td className="numeric-cell">{percentLabel(row.epss)}</td>
                     <td className="numeric-cell">{percentLabel(row.epssPercentile)}</td><td><StatusTag value={kevLabel(row.kev)} /></td>
-                    <td><StatusTag value={row.priority || "Unrated"} /></td><td>{row.matched || "—"}</td>
+                    <td><StatusTag value={row.priority || "Unrated"} /></td><td><StatusTag value={row.assignmentPriority || "Standard"} /></td><td>{row.matched || "—"}</td>
                     <td className="impact-version-check">{row.versionCheck || "—"}</td><td><StatusTag value={row.verdict || "Unknown"} /></td>
                     <td><button type="button" className="text-button" onClick={() => showDetails(row)}>View details</button></td>
                     <td>{teamLabel(row)}</td><td>{assigneeLabel(row)}</td>
                     <td><div>{row.patchVerificationStatus || "Not submitted"}</div><small className="impact-vendor-fixed">Vendor fixed: {row.fixed || "Unknown"}</small></td>
-                    <td><input className="impact-inline-input" aria-label={"Patched version for " + (row.cve || row.id)} disabled={!writable} value={draft.patchedVersion} onChange={event => updateDraft(row, "patchedVersion", event.target.value)} placeholder="Patched version" /></td>
-                    <td><select className="impact-inline-select" aria-label={"Remediation status for " + (row.cve || row.id)} disabled={!writable} value={draft.status} onChange={event => updateDraft(row, "status", event.target.value)}>
+                    <td>{row.isComponentGroup ? "Per-CVE tracking" : <input className="impact-inline-input" aria-label={"Patched version for " + (row.cve || row.id)} disabled={!writable} value={draft.patchedVersion} onChange={event => updateDraft(row, "patchedVersion", event.target.value)} placeholder="Patched version" />}</td>
+                    <td>{row.isComponentGroup ? <div><StatusTag value={row.componentSummary.status} /><small className="component-remediation-breakdown">{row.componentSummary.summaryText}</small></div> : <select className="impact-inline-select" aria-label={"Remediation status for " + (row.cve || row.id)} disabled={!writable} value={draft.status} onChange={event => updateDraft(row, "status", event.target.value)}>
                       {availableStatuses.map(status => <option key={status} value={status} disabled={status === "Verified Patched"}>{status}</option>)}
-                    </select></td>
-                    <td><input className="impact-inline-input impact-notes-input" aria-label={"Remediation comment for " + (row.cve || row.id)} disabled={!writable} value={draft.notes} onChange={event => updateDraft(row, "notes", event.target.value)} placeholder="Add comment / progress" /></td>
-                    <td>{writable ? <button type="button" className="primary-button impact-save-button" disabled={busyRowId === row.id} onClick={() => saveRow(row)}>{busyRowId === row.id ? "Saving…" : "Update"}</button> : <span className="read-only-label">Read only</span>}</td>
+                    </select>}</td>
+                    <td>{row.isComponentGroup ? "Switch to individual CVEs to update each finding" : <input className="impact-inline-input impact-notes-input" aria-label={"Remediation comment for " + (row.cve || row.id)} disabled={!writable} value={draft.notes} onChange={event => updateDraft(row, "notes", event.target.value)} placeholder="Add comment / progress" />}</td>
+                    <td>{row.isComponentGroup ? <button type="button" className="secondary-button" onClick={() => setShowIndividualFindings(true)}>Show CVEs</button> : writable ? <button type="button" className="primary-button impact-save-button" disabled={busyRowId === row.id} onClick={() => saveRow(row)}>{busyRowId === row.id ? "Saving…" : "Update"}</button> : <span className="read-only-label">Read only</span>}</td>
                   </tr>
                 );
               })}</tbody>

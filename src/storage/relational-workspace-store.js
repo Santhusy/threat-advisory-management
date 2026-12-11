@@ -372,7 +372,7 @@ function createRelationalWorkspaceStore() {
     const page = Math.max(1, Number(options.page) || 1);
     const pageSize = Math.min(200, Math.max(1, Number(options.pageSize) || 50));
     const offset = (page - 1) * pageSize;
-    const sort = ['epss','cvss','updated_at','status','published_date'].includes(String(options.sort || '')) ? String(options.sort) : 'updated_at';
+    const sort = ['epss','cvss','updated_at','status','published_date','assignment_priority'].includes(String(options.sort || '')) ? String(options.sort) : 'updated_at';
     const dateFrom = String(options.dateFrom || '');
     const dateTo = String(options.dateTo || '');
     const direction = String(options.direction || '').toLowerCase() === 'asc' ? 'asc' : 'desc';
@@ -398,6 +398,8 @@ function createRelationalWorkspaceStore() {
         AND (${dateFrom} = '' OR LEFT(COALESCE(NULLIF(payload->>'publishedDate',''), NULLIF(payload->>'reportedDate','')),10) >= ${dateFrom})
         AND (${dateTo} = '' OR LEFT(COALESCE(NULLIF(payload->>'publishedDate',''), NULLIF(payload->>'reportedDate','')),10) <= ${dateTo})
       ORDER BY
+        CASE WHEN ${sort} = 'assignment_priority' THEN COALESCE((payload->>'isPrimaryCriticalAssignment')::boolean, false) END DESC,
+        CASE WHEN ${sort} = 'assignment_priority' THEN LEFT(COALESCE(NULLIF(payload->>'publishedDate',''), NULLIF(payload->>'reportedDate','')),10) END DESC NULLS LAST,
         CASE WHEN ${sort} = 'epss' AND ${direction} = 'asc' THEN epss END ASC NULLS LAST,
         CASE WHEN ${sort} = 'epss' AND ${direction} = 'desc' THEN epss END DESC NULLS LAST,
         CASE WHEN ${sort} = 'cvss' AND ${direction} = 'asc' THEN cvss END ASC NULLS LAST,

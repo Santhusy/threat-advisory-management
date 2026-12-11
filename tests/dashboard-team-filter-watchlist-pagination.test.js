@@ -71,11 +71,13 @@ test('Dashboard includes a distinct N/A components KPI counted by unique invento
   assert.ok(server.includes("String(row.status||'').trim().toUpperCase()==='N/A'"));
   assert.ok(server.includes(".map(row=>'inventory:'+String(row.inventoryItemId).trim())"));
   assert.ok(server.includes('Historical/orphaned results remain available in Impact Results'));
-  assert.ok(server.includes('const latestResultByInventory=new Map()'));
-  assert.ok(server.includes('for(const [inventoryId,row] of latestResultByInventory)'),
-    'remediation distribution must use one latest status per current inventory component');
-  assert.ok(server.includes('if(!inventoryId||!currentInventoryIds.has(inventoryId))continue;'),
-    'remediation distribution must exclude historical/orphaned N/A results');
+  assert.ok(server.includes('const currentInventoryById=new Map([...inventory,...onPremInventory]'));
+  assert.ok(server.includes('const findingsByInventory=new Map()'));
+  assert.ok(server.includes('const summary=summarizeComponentRemediation(componentFindings)'),
+    'remediation distribution must aggregate every CVE for the current component');
+  assert.ok(server.includes('componentRemediationSummaryByInventory.set(inventoryId,summary)'));
+  assert.ok(server.includes('componentRemediationSummary:summary'),
+    'the bounded recent-findings list must carry the full component aggregate');
 });
 
 
@@ -83,12 +85,15 @@ test('dashboard impact KPIs and team summaries count unique components while ret
   const server = readServerSource();
   const frontend = readFrontendSource();
   assert.ok(server.includes('const uniqueComponentCount=rows=>new Set(rows.map(componentKey)).size'));
-  assert.ok(server.includes("impacted:uniqueComponentCount(results.filter(row=>String(row.verdict||'').toUpperCase()==='IMPACTED'))"));
-  assert.ok(server.includes("needsReview:uniqueComponentCount(results.filter(row=>['LIKELY IMPACTED','VERIFY MATCH'].includes(String(row.verdict||'').toUpperCase())))"));
+  assert.ok(server.includes("impacted:new Set([...findingsByInventory].filter(([,componentFindings])=>"));
+  assert.ok(server.includes("needsReview:new Set([...findingsByInventory].filter(([,componentFindings])=>"));
+  assert.ok(server.includes("componentFindings.length>0&&componentFindings.every(row=>String(row.status||'').trim().toLowerCase()==='verified patched')"),
+    'a component is counted as Verified Patched only when every linked CVE is verified patched');
+  assert.ok(server.includes("componentFindings.some(row=>['patch applied','validation pending'].includes(String(row.status||'').trim().toLowerCase()))"));
   assert.ok(server.includes("item.componentKeys.add('inventory:'+inventoryId)"));
   assert.ok(server.includes("return component?'component:'+product+'|'+component"));
   assert.ok(server.includes('advisories:advisories.length'));
-  assert.ok(server.includes('const recentResults=[...results]'));
+  assert.ok(server.includes('let recentResults=[...results]'), 'recent findings are enriched with the complete component remediation aggregate');
   assert.ok(frontend.includes('Latest impact findings'));
   assert.ok(frontend.includes('CVE</th><th>Component</th>'));
 });
@@ -125,7 +130,7 @@ test('manual sign-out does not pass a React click event into the login page erro
 test('remediation status distribution counts unique current inventory components once per status', () => {
   const server = readServerSource();
   const app = readFrontendSource();
-  assert.ok(server.includes('if(!inventoryId||!currentInventoryIds.has(inventoryId))continue'));
+  assert.ok(server.includes('if(!inventoryId||!currentInventoryById.has(inventoryId))continue'));
   assert.ok(server.includes("item.componentKeys.add('inventory:'+inventoryId)"));
   assert.ok(server.includes('componentKeys:[...componentKeys],count:componentKeys.size'));
   assert.ok(app.includes('const componentKeys = new Set()'));
@@ -140,28 +145,49 @@ test('Dashboard groups CVE findings by inventory component and retains an expand
   assert.ok(app.includes('latestComponentGroups.map(group =>'));
   assert.ok(app.includes('group.cveCount > 1'));
   assert.ok(app.includes('older CVEs remain expandable'));
+  assert.ok(app.includes('function summarizeComponentRemediation(rows)'));
+  assert.ok(app.includes('componentStatus.status'));
+  assert.ok(app.includes('componentStatus.summaryText'));
+  assert.ok(app.includes('row.componentRemediationSummary)?.componentRemediationSummary'));
+  assert.ok(app.includes('componentStatus.cveCount > 1'));
+  assert.ok(app.includes('Showing {group.rows.length} recent CVEs here'));
 });
 
 test('Impact Results defaults to component groups and retains individual CVE management view', () => {
   const modules = readFrontendSource();
   assert.ok(modules.includes('const [showIndividualFindings, setShowIndividualFindings] = useState(false)'));
   assert.ok(modules.includes('const displayedFindings = showIndividualFindings ? result.items : componentGroups.map(group => ({'));
-  assert.ok(modules.includes('status: group.latestUpdated?.status || group.latest?.status || "Open"'));
+  assert.ok(modules.includes('status: group.remediationSummary.status'));
+  assert.ok(modules.includes('componentSummary: group.remediationSummary'));
+  assert.ok(modules.includes('isComponentGroup: group.cveCount > 1'));
   assert.ok(modules.includes('Group by component'));
   assert.ok(modules.includes('Show individual CVEs'));
   assert.ok(modules.includes('componentGroups.find(group => group.latest.id === row.id).rows.map(item =>'));
 });
 
 
-test('component remediation status uses the latest update across CVEs in Impact Results', () => {
+test('component remediation status aggregates all CVEs and keeps grouped rows read-only', () => {
   const modules = readFrontendSource();
   const server = readServerSource();
   assert.ok(modules.includes('const latestUpdated = [...ordered].sort((a, b) =>'));
-  assert.ok(modules.includes('status: group.latestUpdated?.status || group.latest?.status || "Open"'));
-  assert.ok(modules.includes('statusFindingId: group.latestUpdated?.id || group.latest?.id'));
-  assert.ok(modules.includes('id: row.statusFindingId || row.id'));
-  assert.ok(server.includes('const latestResultByInventory=new Map()'));
-  assert.ok(server.includes('row.remediationUpdatedAt||row.updatedAt'));
-  assert.ok(server.includes('for(const [inventoryId,row] of latestResultByInventory)'));
+  assert.ok(modules.includes('status: group.remediationSummary.status'));
+  assert.ok(modules.includes('statusFindingId: group.cveCount === 1 ? (group.latest?.id || "") : ""'));
+  assert.ok(modules.includes('row.isComponentGroup ? <div><StatusTag value={row.componentSummary.status} />'));
+  assert.ok(modules.includes('Switch to individual CVEs to update each finding'));
+  assert.ok(server.includes('const findingsByInventory=new Map()'));
+  assert.ok(server.includes('const summary=summarizeComponentRemediation(componentFindings)'));
+  assert.ok(server.includes('for(const [inventoryId,componentFindings] of findingsByInventory)'));
   assert.ok(server.includes("item.componentKeys.add('inventory:'+inventoryId)"));
+});
+
+
+test('Impact Results component status aggregates CVEs across pagination boundaries', () => {
+  const server = readServerSource();
+  const modules = readFrontendSource();
+  assert.ok(server.includes('const scopedResults=teamScopedResults(a.user);'));
+  assert.ok(server.includes('const componentRemediationSummaryByInventory=new Map();'));
+  assert.ok(server.includes('componentRemediationSummaryByInventory.set(inventoryId,summarizeComponentRemediation(componentFindings))'));
+  assert.ok(server.includes('componentRemediationSummary:summary'));
+  assert.ok(modules.includes('row.componentRemediationSummary)?.componentRemediationSummary'));
+  assert.ok(modules.includes('cveCount: remediationSummary.cveCount || ordered.length'));
 });

@@ -23,7 +23,12 @@ const EMPTY_SUMMARY = {
   inventoryComponents: 0,
   impacted: 0,
   needsReview: 0,
-  verifiedPatched: 0
+  verifiedPatched: 0,
+  totalCves: 0,
+  impactedCves: 0,
+  needsReviewCves: 0,
+  actionRequiredCves: 0,
+  verifiedPatchedCves: 0
 };
 
 const SESSION_IDLE_TIMEOUT_MS = 5 * 60 * 1000;
@@ -44,6 +49,36 @@ function componentFindingKey(row) {
   return "component:" + [productId, component, team, deployment].join("|");
 }
 
+function summarizeComponentRemediation(rows) {
+  const terminal = new Set(["verified patched", "not affected", "accepted risk", "false positive", "n/a", "closed"]);
+  const pending = new Set(["open", "acknowledged", "in progress", "patch applied", "validation pending"]);
+  const counts = {};
+  let actionRequiredCount = 0;
+  let actionableCount = 0;
+  const activeActionableVerdicts = new Set();
+  for (const row of rows || []) {
+    const status = String(row.status || "Open").trim() || "Open";
+    const statusKey = status.toLowerCase();
+    counts[status] = (counts[status] || 0) + 1;
+    const actionable = ["IMPACTED", "LIKELY IMPACTED", "VERIFY MATCH"].includes(String(row.verdict || "").toUpperCase());
+    if (actionable) actionableCount += 1;
+    if (pending.has(statusKey) || (actionable && !terminal.has(statusKey))) {
+      actionRequiredCount += 1;
+      if (actionable) activeActionableVerdicts.add(String(row.verdict || '').toUpperCase());
+    }
+  }
+  const labels = ["Open", "Acknowledged", "In Progress", "Patch Applied", "Validation Pending", "Verified Patched", "Not Affected", "Accepted risk", "False positive", "N/A"];
+  const summaryText = labels.filter(label => counts[label]).map(label => counts[label] + " " + label)
+    .concat(Object.keys(counts).filter(label => !labels.includes(label)).map(label => counts[label] + " " + label)).join(" · ");
+  const statuses = Object.keys(counts);
+  const status = actionRequiredCount ? "Action Required" : statuses.length === 1 ? statuses[0] : statuses.length ? "Mixed" : "Unknown";
+  const verdictOrder = ["IMPACTED", "LIKELY IMPACTED", "VERIFY MATCH"];
+  const verdict = verdictOrder.find(value => activeActionableVerdicts.has(value)) || verdictOrder.find(value =>
+    (rows || []).some(row => String(row.verdict || "").toUpperCase() === value)
+  ) || String(rows?.[0]?.verdict || "Unknown");
+  return { status, summaryText, statusCounts: counts, cveCount: (rows || []).length, actionRequiredCount, actionableCount, verdict };
+}
+
 function groupFindingsByComponent(rows) {
   const groups = new Map();
   for (const row of rows || []) {
@@ -54,15 +89,17 @@ function groupFindingsByComponent(rows) {
   }
   return [...groups.values()].map(group => {
     const ordered = [...group.rows].sort((a, b) => {
-      const aDate = Date.parse(a.publishedDate || a.reportedDate || "") || 0;
-      const bDate = Date.parse(b.publishedDate || b.reportedDate || "") || 0;
-      return bDate - aDate || (Date.parse(b.updatedAt || "") || 0) - (Date.parse(a.updatedAt || "") || 0);
+      const aDate = Date.parse(a.identifiedAt || a.publishedDate || a.reportedDate || "") || 0;
+      const bDate = Date.parse(b.identifiedAt || b.publishedDate || b.reportedDate || "") || 0;
+      return bDate - aDate || (Date.parse(b.identifiedAt || b.updatedAt || "") || 0) - (Date.parse(a.identifiedAt || a.updatedAt || "") || 0);
     });
     const latestUpdated = [...ordered].sort((a, b) =>
-      (Date.parse(b.remediationUpdatedAt || b.updatedAt || "") || 0) -
-      (Date.parse(a.remediationUpdatedAt || a.updatedAt || "") || 0)
+      (Date.parse(b.remediationUpdatedAt || b.updatedAt || b.identifiedAt || "") || 0) -
+      (Date.parse(a.remediationUpdatedAt || a.updatedAt || a.identifiedAt || "") || 0)
     )[0] || ordered[0];
-    return { ...group, rows: ordered, latest: ordered[0], latestUpdated, cveCount: ordered.length };
+    const remediationSummary = ordered.find(row => row.componentRemediationSummary)?.componentRemediationSummary || summarizeComponentRemediation(ordered);
+    const primaryCritical = ordered.find(row => row.isPrimaryCriticalAssignment === true);
+    return { ...group, rows: ordered, latest: primaryCritical || ordered[0], primaryCritical, latestUpdated, cveCount: ordered.length, remediationSummary };
   }).sort((a, b) => (Date.parse(b.latest?.publishedDate || b.latest?.reportedDate || "") || 0) - (Date.parse(a.latest?.publishedDate || a.latest?.reportedDate || "") || 0));
 }
 
@@ -592,6 +629,7 @@ function DashboardPage({ user, onNavigate }) {
   const teams = Array.isArray(data?.teams) ? data.teams : [];
   const findings = Array.isArray(data?.recentResults) ? data.recentResults : [];
   const grouped = Array.isArray(data?.teamStatusSummary) ? data.teamStatusSummary : [];
+  const cveStatusSummary = Array.isArray(data?.cveStatusSummary) ? data.cveStatusSummary : [];
   const watchRows = Array.isArray(data?.watchlist) ? data.watchlist : [];
   const watchCounts = data?.watchlistCounts || {};
   const statusOptions = [...new Set(["Open", "Acknowledged", "In Progress", "Patch Applied", "Verified Patched", "Not Affected", "Accepted risk", "False positive", "N/A", ...grouped.map(row => row.status).filter(Boolean)])];
@@ -600,12 +638,16 @@ function DashboardPage({ user, onNavigate }) {
   const byTeam = new Map();
   rows.forEach(row => {
     const key = String(row.teamId || "unassigned");
-    const item = byTeam.get(key) || { teamId: row.teamId || "", teamName: row.teamName || "Unassigned", flagged: 0, open: 0, patched: 0, total: 0, impacted: 0 };
+    const item = byTeam.get(key) || { teamId: row.teamId || "", teamName: row.teamName || "Unassigned", flagged: 0, open: 0, patched: 0, total: 0, impacted: 0, totalCves: 0, impactedCves: 0, actionRequiredCves: 0, verifiedPatchedCves: 0 };
     item.total += row.count;
+    item.totalCves += Number(row.cveCount || 0);
+    item.impactedCves += Number(row.actionableCveCount || 0);
+    item.actionRequiredCves += Number(row.actionRequiredCount || 0);
+    item.verifiedPatchedCves += Number(row.verifiedPatchedCveCount || 0);
     if (["IMPACTED", "LIKELY IMPACTED", "VERIFY MATCH"].includes(String(row.verdict || "").toUpperCase())) {
       item.flagged += row.count;
       if (!["Verified Patched", "Not Affected", "False positive", "Accepted risk", "N/A"].includes(row.status)) item.open += row.count;
-      if (["Open", "Acknowledged", "In Progress", "Patch Applied"].includes(row.status || "Open")) item.impacted += row.count;
+      if (["Open", "Acknowledged", "In Progress", "Patch Applied", "Validation Pending", "Action Required"].includes(row.status || "Open")) item.impacted += row.count;
     }
     if (row.status === "Verified Patched") item.patched += row.count;
     byTeam.set(key, item);
@@ -621,6 +663,7 @@ function DashboardPage({ user, onNavigate }) {
     return { status, count: componentKeys.size };
   }).filter(row => row.count > 0).sort((a, b) => b.count - a.count);
   const statusTotal = statusSummary.reduce((sum, row) => sum + row.count, 0);
+  const cveStatusTotal = cveStatusSummary.reduce((sum, row) => sum + Number(row.count || 0), 0);
   const impactByTeam = teamSummary.filter(row => row.impacted || row.patched).sort((a, b) => b.impacted + b.patched - a.impacted - a.patched);
   const impactedTotal = impactByTeam.reduce((sum, row) => sum + row.impacted, 0);
   const verifiedTotal = impactByTeam.reduce((sum, row) => sum + row.patched, 0);
@@ -652,13 +695,12 @@ function DashboardPage({ user, onNavigate }) {
     dashboardLifecycleStatuses.has(String(row.status || "").trim().toLowerCase())
   );
   const latestProducts = [...new Set(latestFindingBase.map(row => String(row.product || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
-  const latestStatuses = [...new Set(latestFindingBase.map(row => String(row.status || "Open").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  const latestStatuses = [...new Set(["Action Required", ...latestFindingBase.map(row => String(row.status || "Open").trim()).filter(Boolean)])].sort((a, b) => a.localeCompare(b));
   const latestVerdicts = [...new Set(latestFindingBase.map(row => String(row.verdict || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
   const latestFindings = latestFindingBase.filter(row => {
     const reported = String(row.publishedDate || row.reportedDate || "").slice(0, 10);
     return (!latestTeamFilter || String(row.teamId || "") === latestTeamFilter) &&
       (!latestProductFilter || String(row.product || "") === latestProductFilter) &&
-      (!latestStatusFilter || String(row.status || "Open") === latestStatusFilter) &&
       (!latestVerdictFilter || String(row.verdict || "") === latestVerdictFilter) &&
       (!latestDateFrom || (reported && reported >= latestDateFrom)) &&
       (!latestDateTo || (reported && reported <= latestDateTo));
@@ -677,7 +719,11 @@ function DashboardPage({ user, onNavigate }) {
     }
     return direction === "asc" ? comparison : -comparison;
   });
-  const latestComponentGroups = groupFindingsByComponent(latestFindings);
+  const latestComponentGroups = groupFindingsByComponent(latestFindings).filter(group =>
+    !latestStatusFilter || group.remediationSummary.status === latestStatusFilter ||
+    group.rows.some(row => String(row.status || "Open") === latestStatusFilter)
+  );
+  const visibleLatestFindingCount = latestComponentGroups.reduce((total, group) => total + (group.remediationSummary.cveCount || group.cveCount), 0);
   const metric = value => Number(value || 0).toLocaleString();
   const teamName = id => teams.find(team => String(team.id) === String(id || ""))?.name || "Unassigned";
   const watchFrom = filteredWatchRows.length ? safePage * watchPageSize + 1 : 0;
@@ -695,9 +741,13 @@ function DashboardPage({ user, onNavigate }) {
       {loading && !data ? <div className="legacy-kpi-grid">{[1, 2, 3, 4, 5, 6, 7].map(item => <div className="legacy-kpi-card skeleton-card" key={item} />)}</div> : <>
         <div className="legacy-kpi-grid">
           <article className="legacy-kpi-card"><label>Advisories</label><strong>{metric(summary.advisories)}</strong></article>
-          <article className="legacy-kpi-card"><label>Impacted</label><strong className="risk-red">{metric(summary.impacted)}</strong></article>
-          <article className="legacy-kpi-card"><label>Likely / verify</label><strong className="risk-orange">{metric(summary.needsReview)}</strong></article>
-          <article className="legacy-kpi-card"><label>Verified patched</label><strong className="risk-green">{metric(summary.verifiedPatched)}</strong></article>
+          <article className="legacy-kpi-card"><label>Impacted components</label><strong className="risk-red">{metric(summary.impacted)}</strong></article>
+          <article className="legacy-kpi-card"><label>Likely / verify components</label><strong className="risk-orange">{metric(summary.needsReview)}</strong></article>
+          <article className="legacy-kpi-card"><label>Verified patched components</label><strong className="risk-green">{metric(summary.verifiedPatched)}</strong></article>
+          <article className="legacy-kpi-card"><label>Total matched CVEs</label><strong>{metric(summary.totalCves)}</strong></article>
+          <article className="legacy-kpi-card"><label>Impacted CVEs</label><strong className="risk-red">{metric(summary.impactedCves)}</strong></article>
+          <article className="legacy-kpi-card"><label>Action required CVEs</label><strong className="risk-orange">{metric(summary.actionRequiredCves)}</strong></article>
+          <article className="legacy-kpi-card"><label>Verified patched CVEs</label><strong className="risk-green">{metric(summary.verifiedPatchedCves)}</strong></article>
           <article className="legacy-kpi-card"><label>Awaiting verification</label><strong className="risk-orange">{metric(summary.awaitingVerification)}</strong></article>
           <article className="legacy-kpi-card"><label>N/A components</label><strong>{metric(summary.naComponents)}</strong></article>
           <article className="legacy-kpi-card"><label>Inventory items</label><strong>{metric(summary.inventoryComponents)}</strong></article>
@@ -745,8 +795,8 @@ function DashboardPage({ user, onNavigate }) {
             <label>Verdict <select value={verdictFilter} onChange={event => setVerdictFilter(event.target.value)}><option value="">All verdicts</option>{verdictOptions.map(verdict => <option key={verdict}>{verdict}</option>)}</select></label>
             {(teamFilter || statusFilter || verdictFilter) && <button className="legacy-link-button" type="button" onClick={() => { setTeamFilter(""); setStatusFilter(""); setVerdictFilter(""); }}>Clear filters</button>}
           </div>
-          <div className="table-scroll"><table className="legacy-table"><thead><tr><th>Team</th><th>Flagged findings</th><th>Open / in progress</th><th>Verified patched</th><th>Total findings</th></tr></thead><tbody>
-            {teamSummary.map(row => <tr key={row.teamId || "unassigned"}><td><strong>{row.teamName}</strong></td><td>{metric(row.flagged)}</td><td>{metric(row.open)}</td><td>{metric(row.patched)}</td><td>{metric(row.total)}</td></tr>)}
+          <div className="table-scroll"><table className="legacy-table"><thead><tr><th>Team</th><th>Flagged components</th><th>Action required components</th><th>Verified patched components</th><th>Total components</th><th>CVEs: impacted / action required / verified patched</th></tr></thead><tbody>
+            {teamSummary.map(row => <tr key={row.teamId || "unassigned"}><td><strong>{row.teamName}</strong></td><td>{metric(row.flagged)}</td><td>{metric(row.open)}</td><td>{metric(row.patched)}</td><td>{metric(row.total)}</td><td>{metric(row.impactedCves)} / {metric(row.actionRequiredCves)} / {metric(row.verifiedPatchedCves)}</td></tr>)}
           </tbody></table></div>
         </section>
 
@@ -755,6 +805,8 @@ function DashboardPage({ user, onNavigate }) {
             <div className="legacy-status-chart">{statusSummary.length ? statusSummary.map(row => <button type="button" key={row.status} className={"legacy-status-row" + (statusFilter === row.status ? " is-selected" : "")} aria-pressed={statusFilter === row.status} onClick={() => setStatusFilter(current => current === row.status ? "" : row.status)}>
               <span className="legacy-status-name">{row.status}</span><span className="legacy-status-track"><i style={{ width: (row.count / maxStatus * 100) + "%" }} /></span><span className="legacy-status-value">{metric(row.count)}</span><span className="legacy-status-percent">{statusTotal ? (row.count / statusTotal * 100).toFixed(1) : "0.0"}%</span>
             </button>) : <div className="legacy-empty">No findings match the selected filters.</div>}</div>
+            <div className="legacy-chart-caption"><strong>{metric(cveStatusTotal)}</strong><span>current inventory CVE records by remediation status</span></div>
+            <div className="legacy-cve-status-breakdown">{cveStatusSummary.map(row => <span key={row.status}>{row.status}: {metric(row.count)}</span>)}</div>
           </section>
           <section className="legacy-panel"><h2>Impacts by team</h2>
             <div className="legacy-chart-summary"><div className="is-impacted"><span>Impacted / awaiting action</span><strong>{metric(impactedTotal)}</strong><small>Open, in progress, patch applied or awaiting verification</small></div>
@@ -787,28 +839,29 @@ function DashboardPage({ user, onNavigate }) {
               <option value="status-asc">Status: A–Z</option><option value="cve-asc">CVE: A–Z</option>
             </select></label>
             <button className="legacy-link-button" type="button" onClick={() => { setLatestTeamFilter(""); setLatestProductFilter(""); setLatestStatusFilter(""); setLatestVerdictFilter(""); setLatestDateFrom(""); setLatestDateTo(""); setLatestSort("updated-desc"); }}>Clear filters</button>
-            <span className="legacy-updated-label">{latestComponentGroups.length} component(s) · {latestFindings.length} CVE finding(s)</span>
+            <span className="legacy-updated-label">{latestComponentGroups.length} component(s) · {visibleLatestFindingCount} CVE finding(s)</span>
           </div>
-          {latestFindings.length ? <div className="table-scroll"><table className="legacy-table"><thead><tr><th>CVE</th><th>Component</th><th>Product</th><th>Reported date</th><th>Severity</th><th>Verdict</th><th>Team</th><th>Action status</th><th>Latest comment</th><th>Updated</th><th>Audit history</th></tr></thead><tbody>
+          {latestFindings.length ? <div className="table-scroll"><table className="legacy-table"><thead><tr><th>CVE</th><th>Component</th><th>Product</th><th>Reported date</th><th>Severity</th><th>Assignment priority</th><th>Verdict</th><th>Team</th><th>Action status</th><th>Latest comment</th><th>Updated</th><th>Audit history</th></tr></thead><tbody>
             {latestComponentGroups.map(group => {
               const row = group.latest;
               const latestUpdate = group.latestUpdated || row;
+              const componentStatus = group.remediationSummary;
               const expanded = expandedFindingId === row.id;
               const history = historyByFinding[row.id] || [];
               return <Fragment key={row.id}>
                 <tr><td><button className="legacy-link-button" type="button" onClick={() => onNavigate("results")}>{row.cve || row.advisoryId || "—"}</button></td>
                   <td><strong>{row.component || "—"}</strong>
-                    {group.cveCount > 1 && <details className="component-cve-expander"><summary>{group.cveCount} associated CVEs</summary><ul>
+                    {componentStatus.cveCount > 1 && <details className="component-cve-expander"><summary>{componentStatus.cveCount} associated CVEs</summary>{group.rows.length < componentStatus.cveCount && <small>Showing {group.rows.length} recent CVEs here; the aggregate includes all {componentStatus.cveCount} findings.</small>}<ul>
                       {group.rows.map(item => <li key={item.id}><span>{item.cve || item.advisoryId || "Advisory"} · {item.publishedDate || item.reportedDate ? formatDate(item.publishedDate || item.reportedDate).split(",")[0] : "date unavailable"} · {item.severity || "Unrated"}</span><small>{item.status || "Open"} · {item.verdict || "Unknown"}</small></li>)}
                     </ul></details>}
-                  </td><td>{row.product || "—"}</td><td>{row.publishedDate || row.reportedDate ? formatDate(row.publishedDate || row.reportedDate).split(",")[0] : "—"}</td><td>{row.severity || "—"}</td><td><StatusPill value={row.verdict} /></td><td>{row.teamName || teamName(row.teamId)}</td>
-                  <td><StatusPill value={latestUpdate.status || "Open"} /></td><td>{latestUpdate.notes || "—"}</td><td>{formatDate(latestUpdate.remediationUpdatedAt || latestUpdate.updatedAt)}</td>
+                  </td><td>{row.product || "—"}</td><td>{row.publishedDate || row.reportedDate ? formatDate(row.publishedDate || row.reportedDate).split(",")[0] : "—"}</td><td>{row.severity || "—"}</td><td><StatusPill value={row.assignmentPriority || "Standard"} /></td><td><StatusPill value={row.verdict} /></td><td>{row.teamName || teamName(row.teamId)}</td>
+                  <td><StatusPill value={componentStatus.status} /><small className="component-remediation-breakdown">{componentStatus.summaryText || "No CVE status recorded"}</small></td><td>{latestUpdate.notes || "—"}</td><td>{formatDate(latestUpdate.remediationUpdatedAt || latestUpdate.updatedAt || latestUpdate.identifiedAt)}</td>
                   <td><button className="legacy-link-button" type="button" aria-expanded={expanded} onClick={() => toggleFindingHistory(row)}>{expanded ? "Hide history" : "View history"}</button></td>
                 </tr>
                 {expanded && <tr key={row.id + "-audit"} className="legacy-history-row"><td colSpan={11}>
                   <section className="legacy-history-expanded" aria-label={"Audit history for " + (row.component || row.cve || row.advisoryId || row.id)}>
                     <div className="legacy-history-heading"><div><strong>Remediation audit history · {row.component || row.cve || row.advisoryId || row.id}</strong><p>Combined timeline across all {group.cveCount} CVE finding(s) for this inventory component.</p></div>
-                      <span className="legacy-history-current">Current status <StatusPill value={latestUpdate.status || "Open"} /></span>
+                      <span className="legacy-history-current">Component status <StatusPill value={componentStatus.status} /><small>{componentStatus.summaryText}</small></span>
                     </div>
                     {historyLoadingId === row.id ? <div className="legacy-empty">Loading audit history…</div>
                       : historyErrorByFinding[row.id] ? <div className="error-banner" role="alert">{historyErrorByFinding[row.id]}</div>

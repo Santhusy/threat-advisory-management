@@ -65,8 +65,11 @@ test('user navigation is compact and Validation Pending is no longer an action s
     '.legacy-primary-nav .nav-item{min-height:39px',
     '.legacy-workspace.sidebar-collapsed{grid-template-columns:64px'
   ]) assert.ok(frontend.includes(marker), 'Missing compact navigation or status configuration: ' + marker);
-  assert.equal(frontend.includes('"Patch Applied", "Validation Pending"'), false);
-  assert.equal(frontend.includes('["Open", "Acknowledged", "In Progress", "Patch Applied", "Validation Pending"]'), false);
+  const modulePages = require("node:fs").readFileSync("frontend/src/ModulePages.jsx", "utf8");
+  assert.ok(modulePages.includes('const RESULT_STATUSES = ["Open", "Acknowledged", "In Progress", "Patch Applied", "Not Affected"'),
+    "Validation Pending is not a user-selectable action status");
+  assert.ok(frontend.includes('Validation Pending'), 'component aggregation retains Validation Pending as an internal pending remediation state');
+  assert.ok(frontend.includes('PENDING_STATUSES') || frontend.includes('pending.has(statusKey)'), 'pending remediation states are counted in the component aggregate');
 });
 
 test('legacy Validation Pending records are normalized to Patch Applied and cannot be re-submitted as a separate status', () => {

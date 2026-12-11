@@ -19,6 +19,8 @@ const { createInventoryImpactWorker } = require('./services/inventory-impact-wor
 const { archiveInventoryFindings } = require('./services/inventory-removal');
 const { createReportingService } = require('./services/reporting');
 const { normalizeDashboardResults } = require('./services/dashboard-normalization');
+const { summarizeComponentRemediation } = require('./services/component-remediation-summary');
+const { prioritizeCriticalCveAssignments } = require('./services/critical-cve-assignment-priority');
 const { createFeedIngestionService } = require('./services/feed-ingestion');
 const { createFeedRefreshScheduler } = require('./services/feed-refresh-scheduler');
 const { handleFeedRoutes } = require('./routes/feeds');
@@ -636,7 +638,23 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
     const result=await postgresStateStore.listImpactResults(queryOptions);
     return send(res,200,{...result,updatedAt:db.updatedAt||null});
    }
-   const filtered=teamScopedResults(a.user).filter(row=>
+   const scopedResults=teamScopedResults(a.user);
+   // Build component summaries from the complete scoped result set before applying
+   // filters and pagination. Otherwise CVEs split across pages could make a component
+   // appear patched when an unresolved CVE exists on another page.
+   const findingsByInventory=new Map();
+   for(const row of scopedResults){
+    const inventoryId=String(row.inventoryItemId||row.inventoryId||row.inventoryComponentId||'').trim();
+    if(!inventoryId)continue;
+    const componentFindings=findingsByInventory.get(inventoryId)||[];
+    componentFindings.push(row);
+    findingsByInventory.set(inventoryId,componentFindings);
+   }
+   const componentRemediationSummaryByInventory=new Map();
+   for(const [inventoryId,componentFindings] of findingsByInventory){
+    componentRemediationSummaryByInventory.set(inventoryId,summarizeComponentRemediation(componentFindings));
+   }
+   const filtered=scopedResults.filter(row=>
     (!requestedTeam||String(row.teamId||'')===requestedTeam)&&
     (!queryOptions.verdict||row.verdict===queryOptions.verdict)&&
     (!queryOptions.status||String(row.status||'Open')===queryOptions.status)&&
@@ -645,7 +663,13 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
     (!queryOptions.dateTo||String(row.publishedDate||row.reportedDate||'').slice(0,10)<=queryOptions.dateTo)
    );
    const page=Math.max(1,queryOptions.page),pageSize=Math.min(200,Math.max(1,queryOptions.pageSize));
-   const sorted=['status','published_date'].includes(queryOptions.sort)?[...filtered].sort((left,right)=>{
+   const sorted=['status','published_date','assignment_priority'].includes(queryOptions.sort)?[...filtered].sort((left,right)=>{
+    if(queryOptions.sort==='assignment_priority'){
+     const priorityComparison=Number(left.isPrimaryCriticalAssignment===true)-Number(right.isPrimaryCriticalAssignment===true);
+     if(priorityComparison)return queryOptions.direction==='asc'?priorityComparison:-priorityComparison;
+     const dateComparison=String(left.publishedDate||left.reportedDate||'').localeCompare(String(right.publishedDate||right.reportedDate||''));
+     return queryOptions.direction==='asc'?dateComparison:-dateComparison;
+    }
     if(queryOptions.sort==='published_date'){
      const comparison=String(left.publishedDate||left.reportedDate||'').slice(0,10).localeCompare(String(right.publishedDate||right.reportedDate||'').slice(0,10));
      return queryOptions.direction==='asc'?comparison:-comparison;
@@ -654,7 +678,11 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
     const comparison=normalizeStatus(left.status).localeCompare(normalizeStatus(right.status),undefined,{sensitivity:'base'});
     return queryOptions.direction==='asc'?comparison:-comparison;
    }):filtered;
-   const items=sorted.slice((page-1)*pageSize,page*pageSize);
+   const items=sorted.slice((page-1)*pageSize,page*pageSize).map(row=>{
+    const inventoryId=String(row.inventoryItemId||row.inventoryId||row.inventoryComponentId||'').trim();
+    const summary=componentRemediationSummaryByInventory.get(inventoryId);
+    return summary?{...row,componentRemediationSummary:summary}:row;
+   });
    return send(res,200,{items,total:filtered.length,page,pageSize,updatedAt:db.updatedAt||null});
   }
   if(req.method==='GET'&&u.pathname==='/api/inventory-impact-refresh'){
@@ -693,7 +721,7 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
   if(req.method==='GET'&&u.pathname==='/api/dashboard-data'){
    const dashboard=teamScopedDashboardData(a.user);
    const advisoryFields=['id','advisoryId','cve','component','aliases','severity','cvss','epss','epssPercentile','epssDate','kev','euvd','priority','priorityReason','priorityWatch','source','discoverySources','publishedDate','lastModifiedDate'];
-   const resultFields=['id','trackingKey','advisoryId','cve','component','severity','cvss','epss','epssPercentile','epssDate','kev','source','discoverySources','product','matched','version','environment','verdict','versionCheck','status','notes','teamId','assignedTo','updatedAt','priority','exploitationSignal','lastSeenAt'];
+   const resultFields=['id','trackingKey','advisoryId','cve','component','severity','cvss','epss','epssPercentile','epssDate','kev','source','discoverySources','product','matched','version','environment','verdict','versionCheck','status','notes','teamId','assignedTo','updatedAt','priority','exploitationSignal','lastSeenAt','isPrimaryCriticalAssignment','assignmentPriority','primaryCriticalCve'];
    const productFields=['id','name','teamId','spocId','status'];
    const project=(rows,fields)=>rows.map(row=>Object.fromEntries(fields.filter(key=>row[key]!==undefined).map(key=>[key,row[key]])));
    return send(res,200,{
@@ -732,13 +760,18 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
    const uniqueComponentCount=rows=>new Set(rows.map(componentKey)).size;
    const currentInventoryIds=new Set([...inventory,...onPremInventory]
     .map(item=>String(item.id||'').trim()).filter(Boolean));
+   const currentInventoryResults=results.filter(row=>currentInventoryIds.has(String(row.inventoryItemId||'').trim()));
+   const pendingCveStatuses=new Set(['open','acknowledged','in progress','patch applied','validation pending']);
+   const terminalCveStatuses=new Set(['verified patched','not affected','accepted risk','false positive','n/a','closed']);
    const dashboardLifecycleStatuses=new Set(['OPEN','ACKNOWLEDGED','IN PROGRESS','PATCH APPLIED','VALIDATION PENDING','VERIFIED PATCHED','NOT AFFECTED','ACCEPTED RISK','FALSE POSITIVE']);
-   const recentResults=[...results].filter(row=>
+   const resultActivityAt=row=>Math.max(0,...[
+    row.remediationUpdatedAt,row.identifiedAt,row.updatedAt,row.publishedDate,row.reportedDate,row.lastSeenAt
+   ].map(value=>Date.parse(value||'')||0));
+   let recentResults=[...results].filter(row=>
     (['IMPACTED','LIKELY IMPACTED','VERIFY MATCH'].includes(String(row.verdict||'').toUpperCase())||
      dashboardLifecycleStatuses.has(String(row.status||'').trim().toUpperCase()))&&
     String(row.verdict||'').toUpperCase()!=='INVENTORY REMOVED'
-   ).sort((left,right)=>
-    (Date.parse(right.remediationUpdatedAt||right.updatedAt||0)||0)-(Date.parse(left.remediationUpdatedAt||left.updatedAt||0)||0)
+   ).sort((left,right)=>Number(right.isPrimaryCriticalAssignment===true)-Number(left.isPrimaryCriticalAssignment===true)||resultActivityAt(right)-resultActivityAt(left)
    ).slice(0,100).map(row=>{
     const cve=String(row.cve||row.advisoryId||'').trim().toUpperCase();
     const component=String(row.component||'').trim().toLowerCase();
@@ -753,35 +786,44 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
      component:row.component||'',product:row.product||'',severity:row.severity||advisory?.severity||'',
      publishedDate:row.publishedDate||row.reportedDate||advisory?.publishedDate||advisory?.publishedAt||advisory?.reportedDate||'',
      reportedDate:row.reportedDate||row.publishedDate||advisory?.reportedDate||advisory?.publishedDate||advisory?.publishedAt||'',
-     verdict:row.verdict||'',status:row.status||'Open',updatedAt:row.updatedAt||'',remediationUpdatedAt:row.remediationUpdatedAt||row.updatedAt||'',remediationUpdatedBy:row.remediationUpdatedBy||'',assignedTo:row.assignedTo||'',teamId:row.teamId||'',
+     verdict:row.verdict||'',status:row.status||'Open',priority:row.priority||'',isPrimaryCriticalAssignment:row.isPrimaryCriticalAssignment===true,assignmentPriority:row.assignmentPriority||'Standard',primaryCriticalCve:row.primaryCriticalCve||'',identifiedAt:row.identifiedAt||'',lastSeenAt:row.lastSeenAt||'',updatedAt:row.updatedAt||'',remediationUpdatedAt:row.remediationUpdatedAt||row.updatedAt||'',remediationUpdatedBy:row.remediationUpdatedBy||'',assignedTo:row.assignedTo||'',teamId:row.teamId||'',
      teamName:teamById.get(String(row.teamId||''))||'Unassigned',notes:row.notes||''
     };
    });
 
-   // The remediation chart follows the N/A KPI's current-inventory rule for every status.
-   // Keep historical/orphaned findings in Impact Results, but exclude them from this dashboard chart.
-   // Send component keys so the client can union them across verdict groups without double-counting.
-   // A component can have several CVE result rows. Its dashboard status must come
-   // from the most recently updated remediation record, not from every historical CVE row.
-   const latestResultByInventory=new Map();
+   // Aggregate every CVE finding for each current inventory component.
+   // A newly discovered actionable CVE must keep the component in Action Required,
+   // even when older CVEs on that component are already Verified Patched.
+   const currentInventoryById=new Map([...inventory,...onPremInventory]
+    .map(item=>[String(item.id||'').trim(),item]).filter(([id])=>id));
+   const findingsByInventory=new Map();
    for(const row of results){
-    const inventoryId=String(row.inventoryItemId||'').trim();
-    if(!inventoryId||!currentInventoryIds.has(inventoryId))continue;
-    const current=latestResultByInventory.get(inventoryId);
-    const rowUpdatedAt=Date.parse(row.remediationUpdatedAt||row.updatedAt||'')||0;
-    const currentUpdatedAt=Date.parse(current?.remediationUpdatedAt||current?.updatedAt||'')||0;
-    if(!current||rowUpdatedAt>=currentUpdatedAt)latestResultByInventory.set(inventoryId,row);
+    const inventoryId=String(row.inventoryItemId||row.inventoryId||row.inventoryComponentId||'').trim();
+    if(!inventoryId||!currentInventoryById.has(inventoryId))continue;
+    const rows=findingsByInventory.get(inventoryId)||[];
+    rows.push(row);
+    findingsByInventory.set(inventoryId,rows);
    }
    const groupMap=new Map();
-   for(const [inventoryId,row] of latestResultByInventory){
-    const teamId=String(row.teamId||'');
-    const status=String(row.status||'Open');
-    // Keep the N/A remediation distribution aligned with the current-inventory KPI.
-    // Historical/orphaned N/A results remain in Impact Results, not this chart.
-    const verdict=String(row.verdict||'Unknown');
+   const componentRemediationSummaryByInventory=new Map();
+   for(const [inventoryId,componentFindings] of findingsByInventory){
+    const inventoryItem=currentInventoryById.get(inventoryId);
+    const latest=[...componentFindings].sort((left,right)=>
+     (Date.parse(right.remediationUpdatedAt||right.identifiedAt||right.updatedAt||right.publishedDate||right.lastSeenAt||'')||0)-
+     (Date.parse(left.remediationUpdatedAt||left.identifiedAt||left.updatedAt||left.publishedDate||left.lastSeenAt||'')||0)
+    )[0];
+    const summary=summarizeComponentRemediation(componentFindings);
+    componentRemediationSummaryByInventory.set(inventoryId,summary);
+    const teamId=String(inventoryItem.teamId||latest?.teamId||'');
+    const status=summary.status;
+    const verdict=summary.verdict||'Unknown';
     const key=teamId+'|'+status+'|'+verdict;
-    const item=groupMap.get(key)||{teamId,teamName:teamById.get(teamId)||'Unassigned',status,verdict,componentKeys:new Set()};
+    const item=groupMap.get(key)||{teamId,teamName:teamById.get(teamId)||'Unassigned',status,verdict,componentKeys:new Set(),actionRequiredCount:0,cveCount:0,actionableCveCount:0,verifiedPatchedCveCount:0};
     item.componentKeys.add('inventory:'+inventoryId);
+    item.actionRequiredCount+=summary.actionRequiredCount;
+    item.cveCount+=summary.cveCount;
+    item.actionableCveCount+=summary.actionableCount;
+    item.verifiedPatchedCveCount+=Number(summary.statusCounts?.['Verified Patched']||0);
     groupMap.set(key,item);
    }
    const teamStatusSummary=[...groupMap.values()].map(({componentKeys,...item})=>({
@@ -789,6 +831,22 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
    })).sort((left,right)=>
     left.teamName.localeCompare(right.teamName)||left.status.localeCompare(right.status)||left.verdict.localeCompare(right.verdict)
    );
+
+   // Attach the full component-level aggregate to each recent CVE row.
+   // The recent-findings payload is intentionally bounded, but its component
+   // status/count must still reflect every CVE linked to that inventory item.
+   recentResults=recentResults.map(row=>{
+    const summary=componentRemediationSummaryByInventory.get(String(row.inventoryItemId||''));
+    return summary?{...row,componentRemediationSummary:summary}:row;
+   });
+
+   const cveStatusCounts=new Map();
+   currentInventoryResults.forEach(row=>{
+    const status=String(row.status||'Open').trim()||'Open';
+    cveStatusCounts.set(status,(cveStatusCounts.get(status)||0)+1);
+   });
+   const cveStatusSummary=[...cveStatusCounts.entries()].map(([status,count])=>({status,count}))
+    .sort((left,right)=>right.count-left.count||left.status.localeCompare(right.status));
 
    const rules=dashboard.priorityRules||{};
    const isKev=row=>row?.kev===true||['yes','true','1'].includes(String(row?.kev||'').toLowerCase());
@@ -902,13 +960,31 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
      advisories:advisories.length,
      critical:advisories.filter(row=>String(row.severity||'').toLowerCase()==='critical'||String(row.priority||'').toLowerCase()==='critical'||(numeric(row.cvss)&&Number(row.cvss)>=9)).length,
      inventoryComponents:Number(inventory.length+onPremInventory.length),
-     impacted:uniqueComponentCount(results.filter(row=>String(row.verdict||'').toUpperCase()==='IMPACTED')),
-     needsReview:uniqueComponentCount(results.filter(row=>['LIKELY IMPACTED','VERIFY MATCH'].includes(String(row.verdict||'').toUpperCase()))),
-     verifiedPatched:uniqueComponentCount(results.filter(row=>String(row.status||'').toLowerCase()==='verified patched')),
-     awaitingVerification:uniqueComponentCount(results.filter(row=>['patch applied','validation pending'].includes(String(row.status||'').toLowerCase()))),
+     // Security posture KPIs are component-level and use the complete CVE set.
+     // A component is only Verified Patched when every linked CVE is Verified Patched;
+     // one patched CVE must not mask another unresolved CVE on the same component.
+     impacted:new Set([...findingsByInventory].filter(([,componentFindings])=>
+      componentFindings.some(row=>String(row.verdict||'').toUpperCase()==='IMPACTED'&&
+       !['verified patched','not affected','accepted risk','false positive','n/a','closed'].includes(String(row.status||'Open').trim().toLowerCase()))
+     ).map(([inventoryId])=>'inventory:'+inventoryId)).size,
+     needsReview:new Set([...findingsByInventory].filter(([,componentFindings])=>
+      componentFindings.some(row=>['LIKELY IMPACTED','VERIFY MATCH'].includes(String(row.verdict||'').toUpperCase())&&
+       !['verified patched','not affected','accepted risk','false positive','n/a','closed'].includes(String(row.status||'Open').trim().toLowerCase()))
+     ).map(([inventoryId])=>'inventory:'+inventoryId)).size,
+     verifiedPatched:new Set([...findingsByInventory].filter(([,componentFindings])=>
+      componentFindings.length>0&&componentFindings.every(row=>String(row.status||'').trim().toLowerCase()==='verified patched')
+     ).map(([inventoryId])=>'inventory:'+inventoryId)).size,
+     awaitingVerification:new Set([...findingsByInventory].filter(([,componentFindings])=>
+      componentFindings.some(row=>['patch applied','validation pending'].includes(String(row.status||'').trim().toLowerCase()))
+     ).map(([inventoryId])=>'inventory:'+inventoryId)).size,
      // Count only N/A findings linked to inventory records that still exist.
      // Historical/orphaned results remain available in Impact Results but do not
      // inflate the current-inventory dashboard KPI.
+     totalCves:currentInventoryResults.length,
+     impactedCves:currentInventoryResults.filter(row=>String(row.verdict||'').toUpperCase()==='IMPACTED').length,
+     needsReviewCves:currentInventoryResults.filter(row=>['LIKELY IMPACTED','VERIFY MATCH'].includes(String(row.verdict||'').toUpperCase())).length,
+     actionRequiredCves:currentInventoryResults.filter(row=>pendingCveStatuses.has(String(row.status||'Open').trim().toLowerCase())||(['IMPACTED','LIKELY IMPACTED','VERIFY MATCH'].includes(String(row.verdict||'').toUpperCase())&&!terminalCveStatuses.has(String(row.status||'Open').trim().toLowerCase()))).length,
+     verifiedPatchedCves:currentInventoryResults.filter(row=>String(row.status||'').trim().toLowerCase()==='verified patched').length,
      naComponents:new Set(results.filter(row=>{
       const inventoryId=String(row.inventoryItemId||'').trim();
       return inventoryId&&currentInventoryIds.has(inventoryId)&&String(row.status||'').trim().toUpperCase()==='N/A';
@@ -916,6 +992,7 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
     },
     teams:teams.map(team=>({id:team.id,name:team.name||'Unassigned'})),
     teamStatusSummary,
+    cveStatusSummary,
     watchlist:highRisk.slice(0,500).map(row=>({
      id:row.id||'',cve:row.cve||row.advisoryId||'',advisoryId:row.advisoryId||'',
      component:row.component||'',product:row.product||'—',cvss:row.cvss??null,
@@ -1035,7 +1112,7 @@ if(r.status==='Patch Applied'&&inventoryReportVersion){
  r.inventoryVersion=inventoryReportVersion;
  r.inventoryVersionUpdatedAt=inventoryTarget.versionUpdatedAt||inventoryVersionUpdateAt;
 }
-r.remediationUpdatedBy=String((typeof a!=='undefined'&&a&&a.user&&(a.user.displayName||a.user.username||a.user.email||a.user.id))||'Authenticated application user');r.remediationUpdatedById=String((typeof a!=='undefined'&&a&&a.user&&a.user.id)||'');r.remediationUpdatedAt=new Date().toISOString();r.patchReportedBy=r.patchReportedBy||r.remediationUpdatedBy;for(const event of db.auditLog||[])if(event.resultId===r.id&&event.event==='Product Inventory version updated'&&event.changedBy==='Assigned owning team')event.changedBy=r.remediationUpdatedBy;const remediationLastStatusEvent=(db.auditLog||[]).filter(x=>x.resultId===r.id&&x.status).sort((x,y)=>Date.parse(y.changedAt||0)-Date.parse(x.changedAt||0))[0],remediationPriorStatus=remediationLastStatusEvent?.status||'Open';if(remediationPriorStatus!==String(r.status||'')){const remediationEventName=r.status==='Acknowledged'?'Acknowledged':r.status==='Verified Patched'?'Patch verified':remediationPriorStatus==='Verified Patched'&&r.status==='Open'?'Finding reopened':'Status updated';appendRemediationAudit(r,remediationEventName,{previousStatus:remediationPriorStatus,status:r.status,changedBy:r.remediationUpdatedBy,changedById:r.remediationUpdatedById,comment:r.notes||'',reason:r.status==='Acknowledged'?'The assigned owner acknowledged the finding.':''});if(r.status==='Acknowledged')r.acknowledgedAt=r.remediationUpdatedAt;if(['Verified Patched','Not Affected','Accepted risk','False positive','N/A'].includes(String(r.status||''))&&!['Verified Patched','Not Affected','Accepted risk','False positive','N/A'].includes(String(remediationPriorStatus||'')))appendRemediationAudit(r,'Finding closed',{previousStatus:remediationPriorStatus,status:r.status,changedBy:r.remediationUpdatedBy,changedById:r.remediationUpdatedById,comment:r.notes||'',reason:r.status==='Verified Patched'?'The latest inventory/CVE verification confirmed the patch.':'The finding moved to a terminal remediation status.'});if(['Verified Patched','Not Affected','Accepted risk','False positive','N/A'].includes(String(remediationPriorStatus||''))&&!['Verified Patched','Not Affected','Accepted risk','False positive','N/A'].includes(String(r.status||''))&&!(remediationPriorStatus==='Verified Patched'&&r.status==='Open'))appendRemediationAudit(r,'Finding reopened',{previousStatus:remediationPriorStatus,status:r.status,changedBy:r.remediationUpdatedBy,changedById:r.remediationUpdatedById,comment:r.notes||'',reason:'The finding was moved from a terminal state back into active remediation.'});}const remediationLastPatchEvent=(db.auditLog||[]).filter(x=>x.resultId===r.id&&x.event==='Patch details submitted').sort((x,y)=>Date.parse(y.changedAt||0)-Date.parse(x.changedAt||0))[0];if((r.patchedVersion&&String(remediationLastPatchEvent?.patchedVersion||'')!==String(r.patchedVersion))||(r.status==='Patch Applied'&&remediationPriorStatus!=='Patch Applied'))appendRemediationAudit(r,'Patch details submitted',{patchedVersion:r.patchedVersion||'',previousStatus:remediationPriorStatus,status:r.status,changedBy:r.remediationUpdatedBy,changedById:r.remediationUpdatedById,comment:r.notes||'',reason:'The owning team submitted remediation details.'});const remediationLastNoteEvent=(db.auditLog||[]).find(x=>x.resultId===r.id&&x.event==='Remediation update saved');if(r.notes&&remediationLastNoteEvent?.comment!==r.notes)appendRemediationAudit(r,'Remediation update saved',{status:r.status,changedBy:r.remediationUpdatedBy,changedById:r.remediationUpdatedById,comment:r.notes});saveDb();const persisted=read(DB,null);if(!persisted||!Array.isArray(persisted.results)||!persisted.results.some(x=>x.id===r.id&&x.status===r.status&&x.notes===r.notes&&x.patchedVersion===r.patchedVersion))return send(res,500,{error:'Remediation update could not be confirmed on disk. Please retry.'});return send(res,200,{ok:true,updatedAt:db.updatedAt,result:{...r}})}
+r.remediationUpdatedBy=String((typeof a!=='undefined'&&a&&a.user&&(a.user.displayName||a.user.username||a.user.email||a.user.id))||'Authenticated application user');r.remediationUpdatedById=String((typeof a!=='undefined'&&a&&a.user&&a.user.id)||'');r.remediationUpdatedAt=new Date().toISOString();r.patchReportedBy=r.patchReportedBy||r.remediationUpdatedBy;for(const event of db.auditLog||[])if(event.resultId===r.id&&event.event==='Product Inventory version updated'&&event.changedBy==='Assigned owning team')event.changedBy=r.remediationUpdatedBy;const remediationLastStatusEvent=(db.auditLog||[]).filter(x=>x.resultId===r.id&&x.status).sort((x,y)=>Date.parse(y.changedAt||0)-Date.parse(x.changedAt||0))[0],remediationPriorStatus=remediationLastStatusEvent?.status||'Open';if(remediationPriorStatus!==String(r.status||'')){const remediationEventName=r.status==='Acknowledged'?'Acknowledged':r.status==='Verified Patched'?'Patch verified':remediationPriorStatus==='Verified Patched'&&r.status==='Open'?'Finding reopened':'Status updated';appendRemediationAudit(r,remediationEventName,{previousStatus:remediationPriorStatus,status:r.status,changedBy:r.remediationUpdatedBy,changedById:r.remediationUpdatedById,comment:r.notes||'',reason:r.status==='Acknowledged'?'The assigned owner acknowledged the finding.':''});if(r.status==='Acknowledged')r.acknowledgedAt=r.remediationUpdatedAt;if(['Verified Patched','Not Affected','Accepted risk','False positive','N/A'].includes(String(r.status||''))&&!['Verified Patched','Not Affected','Accepted risk','False positive','N/A'].includes(String(remediationPriorStatus||'')))appendRemediationAudit(r,'Finding closed',{previousStatus:remediationPriorStatus,status:r.status,changedBy:r.remediationUpdatedBy,changedById:r.remediationUpdatedById,comment:r.notes||'',reason:r.status==='Verified Patched'?'The latest inventory/CVE verification confirmed the patch.':'The finding moved to a terminal remediation status.'});if(['Verified Patched','Not Affected','Accepted risk','False positive','N/A'].includes(String(remediationPriorStatus||''))&&!['Verified Patched','Not Affected','Accepted risk','False positive','N/A'].includes(String(r.status||''))&&!(remediationPriorStatus==='Verified Patched'&&r.status==='Open'))appendRemediationAudit(r,'Finding reopened',{previousStatus:remediationPriorStatus,status:r.status,changedBy:r.remediationUpdatedBy,changedById:r.remediationUpdatedById,comment:r.notes||'',reason:'The finding was moved from a terminal state back into active remediation.'});}const remediationLastPatchEvent=(db.auditLog||[]).filter(x=>x.resultId===r.id&&x.event==='Patch details submitted').sort((x,y)=>Date.parse(y.changedAt||0)-Date.parse(x.changedAt||0))[0];if((r.patchedVersion&&String(remediationLastPatchEvent?.patchedVersion||'')!==String(r.patchedVersion))||(r.status==='Patch Applied'&&remediationPriorStatus!=='Patch Applied'))appendRemediationAudit(r,'Patch details submitted',{patchedVersion:r.patchedVersion||'',previousStatus:remediationPriorStatus,status:r.status,changedBy:r.remediationUpdatedBy,changedById:r.remediationUpdatedById,comment:r.notes||'',reason:'The owning team submitted remediation details.'});const remediationLastNoteEvent=(db.auditLog||[]).find(x=>x.resultId===r.id&&x.event==='Remediation update saved');if(r.notes&&remediationLastNoteEvent?.comment!==r.notes)appendRemediationAudit(r,'Remediation update saved',{status:r.status,changedBy:r.remediationUpdatedBy,changedById:r.remediationUpdatedById,comment:r.notes});db.results=prioritizeCriticalCveAssignments(db.results,{isActionableVerdict});saveDb();const persisted=read(DB,null);if(!persisted||!Array.isArray(persisted.results)||!persisted.results.some(x=>x.id===r.id&&x.status===r.status&&x.notes===r.notes&&x.patchedVersion===r.patchedVersion))return send(res,500,{error:'Remediation update could not be confirmed on disk. Please retry.'});return send(res,200,{ok:true,updatedAt:db.updatedAt,result:{...r}})}
   if(req.method==='GET'&&u.pathname==='/api/remediation/history'){
    const resultId=String(u.searchParams.get('resultId')||'').trim();
    if(!resultId)return send(res,400,{error:'Finding ID is required.'});
