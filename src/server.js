@@ -657,7 +657,9 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
     (!queryOptions.dateFrom||String(row.publishedDate||row.reportedDate||'').slice(0,10)>=queryOptions.dateFrom)&&
     (!queryOptions.dateTo||String(row.publishedDate||row.reportedDate||'').slice(0,10)<=queryOptions.dateTo)
    );
-   const prioritized=prioritizeComponentRemediation(filtered,{isActionableVerdict});
+   const prioritized=prioritizeComponentRemediation(scopedResults,{isActionableVerdict});
+   const filteredIds=new Set(filtered.map(row=>String(row.id||row.trackingKey||'')));
+   const priorityByFindingId=new Map(prioritized.map(row=>[String(row.id||row.trackingKey||''),row]));
    const page=Math.max(1,queryOptions.page),pageSize=Math.min(200,Math.max(1,queryOptions.pageSize));
    const dateValue=row=>Date.parse(row?.reportedDate||row?.publishedDate||row?.identifiedAt||'')||0;
    if(view==='component'){
@@ -675,11 +677,12 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
      return {...primary,componentRemediationSummary:summary,componentCveCount:ordered.length,isComponentGroup:ordered.length>1,
       primaryRemediationCve:primary?.cve||primary?.advisoryId||'',componentFindingIds:ordered.map(row=>row.id).filter(Boolean),
       componentBackgroundFindings:ordered.filter(row=>row.id!==primary?.id).map(row=>({id:row.id,cve:row.cve||row.advisoryId||'',reportedDate:row.reportedDate||row.publishedDate||'',status:row.status||'Open',priority:row.priority||'Unrated'}))};
-    }).sort((a,b)=>dateValue(b)-dateValue(a));
+    }).filter(group=>group.componentFindingIds.some(id=>filteredIds.has(String(id)))||filteredIds.has(String(group.id||''))).sort((a,b)=>dateValue(b)-dateValue(a));
     const items=componentRows.slice((page-1)*pageSize,page*pageSize);
     return send(res,200,{items,total:componentRows.length,totalFindings:filtered.length,page,pageSize,view,updatedAt:db.updatedAt||null});
    }
-   const sorted=['status','published_date','assignment_priority'].includes(queryOptions.sort)?[...prioritized].sort((left,right)=>{
+   const individualRows=filtered.map(row=>priorityByFindingId.get(String(row.id||row.trackingKey||''))||row);
+   const sorted=['status','published_date','assignment_priority'].includes(queryOptions.sort)?[...individualRows].sort((left,right)=>{
     if(queryOptions.sort==='assignment_priority'){
      const priorityComparison=Number(left.isPrimaryCriticalAssignment===true)-Number(right.isPrimaryCriticalAssignment===true);
      if(priorityComparison)return queryOptions.direction==='asc'?priorityComparison:-priorityComparison;
@@ -693,7 +696,7 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
     const normalizeStatus=value=>['Patched','Validation Pending'].includes(String(value||''))?'Patch Applied':String(value||'Open');
     const comparison=normalizeStatus(left.status).localeCompare(normalizeStatus(right.status),undefined,{sensitivity:'base'});
     return queryOptions.direction==='asc'?comparison:-comparison;
-   }):prioritized;
+   }):individualRows;
    const items=sorted.slice((page-1)*pageSize,page*pageSize);
    return send(res,200,{items,total:filtered.length,page,pageSize,view,totalFindings:filtered.length,updatedAt:db.updatedAt||null});
   }
