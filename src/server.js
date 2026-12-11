@@ -634,7 +634,8 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
     sort:String(u.searchParams.get('sort')||'updated_at'),
     direction:String(u.searchParams.get('direction')||'desc'),
     dateFrom:String(u.searchParams.get('dateFrom')||''),
-    dateTo:String(u.searchParams.get('dateTo')||'')
+    dateTo:String(u.searchParams.get('dateTo')||''),
+    includeHistory:u.searchParams.get('includeHistory')==='true'
    };
    const view=String(u.searchParams.get('view')||'component')==='individual'?'individual':'component';
    let scopedResults;
@@ -656,7 +657,8 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
     (!queryOptions.status||String(row.status||'Open')===queryOptions.status)&&
     (!queryOptions.search||[row.cve,row.component,row.product,row.matched].join(' ').toLowerCase().includes(queryOptions.search.toLowerCase()))&&
     (!queryOptions.dateFrom||String(row.publishedDate||row.reportedDate||'').slice(0,10)>=queryOptions.dateFrom)&&
-    (!queryOptions.dateTo||String(row.publishedDate||row.reportedDate||'').slice(0,10)<=queryOptions.dateTo)
+    (!queryOptions.dateTo||String(row.publishedDate||row.reportedDate||'').slice(0,10)<=queryOptions.dateTo)&&
+    (queryOptions.includeHistory||row.monitoringWindowState!=='Historical')
    );
    const prioritized=prioritizeComponentRemediation(scopedResults,{isActionableVerdict});
    const filteredIds=new Set(filtered.map(row=>String(row.id||row.trackingKey||'')));
