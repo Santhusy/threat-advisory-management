@@ -87,7 +87,8 @@ function groupFindingsByComponent(rows) {
       (Date.parse(b.remediationUpdatedAt || b.updatedAt || b.identifiedAt || "") || 0) -
       (Date.parse(a.remediationUpdatedAt || a.updatedAt || a.identifiedAt || "") || 0)
     )[0] || ordered[0];
-    return { ...group, rows: ordered, latest: ordered[0], latestUpdated, cveCount: ordered.length, remediationSummary: summarizeComponentRemediation(ordered) };
+    const remediationSummary = ordered.find(row => row.componentRemediationSummary)?.componentRemediationSummary || summarizeComponentRemediation(ordered);
+    return { ...group, rows: ordered, latest: ordered[0], latestUpdated, cveCount: ordered.length, remediationSummary };
   }).sort((a, b) => (Date.parse(b.latest?.publishedDate || b.latest?.reportedDate || "") || 0) - (Date.parse(a.latest?.publishedDate || a.latest?.reportedDate || "") || 0));
 }
 
@@ -705,7 +706,7 @@ function DashboardPage({ user, onNavigate }) {
     !latestStatusFilter || group.remediationSummary.status === latestStatusFilter ||
     group.rows.some(row => String(row.status || "Open") === latestStatusFilter)
   );
-  const visibleLatestFindingCount = latestComponentGroups.reduce((total, group) => total + group.cveCount, 0);
+  const visibleLatestFindingCount = latestComponentGroups.reduce((total, group) => total + (group.remediationSummary.cveCount || group.cveCount), 0);
   const metric = value => Number(value || 0).toLocaleString();
   const teamName = id => teams.find(team => String(team.id) === String(id || ""))?.name || "Unassigned";
   const watchFrom = filteredWatchRows.length ? safePage * watchPageSize + 1 : 0;
@@ -827,7 +828,7 @@ function DashboardPage({ user, onNavigate }) {
               return <Fragment key={row.id}>
                 <tr><td><button className="legacy-link-button" type="button" onClick={() => onNavigate("results")}>{row.cve || row.advisoryId || "—"}</button></td>
                   <td><strong>{row.component || "—"}</strong>
-                    {group.cveCount > 1 && <details className="component-cve-expander"><summary>{group.cveCount} associated CVEs</summary><ul>
+                    {componentStatus.cveCount > 1 && <details className="component-cve-expander"><summary>{componentStatus.cveCount} associated CVEs</summary>{group.rows.length < componentStatus.cveCount && <small>Showing {group.rows.length} recent CVEs here; the aggregate includes all {componentStatus.cveCount} findings.</small>}<ul>
                       {group.rows.map(item => <li key={item.id}><span>{item.cve || item.advisoryId || "Advisory"} · {item.publishedDate || item.reportedDate ? formatDate(item.publishedDate || item.reportedDate).split(",")[0] : "date unavailable"} · {item.severity || "Unrated"}</span><small>{item.status || "Open"} · {item.verdict || "Unknown"}</small></li>)}
                     </ul></details>}
                   </td><td>{row.product || "—"}</td><td>{row.publishedDate || row.reportedDate ? formatDate(row.publishedDate || row.reportedDate).split(",")[0] : "—"}</td><td>{row.severity || "—"}</td><td><StatusPill value={row.verdict} /></td><td>{row.teamName || teamName(row.teamId)}</td>
