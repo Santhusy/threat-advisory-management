@@ -13,6 +13,7 @@ function summarizeComponentRemediation(rows = []) {
   const statusCounts = {};
   let actionRequiredCount = 0;
   let actionableCount = 0;
+  const activeActionableVerdicts = new Set();
 
   for (const row of findings) {
     const status = String(row?.status || 'Open').trim() || 'Open';
@@ -20,9 +21,9 @@ function summarizeComponentRemediation(rows = []) {
     statusCounts[status] = (statusCounts[status] || 0) + 1;
     const actionable = ACTIONABLE_VERDICTS.has(String(row?.verdict || '').trim().toUpperCase());
     if (actionable) actionableCount += 1;
-    if (PENDING_STATUSES.has(statusKey) ||
-        (actionable && !TERMINAL_STATUSES.has(statusKey))) {
+    if (PENDING_STATUSES.has(statusKey) || (actionable && !TERMINAL_STATUSES.has(statusKey))) {
       actionRequiredCount += 1;
+      if (actionable) activeActionableVerdicts.add(String(row?.verdict || '').trim().toUpperCase());
     }
   }
 
@@ -43,7 +44,7 @@ function summarizeComponentRemediation(rows = []) {
     .join(' · ');
 
   const verdictOrder = ['IMPACTED', 'LIKELY IMPACTED', 'VERIFY MATCH'];
-  const verdict = verdictOrder.find(value =>
+  const verdict = verdictOrder.find(value => activeActionableVerdicts.has(value)) || verdictOrder.find(value =>
     findings.some(row => String(row?.verdict || '').trim().toUpperCase() === value)
   ) || String(findings[0]?.verdict || 'Unknown');
 
