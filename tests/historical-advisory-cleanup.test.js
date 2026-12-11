@@ -59,11 +59,13 @@ test('cleanup requires Super Admin authorization and explicit confirmation', asy
   let response;
   await handleHistoricalAdvisoryCleanupRoute({
     req: { method: 'POST' }, res: {}, u: { pathname: '/api/admin/advisory-cleanup/delete' },
-    a: { user: { role: 'admin' } },
+    a: { user: { role: 'superadmin' } },
     body: async () => ({ dateFrom: '2025-01-01', dateTo: '2025-01-31', confirmation: '' }),
     send: (_res, status, payload) => { response = { status, payload }; },
     requireRole: (_a, _res, roles) => roles.includes('superadmin'),
     db, saveDb: () => {}, crypto: { randomUUID: () => 'unused' }
   });
-  assert.equal(response, undefined);
+  assert.equal(response.status, 400);
+  assert.match(response.payload.error, /Type DELETE/);
+  assert.equal(db.advisories.length, 0);
 });
