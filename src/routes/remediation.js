@@ -42,8 +42,7 @@ async function handleRemediationNotificationRoutes(deps) {
   const {
     req, res, u, a, send, requireRole, body, assignedNotifications,
     getImpactNotificationSettings, smtpIsConfigured, getDb, getUsers, getTeams,
-    saveDb, processImpactEmailOutbox, queueImpactEmailForUser,
-    baselineImpactFindings, getImpactBaselineStatus, crypto
+    saveDb, processImpactEmailOutbox, queueImpactEmailForUser, crypto
   } = deps;
 
   if (req.method === 'GET' && u.pathname === '/api/notifications') {
@@ -77,20 +76,6 @@ async function handleRemediationNotificationRoutes(deps) {
     return true;
   }
 
-  if (req.method === 'GET' && u.pathname === '/api/admin/impact-baseline') {
-    if (!requireRole(a, res, ['admin'])) return true;
-    send(res, 200, { baseline: getImpactBaselineStatus() });
-    return true;
-  }
-
-  if (req.method === 'POST' && u.pathname === '/api/admin/impact-baseline') {
-    if (!requireRole(a, res, ['admin'])) return true;
-    const result = baselineImpactFindings(a.user?.displayName || a.user?.username || a.user?.id || 'Admin');
-    saveDb();
-    send(res, 200, { ok: true, baseline: result });
-    return true;
-  }
-
   if (req.method === 'GET' && u.pathname === '/api/admin/impact-email-settings') {
     if (!requireRole(a, res, ['admin'])) return true;
     send(res, 200, {
@@ -109,10 +94,6 @@ async function handleRemediationNotificationRoutes(deps) {
       return true;
     }
     const wasEnabled = cfg.enabled;
-    const db = getDb();
-    if (b.enabled && !wasEnabled && !db.impactBaseline?.completedAt) {
-      baselineImpactFindings(a.user?.displayName || a.user?.username || a.user?.id || 'Admin');
-    }
     cfg.enabled = b.enabled;
     if (wasEnabled && !cfg.enabled) {
       const db = getDb();
@@ -127,6 +108,7 @@ async function handleRemediationNotificationRoutes(deps) {
         }
       }
     }
+    const db = getDb();
     db.impactNotificationSettings = cfg;
     saveDb();
     processImpactEmailOutbox().catch(() => {});
