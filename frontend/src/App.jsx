@@ -48,7 +48,7 @@ function componentFindingKey(row) {
   const deployment = String(row?.deployment || row?.scope || "").trim().toLowerCase();
   if (productId || component || team || deployment) return "component:" + [productId, component, team, deployment].join("|");
   // Incomplete API rows must not collapse into one artificial component.
-  return "finding:" + String(row?.id || row?.cve || row?.advisoryId || Math.random());
+  return "finding:" + String(row?.id || row?.cve || row?.advisoryId || JSON.stringify(row));
 }
 
 function summarizeComponentRemediation(rows) {
