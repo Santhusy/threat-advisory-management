@@ -27,6 +27,15 @@ test('a newly affected CVE joins an existing active cycle', () => {
   assert.equal(second.remediationCycleId, first.remediationCycleId);
 });
 
+test('all unresolved CVEs are consolidated under one active component work item', () => {
+  const rows = [
+    row('one', { remediationCycleId: 'RC-OLD-A' }),
+    row('two', { remediationCycleId: 'RC-OLD-B' })
+  ];
+  assignComponentRemediationCycles(rows, { trackKeyFor: componentTrackKey });
+  assert.equal(rows[0].remediationCycleId, rows[1].remediationCycleId);
+});
+
 test('a new CVE starts a fresh cycle after all prior cycle findings are terminal', () => {
   const old = row('old', { remediationCycleId: 'RC-OLD', remediationCycleStatus: 'Active', status: 'Verified Patched' });
   const fresh = row('fresh', { reportedDate: '2026-12-11' });
