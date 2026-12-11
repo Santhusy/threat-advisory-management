@@ -1097,16 +1097,36 @@ function ImpactResultsPage({ user }) {
       setError("Enter the patched version before submitting this remediation status.");
       return;
     }
+    const cycleFindingIds = row.isComponentView && row.remediationCycleId && Array.isArray(row.activeCycleFindingIds)
+      ? [...new Set(row.activeCycleFindingIds.map(String).filter(Boolean))]
+      : [];
+    const targetIds = cycleFindingIds.length ? cycleFindingIds : [String(row.statusFindingId || row.id)];
     setBusyRowId(row.id);
     setError("");
     setNotice("");
     try {
-      await api("/api/result", { method: "POST", body: {
-        id: row.statusFindingId || row.id, status: draft.status, notes: draft.notes, patchedVersion: draft.patchedVersion
-      }});
-      setNotice("Finding updated. Remediation history and the dashboard have been refreshed.");
+      const failures = [];
+      for (const findingId of targetIds) {
+        try {
+          await api("/api/result", { method: "POST", body: {
+            id: findingId, status: draft.status, notes: draft.notes, patchedVersion: draft.patchedVersion
+          }});
+        } catch (requestError) {
+          failures.push({ id: findingId, message: shortError(requestError) });
+        }
+      }
       setDrafts(current => { const next = { ...current }; delete next[row.id]; return next; });
       setRefreshKey(value => value + 1);
+      if (failures.length) {
+        setError(targetIds.length === 1
+          ? failures[0].message
+          : failures.length + " of " + targetIds.length + " CVEs could not be updated. Successful CVE updates were saved; unresolved CVEs remain open. " + failures.map(item => item.message).slice(0, 2).join(" "));
+        setNotice((targetIds.length - failures.length) + " of " + targetIds.length + " CVEs updated in remediation cycle " + (row.remediationCycleId || "") + ".");
+      } else {
+        setNotice(targetIds.length > 1
+          ? "Component remediation cycle updated: " + targetIds.length + " linked CVEs processed. Each CVE retains independent patch verification and audit history."
+          : "Finding updated. Remediation history and the dashboard have been refreshed.");
+      }
     } catch (requestError) { setError(shortError(requestError)); }
     finally { setBusyRowId(""); }
   }
