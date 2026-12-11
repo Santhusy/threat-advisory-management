@@ -1,6 +1,7 @@
 'use strict';
 
 const { prioritizeCriticalCveAssignments } = require('./critical-cve-assignment-priority');
+const { prioritizeComponentRemediation } = require('./component-remediation-queue');
 
 /* Cached identity index for targeted component backfills. */
 const EVENT_LOOP_BATCH_SIZE = 250;
@@ -282,6 +283,7 @@ out.push(result);
  // both full and targeted scans. Older unresolved CVEs remain in the queue;
  // only the newest unresolved Critical CVE per inventory/deployment track is primary.
  db.results=prioritizeCriticalCveAssignments(db.results,{isActionableVerdict});
+ db.results=prioritizeComponentRemediation(db.results,{isActionableVerdict});
  saveDb();
  if(typeof flushPersistence==='function')await flushPersistence();
  processImpactEmailOutbox().catch(()=>{});return out;
