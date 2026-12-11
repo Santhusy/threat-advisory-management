@@ -14,7 +14,8 @@ const NAV_ITEMS = [
   { id: "priority", label: "Risk Prioritization", icon: "⚑", admin: true },
   { id: "teams", label: "Team Management", icon: "◫", admin: true },
   { id: "reports", label: "Reports", icon: "▥" },
-  { id: "configurations", label: "Configurations", icon: "⚙", superAdmin: true }
+  { id: "configurations", label: "Configurations", icon: "⚙", superAdmin: true },
+  { id: "advisory-cleanup", label: "Historical Advisory Cleanup", icon: "⌫", superAdmin: true }
 ];
 
 const EMPTY_SUMMARY = {
