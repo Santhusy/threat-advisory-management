@@ -70,7 +70,8 @@ function groupFindingsByComponent(rows) {
       (Date.parse(a.remediationUpdatedAt || a.updatedAt || a.identifiedAt || "") || 0)
     )[0] || ordered[0];
     const primaryCritical = ordered.find(row => row.isPrimaryCriticalAssignment === true);
-    return { ...group, rows: ordered, latest: primaryCritical || ordered[0], primaryCritical, latestUpdated, cveCount: ordered.length, remediationSummary: summarizeComponentRemediation(ordered) };
+    const remediationSummary = ordered.find(row => row.componentRemediationSummary)?.componentRemediationSummary || summarizeComponentRemediation(ordered);
+    return { ...group, rows: ordered, latest: primaryCritical || ordered[0], primaryCritical, latestUpdated, cveCount: remediationSummary.cveCount || ordered.length, remediationSummary };
   }).sort((a, b) => (Date.parse(b.latest?.publishedDate || b.latest?.reportedDate || "") || 0) - (Date.parse(a.latest?.publishedDate || a.latest?.reportedDate || "") || 0));
 }
 
