@@ -23,7 +23,12 @@ const EMPTY_SUMMARY = {
   inventoryComponents: 0,
   impacted: 0,
   needsReview: 0,
-  verifiedPatched: 0
+  verifiedPatched: 0,
+  totalCves: 0,
+  impactedCves: 0,
+  needsReviewCves: 0,
+  actionRequiredCves: 0,
+  verifiedPatchedCves: 0
 };
 
 const SESSION_IDLE_TIMEOUT_MS = 5 * 60 * 1000;
@@ -632,8 +637,12 @@ function DashboardPage({ user, onNavigate }) {
   const byTeam = new Map();
   rows.forEach(row => {
     const key = String(row.teamId || "unassigned");
-    const item = byTeam.get(key) || { teamId: row.teamId || "", teamName: row.teamName || "Unassigned", flagged: 0, open: 0, patched: 0, total: 0, impacted: 0 };
+    const item = byTeam.get(key) || { teamId: row.teamId || "", teamName: row.teamName || "Unassigned", flagged: 0, open: 0, patched: 0, total: 0, impacted: 0, totalCves: 0, impactedCves: 0, actionRequiredCves: 0, verifiedPatchedCves: 0 };
     item.total += row.count;
+    item.totalCves += Number(row.cveCount || 0);
+    item.impactedCves += Number(row.actionableCveCount || 0);
+    item.actionRequiredCves += Number(row.actionRequiredCount || 0);
+    item.verifiedPatchedCves += Number(row.verifiedPatchedCveCount || 0);
     if (["IMPACTED", "LIKELY IMPACTED", "VERIFY MATCH"].includes(String(row.verdict || "").toUpperCase())) {
       item.flagged += row.count;
       if (!["Verified Patched", "Not Affected", "False positive", "Accepted risk", "N/A"].includes(row.status)) item.open += row.count;
@@ -730,9 +739,13 @@ function DashboardPage({ user, onNavigate }) {
       {loading && !data ? <div className="legacy-kpi-grid">{[1, 2, 3, 4, 5, 6, 7].map(item => <div className="legacy-kpi-card skeleton-card" key={item} />)}</div> : <>
         <div className="legacy-kpi-grid">
           <article className="legacy-kpi-card"><label>Advisories</label><strong>{metric(summary.advisories)}</strong></article>
-          <article className="legacy-kpi-card"><label>Impacted</label><strong className="risk-red">{metric(summary.impacted)}</strong></article>
-          <article className="legacy-kpi-card"><label>Likely / verify</label><strong className="risk-orange">{metric(summary.needsReview)}</strong></article>
-          <article className="legacy-kpi-card"><label>Verified patched</label><strong className="risk-green">{metric(summary.verifiedPatched)}</strong></article>
+          <article className="legacy-kpi-card"><label>Impacted components</label><strong className="risk-red">{metric(summary.impacted)}</strong></article>
+          <article className="legacy-kpi-card"><label>Likely / verify components</label><strong className="risk-orange">{metric(summary.needsReview)}</strong></article>
+          <article className="legacy-kpi-card"><label>Verified patched components</label><strong className="risk-green">{metric(summary.verifiedPatched)}</strong></article>
+          <article className="legacy-kpi-card"><label>Total matched CVEs</label><strong>{metric(summary.totalCves)}</strong></article>
+          <article className="legacy-kpi-card"><label>Impacted CVEs</label><strong className="risk-red">{metric(summary.impactedCves)}</strong></article>
+          <article className="legacy-kpi-card"><label>Action required CVEs</label><strong className="risk-orange">{metric(summary.actionRequiredCves)}</strong></article>
+          <article className="legacy-kpi-card"><label>Verified patched CVEs</label><strong className="risk-green">{metric(summary.verifiedPatchedCves)}</strong></article>
           <article className="legacy-kpi-card"><label>Awaiting verification</label><strong className="risk-orange">{metric(summary.awaitingVerification)}</strong></article>
           <article className="legacy-kpi-card"><label>N/A components</label><strong>{metric(summary.naComponents)}</strong></article>
           <article className="legacy-kpi-card"><label>Inventory items</label><strong>{metric(summary.inventoryComponents)}</strong></article>
@@ -780,8 +793,8 @@ function DashboardPage({ user, onNavigate }) {
             <label>Verdict <select value={verdictFilter} onChange={event => setVerdictFilter(event.target.value)}><option value="">All verdicts</option>{verdictOptions.map(verdict => <option key={verdict}>{verdict}</option>)}</select></label>
             {(teamFilter || statusFilter || verdictFilter) && <button className="legacy-link-button" type="button" onClick={() => { setTeamFilter(""); setStatusFilter(""); setVerdictFilter(""); }}>Clear filters</button>}
           </div>
-          <div className="table-scroll"><table className="legacy-table"><thead><tr><th>Team</th><th>Flagged findings</th><th>Open / in progress</th><th>Verified patched</th><th>Total findings</th></tr></thead><tbody>
-            {teamSummary.map(row => <tr key={row.teamId || "unassigned"}><td><strong>{row.teamName}</strong></td><td>{metric(row.flagged)}</td><td>{metric(row.open)}</td><td>{metric(row.patched)}</td><td>{metric(row.total)}</td></tr>)}
+          <div className="table-scroll"><table className="legacy-table"><thead><tr><th>Team</th><th>Flagged components</th><th>Action required components</th><th>Verified patched components</th><th>Total components</th><th>CVEs: impacted / action required / verified patched</th></tr></thead><tbody>
+            {teamSummary.map(row => <tr key={row.teamId || "unassigned"}><td><strong>{row.teamName}</strong></td><td>{metric(row.flagged)}</td><td>{metric(row.open)}</td><td>{metric(row.patched)}</td><td>{metric(row.total)}</td><td>{metric(row.impactedCves)} / {metric(row.actionRequiredCves)} / {metric(row.verifiedPatchedCves)}</td></tr>)}
           </tbody></table></div>
         </section>
 
