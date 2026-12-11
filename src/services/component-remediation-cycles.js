@@ -41,7 +41,12 @@ function assignComponentRemediationCycles(rows = [], options = {}) {
 
   for (const [trackKey, group] of groups) {
     const active = group.filter(row => isOpenActionable(row, isActionableVerdict));
-    if (!active.length) continue;
+    if (!active.length) {
+      for (const row of group) {
+        if (row.remediationCycleId) row.remediationCycleStatus = 'Closed';
+      }
+      continue;
+    }
 
     const existingCycleIds = [...new Set(active.map(row => String(row.remediationCycleId || '')).filter(Boolean))];
     const cycleId = existingCycleIds[0] || remediationCycleId(
