@@ -108,6 +108,31 @@ async function handleHistoricalAdvisoryCleanupRoute({ req, res, u, a, body, send
   if (!['/api/admin/advisory-cleanup/preview', '/api/admin/advisory-cleanup/delete', '/api/admin/advisory-cleanup/retention-settings'].includes(u.pathname)) return false;
   if (!requireRole(a, res, ['superadmin'])) return true;
 
+  if (u.pathname.endsWith('/retention-settings')) {
+    if (req.method === 'GET') {
+      const config = settings?.advisoryRetention || { enabled: false, retentionDays: 10, nextRunAt: null, lastRunAt: null, lastRunSummary: null };
+      send(res, 200, { config });
+      return true;
+    }
+    if (req.method !== 'POST') { send(res, 405, { error: 'Use GET or POST for this operation.' }); return true; }
+    const submitted = await body(req);
+    const days = Number(submitted.retentionDays);
+    if (![10, 15, 30, 60, 90, 180, 365].includes(days)) {
+      send(res, 400, { error: 'Choose a supported retention period.' });
+      return true;
+    }
+    settings.advisoryRetention = {
+      ...(settings.advisoryRetention || {}),
+      enabled: submitted.enabled === true,
+      retentionDays: days,
+      nextRunAt: submitted.enabled === true ? new Date(Date.now() + 60000).toISOString() : null,
+      updatedAt: new Date().toISOString()
+    };
+    saveSettings();
+    send(res, 200, { ok: true, config: settings.advisoryRetention });
+    return true;
+  }
+
   const payload = req.method === 'GET'
     ? Object.fromEntries(u.searchParams.entries())
     : req.method === 'POST' ? await body(req) : null;
