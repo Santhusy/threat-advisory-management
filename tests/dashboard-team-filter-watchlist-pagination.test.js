@@ -162,7 +162,14 @@ test('Impact Results defaults to component groups and retains individual CVE man
   assert.ok(modules.includes('isComponentGroup: group.cveCount > 1'));
   assert.ok(modules.includes('Group by component'));
   assert.ok(modules.includes('Show individual CVEs'));
-  assert.ok(modules.includes('componentGroups.find(group => group.latest.id === row.id).rows.map(item =>'));
+  assert.ok(modules.includes('[...(componentGroups.find(group => group.latest.id === row.id)?.rows || []), ...(row.componentBackgroundFindings || [])].map(item =>'),
+    'the component expander must include both the grouped CVEs and additional background findings');
+  assert.ok(modules.includes('item.discoveryReviewStatus === "New"'),
+    'newly discovered CVEs must be visibly identified for owner review');
+  assert.ok(modules.includes('markDiscoveryReviewed(item)'),
+    'owners must be able to mark each newly discovered CVE as reviewed');
+  assert.ok(modules.includes('new to review'),
+    'the component expander must show the count of newly discovered CVEs awaiting review');
 });
 
 
