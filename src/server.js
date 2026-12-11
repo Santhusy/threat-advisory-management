@@ -727,9 +727,14 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
    const uniqueComponentCount=rows=>new Set(rows.map(componentKey)).size;
    const currentInventoryIds=new Set([...inventory,...onPremInventory]
     .map(item=>String(item.id||'').trim()).filter(Boolean));
+   const dashboardLifecycleStatuses=new Set(['OPEN','ACKNOWLEDGED','IN PROGRESS','PATCH APPLIED','VALIDATION PENDING','VERIFIED PATCHED','NOT AFFECTED','ACCEPTED RISK','FALSE POSITIVE']);
    const recentResults=[...results].filter(row=>
-    ['IMPACTED','LIKELY IMPACTED','VERIFY MATCH'].includes(String(row.verdict||'').toUpperCase())||row.status==='Verified Patched'
-   ).sort((left,right)=>Date.parse(right.updatedAt||0)-Date.parse(left.updatedAt||0)).slice(0,30).map(row=>{
+    (['IMPACTED','LIKELY IMPACTED','VERIFY MATCH'].includes(String(row.verdict||'').toUpperCase())||
+     dashboardLifecycleStatuses.has(String(row.status||'').trim().toUpperCase()))&&
+    String(row.verdict||'').toUpperCase()!=='INVENTORY REMOVED'
+   ).sort((left,right)=>
+    (Date.parse(right.remediationUpdatedAt||right.updatedAt||0)||0)-(Date.parse(left.remediationUpdatedAt||left.updatedAt||0)||0)
+   ).slice(0,100).map(row=>{
     const cve=String(row.cve||row.advisoryId||'').trim().toUpperCase();
     const component=String(row.component||'').trim().toLowerCase();
     const advisory=advisories.find(item=>
@@ -743,7 +748,7 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
      component:row.component||'',product:row.product||'',severity:row.severity||advisory?.severity||'',
      publishedDate:row.publishedDate||row.reportedDate||advisory?.publishedDate||advisory?.publishedAt||advisory?.reportedDate||'',
      reportedDate:row.reportedDate||row.publishedDate||advisory?.reportedDate||advisory?.publishedDate||advisory?.publishedAt||'',
-     verdict:row.verdict||'',status:row.status||'Open',updatedAt:row.updatedAt||'',teamId:row.teamId||'',
+     verdict:row.verdict||'',status:row.status||'Open',updatedAt:row.updatedAt||'',remediationUpdatedAt:row.remediationUpdatedAt||row.updatedAt||'',remediationUpdatedBy:row.remediationUpdatedBy||'',assignedTo:row.assignedTo||'',teamId:row.teamId||'',
      teamName:teamById.get(String(row.teamId||''))||'Unassigned',notes:row.notes||''
     };
    });
