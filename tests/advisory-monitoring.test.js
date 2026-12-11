@@ -47,3 +47,8 @@ test('late ingestion does not turn an old published CVE into a new finding', () 
     firstSeenAt: '2026-12-12T00:00:00Z'
   }, item), false);
 });
+
+test('advisories without any publication or first-seen date remain eligible for review', () => {
+  const item = { monitoringStartedAt: '2026-12-11T00:00:00Z' };
+  assert.equal(isAdvisoryInMonitoringWindow({ cve: 'CVE-2026-9999' }, item), true);
+});
