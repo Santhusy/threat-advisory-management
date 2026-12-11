@@ -734,13 +734,14 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
    const currentInventoryIds=new Set([...inventory,...onPremInventory]
     .map(item=>String(item.id||'').trim()).filter(Boolean));
    const dashboardLifecycleStatuses=new Set(['OPEN','ACKNOWLEDGED','IN PROGRESS','PATCH APPLIED','VALIDATION PENDING','VERIFIED PATCHED','NOT AFFECTED','ACCEPTED RISK','FALSE POSITIVE']);
+   const resultActivityAt=row=>Math.max(0,...[
+    row.remediationUpdatedAt,row.identifiedAt,row.updatedAt,row.publishedDate,row.reportedDate,row.lastSeenAt
+   ].map(value=>Date.parse(value||'')||0));
    const recentResults=[...results].filter(row=>
     (['IMPACTED','LIKELY IMPACTED','VERIFY MATCH'].includes(String(row.verdict||'').toUpperCase())||
      dashboardLifecycleStatuses.has(String(row.status||'').trim().toUpperCase()))&&
     String(row.verdict||'').toUpperCase()!=='INVENTORY REMOVED'
-   ).sort((left,right)=>
-    (Date.parse(right.remediationUpdatedAt||right.identifiedAt||right.updatedAt||right.publishedDate||right.reportedDate||right.lastSeenAt||0)||0)-
-    (Date.parse(left.remediationUpdatedAt||left.identifiedAt||left.updatedAt||left.publishedDate||left.reportedDate||left.lastSeenAt||0)||0)
+   ).sort((left,right)=>resultActivityAt(right)-resultActivityAt(left)
    ).slice(0,100).map(row=>{
     const cve=String(row.cve||row.advisoryId||'').trim().toUpperCase();
     const component=String(row.component||'').trim().toLowerCase();
