@@ -108,6 +108,29 @@ test('repeated scans upsert one finding per inventory component and CVE and reta
   assert.equal(notifications.length, 2, 'unchanged findings must not notify again');
 });
 
+test('baseline timestamps survive rescans while a newly discovered CVE remains eligible for notification', async () => {
+  const { db, scanner, notifications } = scannerFixture();
+  await scanner.scan();
+  const existing = db.results.find(row => row.cve === 'CVE-2026-10001');
+  existing.baselineAt = '2026-12-11T10:00:00.000Z';
+  await scanner.scan();
+  assert.equal(db.results.find(row => row.cve === 'CVE-2026-10001').baselineAt, '2026-12-11T10:00:00.000Z');
+
+  db.advisories.push({
+    cve: 'CVE-2026-10003',
+    component: 'Google Chrome',
+    severity: 'Critical',
+    cvss: 9.5,
+    affected: '<130',
+    fixed: '130',
+    verdict: 'IMPACTED'
+  });
+  await scanner.scan();
+  const newFinding = db.results.find(row => row.cve === 'CVE-2026-10003');
+  assert.equal(newFinding.baselineAt || '', '');
+  assert.equal(notifications.filter(cve => cve === 'CVE-2026-10003').length, 1);
+});
+
 test('a newly discovered CVE creates one new finding without duplicating older component findings', async () => {
   const { db, scanner, notifications } = scannerFixture();
   await scanner.scan();
