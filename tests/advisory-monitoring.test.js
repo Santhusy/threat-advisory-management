@@ -39,3 +39,11 @@ test('historical CVEs are not eligible solely because a feed refreshed them toda
   const item = { monitoringStartedAt: '2026-12-11T00:00:00Z' };
   assert.equal(isAdvisoryInMonitoringWindow({ publishedDate: '2024-01-01', lastSeenAt: '2026-12-12T00:00:00Z' }, item), false);
 });
+
+test('late ingestion does not turn an old published CVE into a new finding', () => {
+  const item = { monitoringStartedAt: '2026-12-11T00:00:00Z' };
+  assert.equal(isAdvisoryInMonitoringWindow({
+    publishedDate: '2024-01-01',
+    firstSeenAt: '2026-12-12T00:00:00Z'
+  }, item), false);
+});
