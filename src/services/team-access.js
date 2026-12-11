@@ -1,6 +1,8 @@
 /* team-scoped-data-access-v1 */
 'use strict';
 
+const { normalizeDashboardResults } = require('./dashboard-normalization');
+
 function createTeamAccessService({ getDb, getTeams, getSettings, norm, cleanUser }) {
   function isCrossTeamUser(user) {
     return ['admin', 'superadmin'].includes(String(user?.role || '').toLowerCase());
@@ -12,9 +14,16 @@ function createTeamAccessService({ getDb, getTeams, getSettings, norm, cleanUser
 
   function teamScopedResults(user) {
     const db = getDb();
-    if (isCrossTeamUser(user)) return (db.results || []).map(row => ['Patched', 'Validation Pending'].includes(row.status) ? { ...row, status: 'Patch Applied' } : row);
+    const normalized = normalizeDashboardResults({
+      results: db.results || [],
+      inventory: db.inventory || [],
+      onPremInventory: db.onPremInventory || [],
+      products: db.products || [],
+      teams: getTeams() || []
+    }).map(row => ['Patched', 'Validation Pending'].includes(row.status) ? { ...row, status: 'Patch Applied' } : row);
+    if (isCrossTeamUser(user)) return normalized;
     const allowed = userTeamSet(user);
-    return (db.results || []).filter(row => allowed.has(String(row.teamId || ''))).map(row => row.status === 'Patched' ? { ...row, status: 'Patch Applied' } : row);
+    return normalized.filter(row => allowed.has(String(row.teamId || '')));
   }
 
   function visibleResults(user) {
@@ -54,7 +63,14 @@ function createTeamAccessService({ getDb, getTeams, getSettings, norm, cleanUser
     const settings = getSettings();
     const elevated = isCrossTeamUser(user);
     const allowed = userTeamSet(user);
-    const owns = row => !!row && allowed.has(String(row.teamId || ''));
+    const productById = new Map((db.products || []).map(product => [String(product.id || ''), product]));
+    const productByName = new Map((db.products || []).map(product => [norm(product.name), product]));
+    const inventoryTeamId = row => {
+      const productId = String(row?.productId || row?.productMasterId || '');
+      const product = (productId && productById.get(productId)) || productByName.get(norm(row?.product));
+      return String(row?.teamId || product?.teamId || '');
+    };
+    const owns = row => !!row && allowed.has(inventoryTeamId(row));
     const inventory = elevated ? (db.inventory || []) : (db.inventory || []).filter(owns);
     const onPremInventory = elevated ? (db.onPremInventory || []) : (db.onPremInventory || []).filter(owns);
     const results = teamScopedResults(user);

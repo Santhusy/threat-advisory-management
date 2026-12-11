@@ -18,6 +18,7 @@ const { createImpactScanScheduler } = require('./services/impact-scan-scheduler'
 const { createInventoryImpactWorker } = require('./services/inventory-impact-worker');
 const { archiveInventoryFindings } = require('./services/inventory-removal');
 const { createReportingService } = require('./services/reporting');
+const { normalizeDashboardResults } = require('./services/dashboard-normalization');
 const { createFeedIngestionService } = require('./services/feed-ingestion');
 const { createFeedRefreshScheduler } = require('./services/feed-refresh-scheduler');
 const { handleFeedRoutes } = require('./routes/feeds');
@@ -708,10 +709,14 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
   if(req.method==='GET'&&u.pathname==='/api/dashboard-summary'){
    const dashboard=teamScopedDashboardData(a.user);
    const advisories=Array.isArray(dashboard.advisories)?dashboard.advisories:[];
-   const results=Array.isArray(dashboard.results)?dashboard.results:[];
+   const rawResults=Array.isArray(dashboard.results)?dashboard.results:[];
    const inventory=Array.isArray(dashboard.inventory)?dashboard.inventory:[];
    const onPremInventory=Array.isArray(dashboard.onPremInventory)?dashboard.onPremInventory:[];
    const teams=Array.isArray(dashboard.teams)?dashboard.teams:[];
+   const products=Array.isArray(dashboard.products)?dashboard.products:[];
+   // Normalize legacy inventory ID aliases and resolve ownership from inventory first,
+   // then the result's explicit team, then the owning product master.
+   const results=normalizeDashboardResults({results:rawResults,inventory,onPremInventory,products,teams});
    const teamById=new Map(teams.map(team=>[String(team.id),team.name||'Unassigned']));
    const remediation=dashboard.remediationSummary||{};
    // Dashboard impact metrics represent affected inventory components, not CVE rows.
