@@ -1,6 +1,9 @@
 'use strict';
 
 const { prioritizeCriticalCveAssignments } = require('./critical-cve-assignment-priority');
+const { prioritizeComponentRemediation, componentTrackKey } = require('./component-remediation-queue');
+const { assignComponentRemediationCycles } = require('./component-remediation-cycles');
+const { discoveryReviewMetadata } = require('./component-discovery-review');
 
 /* Cached identity index for targeted component backfills. */
 const EVENT_LOOP_BATCH_SIZE = 250;
@@ -230,7 +233,12 @@ function createImpactScanner(getContext) {
   await forEachWithYield(db.onPremInventory||[],item=>{if(scanInventoryItemIds?scanInventoryItemIds.has(String(item.id||'')):(!scanComponents||scanComponents.has(norm(item.component))))rawInventory.push({...item,scope:'onprem'})});
   const inventoryByKey=new Map();
   await forEachWithYield(rawInventory,item=>{const master=productByName.get(norm(item.product)),productId=String(item.productId||item.productMasterId||master?.id||norm(item.product)),key=[productId,norm(item.component),norm(item.environment||'unspecified'),norm(item.scope||'product')].join('|');inventoryByKey.set(key,{...item,productId})});
-  const out=[],allInventory=[...inventoryByKey.values()],inventoryByComponent=new Map();
+  const out=[],allInventory=[...inventoryByKey.values()],inventoryByComponent=new Map(),discoveryBatchIdsByComponent=new Map();
+  const discoveryBatchIdFor = item => {
+   const key=[String(item.id||''),String(item.productId||''),norm(item.component),norm(item.environment||'unspecified'),norm(item.scope||'product')].join('|');
+   if(!discoveryBatchIdsByComponent.has(key))discoveryBatchIdsByComponent.set(key,'DB-'+crypto.randomUUID().replace(/-/g,'').slice(0,12).toUpperCase());
+   return discoveryBatchIdsByComponent.get(key);
+  };
   await forEachWithYield(allInventory,item=>{for(const key of impactIdentityKeys(item,norm,true)){let list=inventoryByComponent.get(key);if(!list){list=[];inventoryByComponent.set(key,list)}if(!list.includes(item))list.push(item)}});
  for(const a of scanAdvisories){if(__impactScanned%25===0){updateImpactScanProgress(__impactScanned,__impactTotal,__impactMatches);await yieldToEventLoop()}
   const component=norm(a.component),hitItems=new Map();for(const key of impactIdentityKeys(a,norm))for(const item of inventoryByComponent.get(key)||[]){const identity=[item.productId,norm(item.component),norm(item.environment||'unspecified'),norm(item.scope||'product')].join('|');hitItems.set(identity,item)}const hits=[...hitItems.values()];
@@ -259,7 +267,7 @@ function createImpactScanner(getContext) {
     else if(wasActionable){status='Not Affected';autoReason='The latest inventory version is outside the affected version range.';}
     else if(!old)status='N/A';
    }
-   const result={id:old?.id||crypto.randomUUID(),trackingKey,identifiedAt:old?.identifiedAt||new Date().toISOString(),inventoryItemId:i.id||'',productId:i.productId||productMaster?.id||'',componentId:i.componentId||norm(i.component),advisoryId:a.advisoryId||a.id,cve:a.cve,component:a.component,severity:a.severity,cvss:a.cvss,epss:a.epss,epssPercentile:a.epssPercentile,epssDate:a.epssDate,kev:a.kev,description:a.description||'',publishedDate:a.publishedDate||a.publishedAt||'',lastModifiedDate:a.lastModifiedDate||'',source:a.source||'',discoverySources:a.discoverySources||[],affected:a.affected||'',fixed:a.fixed||'',url:a.url||'',references:a.references||[],product:i.product,matched:i.component,version:i.version,versionCheck:v.versionCheck,verdict:v.verdict,owner:i.owner,usedFor:i.usedFor,environment:i.environment,teamId,assignedTo,scope:i.scope||'product',status,notes:old?.notes||'',patchedVersion:reportedPatchedVersion,patchReportedAt:old?.patchReportedAt||'',patchReportedBy:old?.patchReportedBy||'',patchVerificationStatus:status==='Verified Patched'?'Verified against vendor fixed version and current inventory':(status==='Validation Pending'?autoReason:(reportedPatchedVersion?(actionable?'Awaiting inventory update to reported patched version':'Awaiting inventory confirmation'):'Not submitted')),priority:priorityFor({cvss:a.cvss,epss:a.epss,kev:a.kev}),exploitationSignal:exploitationSignal({cvss:a.cvss,epss:a.epss,kev:a.kev}),lastSeenAt:new Date().toISOString(),verifiedAt:status==='Verified Patched'?(old?.verifiedAt||new Date().toISOString()):'',verifiedVersion:status==='Verified Patched'?i.version:'',reopenedAt:status==='Open'&&oldStatus==='Verified Patched'?new Date().toISOString():(old?.reopenedAt||''),reopenReason:status==='Open'&&oldStatus==='Verified Patched'?'Latest inventory version is affected again.':(old?.reopenReason||'')};
+   const result={id:old?.id||crypto.randomUUID(),trackingKey,identifiedAt:old?.identifiedAt||new Date().toISOString(),inventoryItemId:i.id||'',productId:i.productId||productMaster?.id||'',componentId:i.componentId||norm(i.component),advisoryId:a.advisoryId||a.id,cve:a.cve,component:a.component,severity:a.severity,cvss:a.cvss,epss:a.epss,epssPercentile:a.epssPercentile,epssDate:a.epssDate,kev:a.kev,description:a.description||'',publishedDate:a.publishedDate||a.publishedAt||'',lastModifiedDate:a.lastModifiedDate||'',source:a.source||'',discoverySources:a.discoverySources||[],affected:a.affected||'',fixed:a.fixed||'',url:a.url||'',references:a.references||[],product:i.product,matched:i.component,version:i.version,versionCheck:v.versionCheck,verdict:v.verdict,owner:i.owner,usedFor:i.usedFor,environment:i.environment,teamId,assignedTo,scope:i.scope||'product',status,notes:old?.notes||'',patchedVersion:reportedPatchedVersion,patchReportedAt:old?.patchReportedAt||'',patchReportedBy:old?.patchReportedBy||'',patchVerificationStatus:status==='Verified Patched'?'Verified against vendor fixed version and current inventory':(status==='Validation Pending'?autoReason:(reportedPatchedVersion?(actionable?'Awaiting inventory update to reported patched version':'Awaiting inventory confirmation'):'Not submitted')),...discoveryReviewMetadata(old,old?.discoveryBatchId||(!old?discoveryBatchIdFor(i):'')),priority:priorityFor({cvss:a.cvss,epss:a.epss,kev:a.kev}),exploitationSignal:exploitationSignal({cvss:a.cvss,epss:a.epss,kev:a.kev}),lastSeenAt:new Date().toISOString(),verifiedAt:status==='Verified Patched'?(old?.verifiedAt||new Date().toISOString()):'',verifiedVersion:status==='Verified Patched'?i.version:'',reopenedAt:status==='Open'&&oldStatus==='Verified Patched'?new Date().toISOString():(old?.reopenedAt||''),reopenReason:status==='Open'&&oldStatus==='Verified Patched'?'Latest inventory version is affected again.':(old?.reopenReason||'')};
    if(status!==oldStatus&&old){
     logAutomaticRemediationChange(result,oldStatus,status,autoReason||'The latest CVE advisory and inventory version were re-evaluated during the impact scan.');if(['Verified Patched','Not Affected','Accepted risk','False positive','N/A'].includes(String(status||''))&&!['Verified Patched','Not Affected','Accepted risk','False positive','N/A'].includes(String(oldStatus||'')))appendRemediationAudit(result,'Finding closed',{previousStatus:oldStatus,status,changedBy:'System - automated CVE verification',reason:status==='Verified Patched'?'The latest inventory/CVE verification confirmed the patch.':'The latest impact scan moved the finding to a terminal status.'});
    }
@@ -282,6 +290,8 @@ out.push(result);
  // both full and targeted scans. Older unresolved CVEs remain in the queue;
  // only the newest unresolved Critical CVE per inventory/deployment track is primary.
  db.results=prioritizeCriticalCveAssignments(db.results,{isActionableVerdict});
+ db.results=prioritizeComponentRemediation(db.results,{isActionableVerdict});
+ db.results=assignComponentRemediationCycles(db.results,{isActionableVerdict,trackKeyFor:componentTrackKey});
  saveDb();
  if(typeof flushPersistence==='function')await flushPersistence();
  processImpactEmailOutbox().catch(()=>{});return out;

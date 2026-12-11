@@ -157,23 +157,32 @@ test('Impact Results defaults to component groups and retains individual CVE man
   const modules = readFrontendSource();
   assert.ok(modules.includes('const [showIndividualFindings, setShowIndividualFindings] = useState(false)'));
   assert.ok(modules.includes('const displayedFindings = showIndividualFindings ? result.items : componentGroups.map(group => ({'));
-  assert.ok(modules.includes('status: group.remediationSummary.status'));
+  assert.ok(modules.includes('status: group.latest?.status || "Open"'));
   assert.ok(modules.includes('componentSummary: group.remediationSummary'));
   assert.ok(modules.includes('isComponentGroup: group.cveCount > 1'));
   assert.ok(modules.includes('Group by component'));
   assert.ok(modules.includes('Show individual CVEs'));
-  assert.ok(modules.includes('componentGroups.find(group => group.latest.id === row.id).rows.map(item =>'));
+  assert.ok(modules.includes('[...(componentGroups.find(group => group.latest.id === row.id)?.rows || []), ...(row.componentBackgroundFindings || [])].map(item =>'),
+    'the component expander must include both the grouped CVEs and additional background findings');
+  assert.ok(modules.includes('item.discoveryReviewStatus === "New"'),
+    'newly discovered CVEs must be visibly identified for owner review');
+  assert.ok(modules.includes('markDiscoveryReviewed(item)'),
+    'owners must be able to mark each newly discovered CVE as reviewed');
+  assert.ok(modules.includes('new to review'),
+    'the component expander must show the count of newly discovered CVEs awaiting review');
 });
 
 
-test('component remediation status aggregates all CVEs and keeps grouped rows read-only', () => {
+test('component remediation status aggregates all CVEs and limits edits to the primary active assignment', () => {
   const modules = readFrontendSource();
   const server = readServerSource();
   assert.ok(modules.includes('const latestUpdated = [...ordered].sort((a, b) =>'));
-  assert.ok(modules.includes('status: group.remediationSummary.status'));
-  assert.ok(modules.includes('statusFindingId: group.cveCount === 1 ? (group.latest?.id || "") : ""'));
+  assert.ok(modules.includes('status: group.latest?.status || "Open"'));
+  assert.ok(modules.includes('componentSummary: group.remediationSummary'));
   assert.ok(modules.includes('row.isComponentGroup ? <div><StatusTag value={row.componentSummary.status} />'));
-  assert.ok(modules.includes('Switch to individual CVEs to update each finding'));
+  assert.ok(modules.includes('row.isComponentView && !row.isPrimaryRemediationAssignment'));
+  assert.ok(modules.includes('activeCycleFindingIds'));
+  assert.ok(modules.includes('Component remediation cycle updated'));
   assert.ok(server.includes('const findingsByInventory=new Map()'));
   assert.ok(server.includes('const summary=summarizeComponentRemediation(componentFindings)'));
   assert.ok(server.includes('for(const [inventoryId,componentFindings] of findingsByInventory)'));
@@ -181,13 +190,15 @@ test('component remediation status aggregates all CVEs and keeps grouped rows re
 });
 
 
-test('Impact Results component status aggregates CVEs across pagination boundaries', () => {
+test('Impact Results component view aggregates the complete CVE set before pagination and filtering', () => {
   const server = readServerSource();
   const modules = readFrontendSource();
-  assert.ok(server.includes('const scopedResults=teamScopedResults(a.user);'));
-  assert.ok(server.includes('const componentRemediationSummaryByInventory=new Map();'));
-  assert.ok(server.includes('componentRemediationSummaryByInventory.set(inventoryId,summarizeComponentRemediation(componentFindings))'));
+  assert.ok(server.includes('scopedResults=teamScopedResults(a.user)'));
+  assert.ok(server.includes('while(allRows.length<totalRows'));
+  assert.ok(server.includes('prioritizeComponentRemediation(scopedResults,{isActionableVerdict})'));
   assert.ok(server.includes('componentRemediationSummary:summary'));
+  assert.ok(server.includes('componentBackgroundFindings:ordered.filter'));
   assert.ok(modules.includes('row.componentRemediationSummary)?.componentRemediationSummary'));
   assert.ok(modules.includes('cveCount: remediationSummary.cveCount || ordered.length'));
+  assert.ok(modules.includes('view: showIndividualFindings ? \'individual\' : \'component\''));
 });

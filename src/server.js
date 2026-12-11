@@ -21,6 +21,8 @@ const { createReportingService } = require('./services/reporting');
 const { normalizeDashboardResults } = require('./services/dashboard-normalization');
 const { summarizeComponentRemediation } = require('./services/component-remediation-summary');
 const { prioritizeCriticalCveAssignments } = require('./services/critical-cve-assignment-priority');
+const { prioritizeComponentRemediation, componentTrackKey } = require('./services/component-remediation-queue');
+const { assignComponentRemediationCycles } = require('./services/component-remediation-cycles');
 const { createFeedIngestionService } = require('./services/feed-ingestion');
 const { createFeedRefreshScheduler } = require('./services/feed-refresh-scheduler');
 const { handleFeedRoutes } = require('./routes/feeds');
@@ -198,7 +200,7 @@ let feedRefreshScheduler=null;
 const IMPACT_NOTIFICATION_DEFAULTS={enabled:false};
 function getImpactNotificationSettings(){const current=db.impactNotificationSettings&&typeof db.impactNotificationSettings==='object'?db.impactNotificationSettings:{};const enabled=typeof current.enabled==='boolean'?current.enabled:(current.affectedEmailEnabled===true||current.manualReminderEnabled===true);db.impactNotificationSettings={enabled};return db.impactNotificationSettings}
 function queueImpactEmailForUser(user,type,subject,text,eventKey){if(!user||user.active===false||!String(user.email||'').trim())return false;db.impactEmailOutbox=Array.isArray(db.impactEmailOutbox)?db.impactEmailOutbox:[];if(eventKey&&db.impactEmailOutbox.some(x=>x.eventKey===eventKey&&['Pending','Sending','Sent'].includes(x.status)))return false;db.impactEmailOutbox.push({id:crypto.randomUUID(),eventKey:eventKey||'',type,resultId:type==='affected'?String(eventKey||'').split(':')[1]||'':'',userId:user.id,email:String(user.email).trim(),subject,text,status:'Pending',attempts:0,createdAt:new Date().toISOString(),nextAttemptAt:new Date().toISOString(),lastError:''});return true}
-function queueAutomaticAffectedEmail(result,previous){const affected=['IMPACTED','LIKELY IMPACTED'].includes(result.verdict);if(!affected){result.impactEmailEventKey='';return}const priorKey=previous?.impactEmailEventKey||'';result.impactEmailEventKey=priorKey;const cfg=getImpactNotificationSettings();if(!cfg.enabled||priorKey)return;const user=users.find(x=>x.id===result.assignedTo&&x.active!==false);if(!user||!user.email)return;const cve=result.cve||result.advisoryId||'Vulnerability advisory',eventKey='affected:'+result.id+':'+cve,subject='Affected component detected: '+cve+' - '+(result.product||'Product');const lines=['A vulnerability advisory affects a component recorded in Product Inventory.','', 'Advisory: '+cve,'Product: '+(result.product||'—'),'Component: '+(result.matched||result.component||'—'),'Inventory version: '+(result.version||'Not provided'),'Environment: '+(result.environment||'Not specified'),'Impact: '+result.verdict,'Priority: '+(result.priority||result.severity||'Not available'),'CVSS: '+(result.cvss??'Not available'),'EPSS: '+(result.epss??'Not available'),'Affected versions: '+(result.affected||'Not provided'),'Fixed version: '+(result.fixed||'Not provided'),'Source: '+(result.source||'Not available'),'Reference: '+(result.url||'Not available'),'','Please review the affected component and take appropriate remediation action.'];if(queueImpactEmailForUser(user,'affected',subject,lines.join('\n'),eventKey))result.impactEmailEventKey=eventKey}
+function queueAutomaticAffectedEmail(result,previous){const affected=['IMPACTED','LIKELY IMPACTED'].includes(result.verdict);if(!affected){result.impactEmailEventKey='';return}const priorKey=previous?.impactEmailEventKey||'';result.impactEmailEventKey=priorKey;const cfg=getImpactNotificationSettings();if(!cfg.enabled||priorKey)return;const user=users.find(x=>x.id===result.assignedTo&&x.active!==false);if(!user||!user.email)return;const cve=result.cve||result.advisoryId||'Vulnerability advisory',eventKey='affected:'+result.id+':'+cve,subject='New CVE discovered: '+cve+' - '+(result.product||'Product');const lines=['A newly discovered vulnerability affects a component recorded in Product Inventory.','', 'Discovery batch: '+(result.discoveryBatchId||'Not available'),'Review status: New - owner review required','Advisory: '+cve,'Product: '+(result.product||'—'),'Component: '+(result.matched||result.component||'—'),'Inventory version: '+(result.version||'Not provided'),'Environment: '+(result.environment||'Not specified'),'Impact: '+result.verdict,'Priority: '+(result.priority||result.severity||'Not available'),'CVSS: '+(result.cvss??'Not available'),'EPSS: '+(result.epss??'Not available'),'Affected versions: '+(result.affected||'Not provided'),'Fixed version: '+(result.fixed||'Not provided'),'Source: '+(result.source||'Not available'),'Reference: '+(result.url||'Not available'),'','Please review the affected component and take appropriate remediation action.'];if(queueImpactEmailForUser(user,'affected',subject,lines.join('\n'),eventKey))result.impactEmailEventKey=eventKey}
 let impactEmailWorkerBusy=false;
 async function processImpactEmailOutbox(){if(impactEmailWorkerBusy||typeof smtpIsConfigured!=='function'||!smtpIsConfigured()||typeof sendApplicationEmail!=='function')return;impactEmailWorkerBusy=true;try{const cfg=getImpactNotificationSettings(),now=Date.now(),items=(db.impactEmailOutbox||[]).filter(x=>x.status==='Pending'&&Date.parse(x.nextAttemptAt||0)<=now).slice(0,10);for(const item of items){if(!cfg.enabled)continue;const recipient=users.find(x=>x.id===item.userId&&x.active!==false);if(!recipient||!recipient.email){item.status='Failed';item.lastError='The recipient account is inactive or has no email address.';item.updatedAt=new Date().toISOString();saveDb();continue}item.status='Sending';item.attempts=Number(item.attempts||0)+1;item.updatedAt=new Date().toISOString();try{await sendApplicationEmail(recipient.email,item.subject,item.text);item.status='Sent';item.sentAt=new Date().toISOString();item.lastError=''}catch(error){item.lastError=String(error.message||error).slice(0,500);if(item.attempts>=3)item.status='Failed';else{item.status='Pending';item.nextAttemptAt=new Date(Date.now()+Math.pow(2,item.attempts)*60000).toISOString()}}item.updatedAt=new Date().toISOString();saveDb()}}catch(error){console.error('Impact email delivery failed:',error.message)}finally{impactEmailWorkerBusy=false}}
 /* Background email processing starts after the persisted state has been restored. */
@@ -634,26 +636,20 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
     dateFrom:String(u.searchParams.get('dateFrom')||''),
     dateTo:String(u.searchParams.get('dateTo')||'')
    };
+   const view=String(u.searchParams.get('view')||'component')==='individual'?'individual':'component';
+   let scopedResults;
    if(postgresStateStore.enabled){
-    const result=await postgresStateStore.listImpactResults(queryOptions);
-    return send(res,200,{...result,updatedAt:db.updatedAt||null});
-   }
-   const scopedResults=teamScopedResults(a.user);
-   // Build component summaries from the complete scoped result set before applying
-   // filters and pagination. Otherwise CVEs split across pages could make a component
-   // appear patched when an unresolved CVE exists on another page.
-   const findingsByInventory=new Map();
-   for(const row of scopedResults){
-    const inventoryId=String(row.inventoryItemId||row.inventoryId||row.inventoryComponentId||'').trim();
-    if(!inventoryId)continue;
-    const componentFindings=findingsByInventory.get(inventoryId)||[];
-    componentFindings.push(row);
-    findingsByInventory.set(inventoryId,componentFindings);
-   }
-   const componentRemediationSummaryByInventory=new Map();
-   for(const [inventoryId,componentFindings] of findingsByInventory){
-    componentRemediationSummaryByInventory.set(inventoryId,summarizeComponentRemediation(componentFindings));
-   }
+    const allRows=[];
+    let currentPage=1,totalRows=0;
+    do{
+     const pageResult=await postgresStateStore.listImpactResults({...queryOptions,verdict:'',status:'',search:'',dateFrom:'',dateTo:'',page:currentPage,pageSize:200});
+     allRows.push(...(pageResult.items||[]));
+     totalRows=Number(pageResult.total)||0;
+     currentPage+=1;
+    }while(allRows.length<totalRows&&currentPage<=Math.ceil(totalRows/200)+1);
+    scopedResults=allRows;
+   }else scopedResults=teamScopedResults(a.user);
+
    const filtered=scopedResults.filter(row=>
     (!requestedTeam||String(row.teamId||'')===requestedTeam)&&
     (!queryOptions.verdict||row.verdict===queryOptions.verdict)&&
@@ -662,28 +658,48 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
     (!queryOptions.dateFrom||String(row.publishedDate||row.reportedDate||'').slice(0,10)>=queryOptions.dateFrom)&&
     (!queryOptions.dateTo||String(row.publishedDate||row.reportedDate||'').slice(0,10)<=queryOptions.dateTo)
    );
+   const prioritized=prioritizeComponentRemediation(scopedResults,{isActionableVerdict});
+   const filteredIds=new Set(filtered.map(row=>String(row.id||row.trackingKey||'')));
+   const priorityByFindingId=new Map(prioritized.map(row=>[String(row.id||row.trackingKey||''),row]));
    const page=Math.max(1,queryOptions.page),pageSize=Math.min(200,Math.max(1,queryOptions.pageSize));
-   const sorted=['status','published_date','assignment_priority'].includes(queryOptions.sort)?[...filtered].sort((left,right)=>{
+   const dateValue=row=>Date.parse(row?.reportedDate||row?.publishedDate||row?.identifiedAt||'')||0;
+   if(view==='component'){
+    const groups=new Map();
+    for(const row of prioritized){
+     const key=componentTrackKey(row);
+     const group=groups.get(key)||[];
+     group.push(row);
+     groups.set(key,group);
+    }
+    const componentRows=[...groups.values()].map(rows=>{
+     const ordered=[...rows].sort((a,b)=>dateValue(b)-dateValue(a));
+     const primary=ordered.find(row=>row.isPrimaryRemediationAssignment)||ordered[0];
+     const summary=summarizeComponentRemediation(ordered);
+     return {...primary,componentRemediationSummary:summary,componentCveCount:ordered.length,isComponentGroup:ordered.length>1,
+      primaryRemediationCve:primary?.isPrimaryRemediationAssignment?(primary.cve||primary.advisoryId||''):'',remediationCycleId:primary?.remediationCycleId||'',remediationCycleStatus:primary?.remediationCycleStatus||'No Active Cycle',componentFindingIds:ordered.map(row=>row.id).filter(Boolean),activeCycleFindingIds:ordered.filter(row=>primary?.remediationCycleId&&row.remediationCycleId===primary.remediationCycleId&&row.remediationCycleStatus==='Active'&&row.remediationAssignmentPriority!=='No Active Assignment').map(row=>row.id).filter(Boolean),
+      componentBackgroundFindings:ordered.filter(row=>row.id!==primary?.id).map(row=>({id:row.id,cve:row.cve||row.advisoryId||'',reportedDate:row.reportedDate||row.publishedDate||'',status:row.status||'Open',priority:row.priority||'Unrated',discoveryBatchId:row.discoveryBatchId||'',discoveryBatchAt:row.discoveryBatchAt||'',discoveryReviewStatus:row.discoveryReviewStatus||'Reviewed',discoveryReviewedAt:row.discoveryReviewedAt||''}))};
+    }).filter(group=>group.componentFindingIds.some(id=>filteredIds.has(String(id)))||filteredIds.has(String(group.id||''))).sort((a,b)=>dateValue(b)-dateValue(a));
+    const items=componentRows.slice((page-1)*pageSize,page*pageSize);
+    return send(res,200,{items,total:componentRows.length,totalFindings:filtered.length,page,pageSize,view,updatedAt:db.updatedAt||null});
+   }
+   const individualRows=filtered.map(row=>priorityByFindingId.get(String(row.id||row.trackingKey||''))||row);
+   const sorted=['status','published_date','assignment_priority'].includes(queryOptions.sort)?[...individualRows].sort((left,right)=>{
     if(queryOptions.sort==='assignment_priority'){
      const priorityComparison=Number(left.isPrimaryCriticalAssignment===true)-Number(right.isPrimaryCriticalAssignment===true);
      if(priorityComparison)return queryOptions.direction==='asc'?priorityComparison:-priorityComparison;
-     const dateComparison=String(left.publishedDate||left.reportedDate||'').localeCompare(String(right.publishedDate||right.reportedDate||''));
+     const dateComparison=dateValue(left)-dateValue(right);
      return queryOptions.direction==='asc'?dateComparison:-dateComparison;
     }
     if(queryOptions.sort==='published_date'){
-     const comparison=String(left.publishedDate||left.reportedDate||'').slice(0,10).localeCompare(String(right.publishedDate||right.reportedDate||'').slice(0,10));
+     const comparison=dateValue(left)-dateValue(right);
      return queryOptions.direction==='asc'?comparison:-comparison;
     }
     const normalizeStatus=value=>['Patched','Validation Pending'].includes(String(value||''))?'Patch Applied':String(value||'Open');
     const comparison=normalizeStatus(left.status).localeCompare(normalizeStatus(right.status),undefined,{sensitivity:'base'});
     return queryOptions.direction==='asc'?comparison:-comparison;
-   }):filtered;
-   const items=sorted.slice((page-1)*pageSize,page*pageSize).map(row=>{
-    const inventoryId=String(row.inventoryItemId||row.inventoryId||row.inventoryComponentId||'').trim();
-    const summary=componentRemediationSummaryByInventory.get(inventoryId);
-    return summary?{...row,componentRemediationSummary:summary}:row;
-   });
-   return send(res,200,{items,total:filtered.length,page,pageSize,updatedAt:db.updatedAt||null});
+   }):individualRows;
+   const items=sorted.slice((page-1)*pageSize,page*pageSize);
+   return send(res,200,{items,total:filtered.length,page,pageSize,view,totalFindings:filtered.length,updatedAt:db.updatedAt||null});
   }
   if(req.method==='GET'&&u.pathname==='/api/inventory-impact-refresh'){
    const snapshot=impactScanScheduler.snapshot(),requestedJobId=String(u.searchParams.get('jobId')||'');
@@ -1072,6 +1088,17 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
    return send(res,200,{ok:true,analysisQueued:analysisJobs.length>0,analysisItems:changedItems,analysisJobs});
   }
   if(req.method==='POST'&&u.pathname==='/api/scan'){ if(!requireRole(a,res,['admin','analyst','superadmin']))return; const job=impactScanScheduler.queueImpactScanJob({source:'manual'}); const completed=await impactScanScheduler.waitForJob(job.jobId); if(completed.status!=='Completed')return send(res,500,{error:completed.lastError||'Impact scan failed.',jobId:job.jobId,scanStatus:impactScanScheduler.snapshot()}); return send(res,200,{ok:true,results:teamScopedResults(a.user),updatedAt:db.updatedAt,jobId:job.jobId});}
+  if(req.method==='POST'&&u.pathname==='/api/impact-discovery/review'){
+   if(!requireRole(a,res,['admin','analyst']))return;
+   const b=await body(req),findingId=String(b.id||'').trim(),finding=db.results.find(item=>String(item.id||'')===findingId);
+   if(!finding||(!isCrossTeamUser(a.user)&&!userTeamSet(a.user).has(String(finding.teamId||''))))return send(res,404,{error:'Finding not found.'});
+   if(String(finding.discoveryReviewStatus||'Reviewed')!=='New')return send(res,409,{error:'This discovery has already been reviewed.'});
+   const now=new Date().toISOString();
+   finding.discoveryReviewStatus='Reviewed';finding.discoveryReviewedAt=now;finding.discoveryReviewedBy=String(a.user.displayName||a.user.username||a.user.email||a.user.id||'');
+   appendRemediationAudit(finding,'New CVE reviewed',{status:finding.status||'Open',changedBy:finding.discoveryReviewedBy,changedById:a.user.id||'',reason:'The assigned owner reviewed this newly discovered CVE and its advisory references.'});
+   saveDb();
+   return send(res,200,{ok:true,result:{id:finding.id,discoveryReviewStatus:finding.discoveryReviewStatus,discoveryReviewedAt:finding.discoveryReviewedAt}});
+  }
   if(req.method==='POST'&&u.pathname==='/api/result'){if(!requireRole(a,res,['admin','analyst']))return;const b=await body(req),r=db.results.find(x=>x.id===b.id);if(!r||(!isCrossTeamUser(a.user)&&!userTeamSet(a.user).has(String(r.teamId||''))))return send(res,404,{error:'Finding not found'});if(b.teamId!==undefined&&!teamValid(b.teamId))return send(res,400,{error:'Selected team does not exist'});if(b.teamId!==undefined&&!isCrossTeamUser(a.user)&&!userTeamSet(a.user).has(String(b.teamId)))return send(res,403,{error:'You can only update findings for your assigned team.'});if(b.status==='Verified Patched')return send(res,400,{error:'Verified Patched is assigned automatically only after inventory confirms the reported patch version.'});if(b.status==='Patched'||b.status==='Validation Pending')b.status='Patch Applied';if(b.status==='Patch Applied'){const pv=String(b.patchedVersion||'').trim();if(!pv)return send(res,400,{error:'Enter the patched version before submitting this remediation status.'});const fixed=String(r.fixed||'').trim(),simple=/^v?\d+(?:\.\d+)*(?:[-+][0-9A-Za-z.-]+)?$/;if(fixed&&simple.test(fixed)&&simple.test(pv)&&verCmp(pv,fixed)<0)return send(res,400,{error:'The reported patched version '+pv+' is below the vendor fixed version '+fixed+'.'});b.patchedVersion=pv;r.patchReportedAt=new Date().toISOString();r.patchReportedBy=a.user.username||a.user.displayName||'';r.patchVerificationStatus=fixed&&simple.test(fixed)?'Awaiting inventory confirmation':(fixed?'Manual validation required: fixed version is not directly comparable':'Vendor fixed version unavailable; manual validation required');}else if(b.patchedVersion!==undefined)b.patchedVersion=String(b.patchedVersion||'').trim();const before={status:r.status||'Open',notes:r.notes||'',patchedVersion:r.patchedVersion||'',teamId:r.teamId||'',assignedTo:r.assignedTo||''};for(const k of ['status','notes','patchedVersion','teamId','reason'])if(b[k]!==undefined)r[k]=b[k];r.updatedAt=new Date().toISOString();const changed=before.status!==(r.status||'Open')||before.notes!==(r.notes||'')||before.patchedVersion!==(r.patchedVersion||'')||before.teamId!==(r.teamId||'')||before.assignedTo!==(r.assignedTo||'')||Boolean(b.reason);if(changed){const actor=cleanUser(a.user);const event={id:crypto.randomUUID(),resultId:r.id,cve:r.cve||r.advisoryId||'',component:r.component||'',product:r.product||'',teamId:r.teamId||'',teamName:(teams.find(t=>t.id===r.teamId)||{}).name||'Unassigned',assignedTo:(users.find(x=>x.id===r.assignedTo)||{}).displayName||'',status:r.status||'Open',previousStatus:before.status,comment:r.notes||'',patchedVersion:r.patchedVersion||'',inventoryVersion:r.version||'',vendorFixedVersion:r.fixed||'',patchVerificationStatus:r.patchVerificationStatus||'',reason:r.reason||'',changedBy:actor.displayName||actor.username,changedAt:r.updatedAt};db.auditLog.unshift(event);db.auditLog=db.auditLog.slice(0,5000)}/* inventory-version-auto-update-v1 */
 const inventoryReportVersion=String(r.patchedVersion||'').trim();
 if(r.status==='Patch Applied'&&inventoryReportVersion){
@@ -1112,7 +1139,7 @@ if(r.status==='Patch Applied'&&inventoryReportVersion){
  r.inventoryVersion=inventoryReportVersion;
  r.inventoryVersionUpdatedAt=inventoryTarget.versionUpdatedAt||inventoryVersionUpdateAt;
 }
-r.remediationUpdatedBy=String((typeof a!=='undefined'&&a&&a.user&&(a.user.displayName||a.user.username||a.user.email||a.user.id))||'Authenticated application user');r.remediationUpdatedById=String((typeof a!=='undefined'&&a&&a.user&&a.user.id)||'');r.remediationUpdatedAt=new Date().toISOString();r.patchReportedBy=r.patchReportedBy||r.remediationUpdatedBy;for(const event of db.auditLog||[])if(event.resultId===r.id&&event.event==='Product Inventory version updated'&&event.changedBy==='Assigned owning team')event.changedBy=r.remediationUpdatedBy;const remediationLastStatusEvent=(db.auditLog||[]).filter(x=>x.resultId===r.id&&x.status).sort((x,y)=>Date.parse(y.changedAt||0)-Date.parse(x.changedAt||0))[0],remediationPriorStatus=remediationLastStatusEvent?.status||'Open';if(remediationPriorStatus!==String(r.status||'')){const remediationEventName=r.status==='Acknowledged'?'Acknowledged':r.status==='Verified Patched'?'Patch verified':remediationPriorStatus==='Verified Patched'&&r.status==='Open'?'Finding reopened':'Status updated';appendRemediationAudit(r,remediationEventName,{previousStatus:remediationPriorStatus,status:r.status,changedBy:r.remediationUpdatedBy,changedById:r.remediationUpdatedById,comment:r.notes||'',reason:r.status==='Acknowledged'?'The assigned owner acknowledged the finding.':''});if(r.status==='Acknowledged')r.acknowledgedAt=r.remediationUpdatedAt;if(['Verified Patched','Not Affected','Accepted risk','False positive','N/A'].includes(String(r.status||''))&&!['Verified Patched','Not Affected','Accepted risk','False positive','N/A'].includes(String(remediationPriorStatus||'')))appendRemediationAudit(r,'Finding closed',{previousStatus:remediationPriorStatus,status:r.status,changedBy:r.remediationUpdatedBy,changedById:r.remediationUpdatedById,comment:r.notes||'',reason:r.status==='Verified Patched'?'The latest inventory/CVE verification confirmed the patch.':'The finding moved to a terminal remediation status.'});if(['Verified Patched','Not Affected','Accepted risk','False positive','N/A'].includes(String(remediationPriorStatus||''))&&!['Verified Patched','Not Affected','Accepted risk','False positive','N/A'].includes(String(r.status||''))&&!(remediationPriorStatus==='Verified Patched'&&r.status==='Open'))appendRemediationAudit(r,'Finding reopened',{previousStatus:remediationPriorStatus,status:r.status,changedBy:r.remediationUpdatedBy,changedById:r.remediationUpdatedById,comment:r.notes||'',reason:'The finding was moved from a terminal state back into active remediation.'});}const remediationLastPatchEvent=(db.auditLog||[]).filter(x=>x.resultId===r.id&&x.event==='Patch details submitted').sort((x,y)=>Date.parse(y.changedAt||0)-Date.parse(x.changedAt||0))[0];if((r.patchedVersion&&String(remediationLastPatchEvent?.patchedVersion||'')!==String(r.patchedVersion))||(r.status==='Patch Applied'&&remediationPriorStatus!=='Patch Applied'))appendRemediationAudit(r,'Patch details submitted',{patchedVersion:r.patchedVersion||'',previousStatus:remediationPriorStatus,status:r.status,changedBy:r.remediationUpdatedBy,changedById:r.remediationUpdatedById,comment:r.notes||'',reason:'The owning team submitted remediation details.'});const remediationLastNoteEvent=(db.auditLog||[]).find(x=>x.resultId===r.id&&x.event==='Remediation update saved');if(r.notes&&remediationLastNoteEvent?.comment!==r.notes)appendRemediationAudit(r,'Remediation update saved',{status:r.status,changedBy:r.remediationUpdatedBy,changedById:r.remediationUpdatedById,comment:r.notes});db.results=prioritizeCriticalCveAssignments(db.results,{isActionableVerdict});saveDb();const persisted=read(DB,null);if(!persisted||!Array.isArray(persisted.results)||!persisted.results.some(x=>x.id===r.id&&x.status===r.status&&x.notes===r.notes&&x.patchedVersion===r.patchedVersion))return send(res,500,{error:'Remediation update could not be confirmed on disk. Please retry.'});return send(res,200,{ok:true,updatedAt:db.updatedAt,result:{...r}})}
+r.remediationUpdatedBy=String((typeof a!=='undefined'&&a&&a.user&&(a.user.displayName||a.user.username||a.user.email||a.user.id))||'Authenticated application user');r.remediationUpdatedById=String((typeof a!=='undefined'&&a&&a.user&&a.user.id)||'');r.remediationUpdatedAt=new Date().toISOString();r.patchReportedBy=r.patchReportedBy||r.remediationUpdatedBy;for(const event of db.auditLog||[])if(event.resultId===r.id&&event.event==='Product Inventory version updated'&&event.changedBy==='Assigned owning team')event.changedBy=r.remediationUpdatedBy;const remediationLastStatusEvent=(db.auditLog||[]).filter(x=>x.resultId===r.id&&x.status).sort((x,y)=>Date.parse(y.changedAt||0)-Date.parse(x.changedAt||0))[0],remediationPriorStatus=remediationLastStatusEvent?.status||'Open';if(remediationPriorStatus!==String(r.status||'')){const remediationEventName=r.status==='Acknowledged'?'Acknowledged':r.status==='Verified Patched'?'Patch verified':remediationPriorStatus==='Verified Patched'&&r.status==='Open'?'Finding reopened':'Status updated';appendRemediationAudit(r,remediationEventName,{previousStatus:remediationPriorStatus,status:r.status,changedBy:r.remediationUpdatedBy,changedById:r.remediationUpdatedById,comment:r.notes||'',reason:r.status==='Acknowledged'?'The assigned owner acknowledged the finding.':''});if(r.status==='Acknowledged')r.acknowledgedAt=r.remediationUpdatedAt;if(['Verified Patched','Not Affected','Accepted risk','False positive','N/A'].includes(String(r.status||''))&&!['Verified Patched','Not Affected','Accepted risk','False positive','N/A'].includes(String(remediationPriorStatus||'')))appendRemediationAudit(r,'Finding closed',{previousStatus:remediationPriorStatus,status:r.status,changedBy:r.remediationUpdatedBy,changedById:r.remediationUpdatedById,comment:r.notes||'',reason:r.status==='Verified Patched'?'The latest inventory/CVE verification confirmed the patch.':'The finding moved to a terminal remediation status.'});if(['Verified Patched','Not Affected','Accepted risk','False positive','N/A'].includes(String(remediationPriorStatus||''))&&!['Verified Patched','Not Affected','Accepted risk','False positive','N/A'].includes(String(r.status||''))&&!(remediationPriorStatus==='Verified Patched'&&r.status==='Open'))appendRemediationAudit(r,'Finding reopened',{previousStatus:remediationPriorStatus,status:r.status,changedBy:r.remediationUpdatedBy,changedById:r.remediationUpdatedById,comment:r.notes||'',reason:'The finding was moved from a terminal state back into active remediation.'});}const remediationLastPatchEvent=(db.auditLog||[]).filter(x=>x.resultId===r.id&&x.event==='Patch details submitted').sort((x,y)=>Date.parse(y.changedAt||0)-Date.parse(x.changedAt||0))[0];if((r.patchedVersion&&String(remediationLastPatchEvent?.patchedVersion||'')!==String(r.patchedVersion))||(r.status==='Patch Applied'&&remediationPriorStatus!=='Patch Applied'))appendRemediationAudit(r,'Patch details submitted',{patchedVersion:r.patchedVersion||'',previousStatus:remediationPriorStatus,status:r.status,changedBy:r.remediationUpdatedBy,changedById:r.remediationUpdatedById,comment:r.notes||'',reason:'The owning team submitted remediation details.'});const remediationLastNoteEvent=(db.auditLog||[]).find(x=>x.resultId===r.id&&x.event==='Remediation update saved');if(r.notes&&remediationLastNoteEvent?.comment!==r.notes)appendRemediationAudit(r,'Remediation update saved',{status:r.status,changedBy:r.remediationUpdatedBy,changedById:r.remediationUpdatedById,comment:r.notes});db.results=prioritizeCriticalCveAssignments(db.results,{isActionableVerdict});db.results=assignComponentRemediationCycles(db.results,{isActionableVerdict,trackKeyFor:componentTrackKey});saveDb();const persisted=read(DB,null);if(!persisted||!Array.isArray(persisted.results)||!persisted.results.some(x=>x.id===r.id&&x.status===r.status&&x.notes===r.notes&&x.patchedVersion===r.patchedVersion))return send(res,500,{error:'Remediation update could not be confirmed on disk. Please retry.'});return send(res,200,{ok:true,updatedAt:db.updatedAt,result:{...r}})}
   if(req.method==='GET'&&u.pathname==='/api/remediation/history'){
    const resultId=String(u.searchParams.get('resultId')||'').trim();
    if(!resultId)return send(res,400,{error:'Finding ID is required.'});
