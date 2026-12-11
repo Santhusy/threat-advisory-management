@@ -50,20 +50,25 @@ function summarizeComponentRemediation(rows) {
   const counts = {};
   let actionRequiredCount = 0;
   let actionableCount = 0;
+  const activeActionableVerdicts = new Set();
   for (const row of rows || []) {
     const status = String(row.status || "Open").trim() || "Open";
     const statusKey = status.toLowerCase();
     counts[status] = (counts[status] || 0) + 1;
     const actionable = ["IMPACTED", "LIKELY IMPACTED", "VERIFY MATCH"].includes(String(row.verdict || "").toUpperCase());
     if (actionable) actionableCount += 1;
-    if (pending.has(statusKey) || (actionable && !terminal.has(statusKey))) actionRequiredCount += 1;
+    if (pending.has(statusKey) || (actionable && !terminal.has(statusKey))) {
+      actionRequiredCount += 1;
+      if (actionable) activeActionableVerdicts.add(String(row.verdict || '').toUpperCase());
+    }
   }
   const labels = ["Open", "Acknowledged", "In Progress", "Patch Applied", "Validation Pending", "Verified Patched", "Not Affected", "Accepted risk", "False positive", "N/A"];
   const summaryText = labels.filter(label => counts[label]).map(label => counts[label] + " " + label)
     .concat(Object.keys(counts).filter(label => !labels.includes(label)).map(label => counts[label] + " " + label)).join(" · ");
   const statuses = Object.keys(counts);
   const status = actionRequiredCount ? "Action Required" : statuses.length === 1 ? statuses[0] : statuses.length ? "Mixed" : "Unknown";
-  const verdict = ["IMPACTED", "LIKELY IMPACTED", "VERIFY MATCH"].find(value =>
+  const verdictOrder = ["IMPACTED", "LIKELY IMPACTED", "VERIFY MATCH"];
+  const verdict = verdictOrder.find(value => activeActionableVerdicts.has(value)) || verdictOrder.find(value =>
     (rows || []).some(row => String(row.verdict || "").toUpperCase() === value)
   ) || String(rows?.[0]?.verdict || "Unknown");
   return { status, summaryText, statusCounts: counts, cveCount: (rows || []).length, actionRequiredCount, actionableCount, verdict };
@@ -79,8 +84,8 @@ function groupFindingsByComponent(rows) {
   }
   return [...groups.values()].map(group => {
     const ordered = [...group.rows].sort((a, b) => {
-      const aDate = Date.parse(a.publishedDate || a.reportedDate || "") || 0;
-      const bDate = Date.parse(b.publishedDate || b.reportedDate || "") || 0;
+      const aDate = Date.parse(a.identifiedAt || a.publishedDate || a.reportedDate || "") || 0;
+      const bDate = Date.parse(b.identifiedAt || b.publishedDate || b.reportedDate || "") || 0;
       return bDate - aDate || (Date.parse(b.identifiedAt || b.updatedAt || "") || 0) - (Date.parse(a.identifiedAt || a.updatedAt || "") || 0);
     });
     const latestUpdated = [...ordered].sort((a, b) =>
