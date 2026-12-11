@@ -21,6 +21,7 @@ const { createReportingService } = require('./services/reporting');
 const { normalizeDashboardResults } = require('./services/dashboard-normalization');
 const { summarizeComponentRemediation } = require('./services/component-remediation-summary');
 const { prioritizeCriticalCveAssignments } = require('./services/critical-cve-assignment-priority');
+const { prioritizeComponentRemediation, componentTrackKey } = require('./services/component-remediation-queue');
 const { createFeedIngestionService } = require('./services/feed-ingestion');
 const { createFeedRefreshScheduler } = require('./services/feed-refresh-scheduler');
 const { handleFeedRoutes } = require('./routes/feeds');
@@ -634,26 +635,20 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
     dateFrom:String(u.searchParams.get('dateFrom')||''),
     dateTo:String(u.searchParams.get('dateTo')||'')
    };
+   const view=String(u.searchParams.get('view')||'component')==='individual'?'individual':'component';
+   let scopedResults;
    if(postgresStateStore.enabled){
-    const result=await postgresStateStore.listImpactResults(queryOptions);
-    return send(res,200,{...result,updatedAt:db.updatedAt||null});
-   }
-   const scopedResults=teamScopedResults(a.user);
-   // Build component summaries from the complete scoped result set before applying
-   // filters and pagination. Otherwise CVEs split across pages could make a component
-   // appear patched when an unresolved CVE exists on another page.
-   const findingsByInventory=new Map();
-   for(const row of scopedResults){
-    const inventoryId=String(row.inventoryItemId||row.inventoryId||row.inventoryComponentId||'').trim();
-    if(!inventoryId)continue;
-    const componentFindings=findingsByInventory.get(inventoryId)||[];
-    componentFindings.push(row);
-    findingsByInventory.set(inventoryId,componentFindings);
-   }
-   const componentRemediationSummaryByInventory=new Map();
-   for(const [inventoryId,componentFindings] of findingsByInventory){
-    componentRemediationSummaryByInventory.set(inventoryId,summarizeComponentRemediation(componentFindings));
-   }
+    const allRows=[];
+    let currentPage=1,totalRows=0;
+    do{
+     const pageResult=await postgresStateStore.listImpactResults({...queryOptions,page:currentPage,pageSize:200});
+     allRows.push(...(pageResult.items||[]));
+     totalRows=Number(pageResult.total)||0;
+     currentPage+=1;
+    }while(allRows.length<totalRows&&currentPage<=Math.ceil(totalRows/200)+1);
+    scopedResults=allRows;
+   }else scopedResults=teamScopedResults(a.user);
+
    const filtered=scopedResults.filter(row=>
     (!requestedTeam||String(row.teamId||'')===requestedTeam)&&
     (!queryOptions.verdict||row.verdict===queryOptions.verdict)&&
@@ -662,28 +657,45 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
     (!queryOptions.dateFrom||String(row.publishedDate||row.reportedDate||'').slice(0,10)>=queryOptions.dateFrom)&&
     (!queryOptions.dateTo||String(row.publishedDate||row.reportedDate||'').slice(0,10)<=queryOptions.dateTo)
    );
+   const prioritized=prioritizeComponentRemediation(filtered,{isActionableVerdict});
    const page=Math.max(1,queryOptions.page),pageSize=Math.min(200,Math.max(1,queryOptions.pageSize));
-   const sorted=['status','published_date','assignment_priority'].includes(queryOptions.sort)?[...filtered].sort((left,right)=>{
+   const dateValue=row=>Date.parse(row?.reportedDate||row?.publishedDate||row?.identifiedAt||'')||0;
+   if(view==='component'){
+    const groups=new Map();
+    for(const row of prioritized){
+     const key=componentTrackKey(row);
+     const group=groups.get(key)||[];
+     group.push(row);
+     groups.set(key,group);
+    }
+    const componentRows=[...groups.values()].map(rows=>{
+     const ordered=[...rows].sort((a,b)=>dateValue(b)-dateValue(a));
+     const primary=ordered.find(row=>row.isPrimaryRemediationAssignment)||ordered[0];
+     const summary=summarizeComponentRemediation(ordered);
+     return {...primary,componentRemediationSummary:summary,componentCveCount:ordered.length,isComponentGroup:ordered.length>1,
+      primaryRemediationCve:primary?.cve||primary?.advisoryId||'',componentFindingIds:ordered.map(row=>row.id).filter(Boolean),
+      componentBackgroundFindings:ordered.filter(row=>row.id!==primary?.id).map(row=>({id:row.id,cve:row.cve||row.advisoryId||'',reportedDate:row.reportedDate||row.publishedDate||'',status:row.status||'Open',priority:row.priority||'Unrated'}))};
+    }).sort((a,b)=>dateValue(b)-dateValue(a));
+    const items=componentRows.slice((page-1)*pageSize,page*pageSize);
+    return send(res,200,{items,total:componentRows.length,totalFindings:filtered.length,page,pageSize,view,updatedAt:db.updatedAt||null});
+   }
+   const sorted=['status','published_date','assignment_priority'].includes(queryOptions.sort)?[...prioritized].sort((left,right)=>{
     if(queryOptions.sort==='assignment_priority'){
      const priorityComparison=Number(left.isPrimaryCriticalAssignment===true)-Number(right.isPrimaryCriticalAssignment===true);
      if(priorityComparison)return queryOptions.direction==='asc'?priorityComparison:-priorityComparison;
-     const dateComparison=String(left.publishedDate||left.reportedDate||'').localeCompare(String(right.publishedDate||right.reportedDate||''));
+     const dateComparison=dateValue(left)-dateValue(right);
      return queryOptions.direction==='asc'?dateComparison:-dateComparison;
     }
     if(queryOptions.sort==='published_date'){
-     const comparison=String(left.publishedDate||left.reportedDate||'').slice(0,10).localeCompare(String(right.publishedDate||right.reportedDate||'').slice(0,10));
+     const comparison=dateValue(left)-dateValue(right);
      return queryOptions.direction==='asc'?comparison:-comparison;
     }
     const normalizeStatus=value=>['Patched','Validation Pending'].includes(String(value||''))?'Patch Applied':String(value||'Open');
     const comparison=normalizeStatus(left.status).localeCompare(normalizeStatus(right.status),undefined,{sensitivity:'base'});
     return queryOptions.direction==='asc'?comparison:-comparison;
-   }):filtered;
-   const items=sorted.slice((page-1)*pageSize,page*pageSize).map(row=>{
-    const inventoryId=String(row.inventoryItemId||row.inventoryId||row.inventoryComponentId||'').trim();
-    const summary=componentRemediationSummaryByInventory.get(inventoryId);
-    return summary?{...row,componentRemediationSummary:summary}:row;
-   });
-   return send(res,200,{items,total:filtered.length,page,pageSize,updatedAt:db.updatedAt||null});
+   }):prioritized;
+   const items=sorted.slice((page-1)*pageSize,page*pageSize);
+   return send(res,200,{items,total:filtered.length,page,pageSize,view,totalFindings:filtered.length,updatedAt:db.updatedAt||null});
   }
   if(req.method==='GET'&&u.pathname==='/api/inventory-impact-refresh'){
    const snapshot=impactScanScheduler.snapshot(),requestedJobId=String(u.searchParams.get('jobId')||'');
