@@ -18,7 +18,9 @@ function componentFindingKey(row) {
   const component = String(row?.component || row?.componentName || "").trim().toLowerCase();
   const team = String(row?.teamId || "").trim();
   const deployment = String(row?.deployment || row?.scope || "").trim().toLowerCase();
-  return "component:" + [productId, component, team, deployment].join("|");
+  if (productId || component || team || deployment) return "component:" + [productId, component, team, deployment].join("|");
+  // Incomplete API rows must not collapse into one artificial component.
+  return "finding:" + String(row?.id || row?.cve || row?.advisoryId || Math.random());
 }
 
 function summarizeComponentRemediation(rows) {
@@ -52,8 +54,9 @@ function summarizeComponentRemediation(rows) {
 }
 
 function groupFindingsByComponent(rows) {
+  const safeRows = Array.isArray(rows) ? rows.filter(row => row && typeof row === "object" && !Array.isArray(row)) : [];
   const groups = new Map();
-  for (const row of rows || []) {
+  for (const row of safeRows) {
     const key = componentFindingKey(row);
     const group = groups.get(key) || { key, rows: [] };
     group.rows.push(row);
@@ -1322,7 +1325,7 @@ function ImpactResultsPage({ user }) {
                     <td>{vulnerabilitySourceUrl(row) ? <a className="cve-cell" href={vulnerabilitySourceUrl(row)} target="_blank" rel="noopener noreferrer" title="Open the source vulnerability record">{row.cve || row.advisoryId || "—"}</a> : <strong className="cve-cell">{row.cve || row.advisoryId || "—"}</strong>}</td>
                     <td>{row.publishedDate ? dateLabel(row.publishedDate).split(",")[0] : "—"}</td>
                     <td>{row.source || "—"}</td><td>{row.component || "—"}{!showIndividualFindings && (componentGroups.find(group => group.latest.id === row.id)?.cveCount > 1 || row.discoveryReviewStatus === "New") && <details className="component-cve-expander"><summary>{componentGroups.find(group => group.latest.id === row.id)?.cveCount || 1} CVEs in this component · {(componentGroups.find(group => group.latest.id === row.id)?.rows || []).filter(item => item.discoveryReviewStatus === "New").length + (row.componentBackgroundFindings || []).filter(item => item.discoveryReviewStatus === "New").length + (row.discoveryReviewStatus === "New" && !(componentGroups.find(group => group.latest.id === row.id)?.rows || []).some(item => item.id === row.id) ? 1 : 0)} new to review</summary><ul>
-                      [...(componentGroups.find(group => group.latest.id === row.id)?.rows || []), ...(row.componentBackgroundFindings || [])].map(item => <li key={item.id}><button type="button" className="text-button" onClick={() => showDetails(item)}>{item.cve || item.advisoryId || "Advisory"}</button>{item.discoveryReviewStatus === "New" && <strong className="status-tag status-warning"> NEW · NOT REVIEWED </strong>}<small>{item.reportedDate || item.publishedDate ? dateLabel(item.reportedDate || item.publishedDate).split(",")[0] : "Date unavailable"} · CVSS {item.cvss ?? "—"} · {item.status || "Open"}{item.isPrimaryRemediationAssignment ? " · Primary remediation" : item.remediationAssignmentPriority ? " · " + item.remediationAssignmentPriority : ""}</small>{item.discoveryReviewStatus === "New" && writable && <button type="button" className="secondary-button" disabled={busyRowId === "discovery:" + item.id} onClick={() => markDiscoveryReviewed(item)}>{busyRowId === "discovery:" + item.id ? "Saving…" : "Mark reviewed"}</button>}</li>)}
+                      {[...(componentGroups.find(group => group.latest.id === row.id)?.rows || []), ...(row.componentBackgroundFindings || [])].map(item => <li key={item.id}><button type="button" className="text-button" onClick={() => showDetails(item)}>{item.cve || item.advisoryId || "Advisory"}</button>{item.discoveryReviewStatus === "New" && <strong className="status-tag status-warning"> NEW · NOT REVIEWED </strong>}<small>{item.reportedDate || item.publishedDate ? dateLabel(item.reportedDate || item.publishedDate).split(",")[0] : "Date unavailable"} · CVSS {item.cvss ?? "—"} · {item.status || "Open"}{item.isPrimaryRemediationAssignment ? " · Primary remediation" : item.remediationAssignmentPriority ? " · " + item.remediationAssignmentPriority : ""}</small>{item.discoveryReviewStatus === "New" && writable && <button type="button" className="secondary-button" disabled={busyRowId === "discovery:" + item.id} onClick={() => markDiscoveryReviewed(item)}>{busyRowId === "discovery:" + item.id ? "Saving…" : "Mark reviewed"}</button>}</li>)}
                     </ul></details>}</td><td><strong>{row.product || "—"}</strong></td>
                     <td className="numeric-cell">{row.cvss ?? "—"}</td><td className="numeric-cell">{percentLabel(row.epss)}</td>
                     <td className="numeric-cell">{percentLabel(row.epssPercentile)}</td><td><StatusTag value={kevLabel(row.kev)} /></td>
