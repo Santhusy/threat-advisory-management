@@ -646,7 +646,11 @@ function DashboardPage({ user, onNavigate }) {
     return (a.priority === "Critical" ? 0 : 1) - (b.priority === "Critical" ? 0 : 1);
   });
   const visibleWatchRows = sortedWatchRows.slice(safePage * watchPageSize, (safePage + 1) * watchPageSize);
-  const latestFindingBase = findings.filter(row => ["IMPACTED", "LIKELY IMPACTED", "VERIFY MATCH"].includes(String(row.verdict || "").toUpperCase()) || String(row.status || "").toLowerCase() === "verified patched");
+  const dashboardLifecycleStatuses = new Set(["open", "acknowledged", "in progress", "patch applied", "validation pending", "verified patched", "not affected", "accepted risk", "false positive"]);
+  const latestFindingBase = findings.filter(row =>
+    ["IMPACTED", "LIKELY IMPACTED", "VERIFY MATCH"].includes(String(row.verdict || "").toUpperCase()) ||
+    dashboardLifecycleStatuses.has(String(row.status || "").trim().toLowerCase())
+  );
   const latestProducts = [...new Set(latestFindingBase.map(row => String(row.product || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
   const latestStatuses = [...new Set(latestFindingBase.map(row => String(row.status || "Open").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
   const latestVerdicts = [...new Set(latestFindingBase.map(row => String(row.verdict || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
