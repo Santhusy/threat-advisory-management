@@ -185,7 +185,7 @@ test('impact scan scheduler persists queued status and resolves a completed scan
 
   assert.equal(completion.status, 'Completed');
   assert.equal(completion.progress, 100);
-  assert.deepEqual(scanned, [{ components: ['nginx'] }]);
+  assert.deepEqual(scanned, [{ components: ['nginx'], source: 'test' }]);
   assert.equal(settings.impactScanJobStatus.status, 'Completed');
   assert.ok(saves > 0);
   assert.equal(scheduler.isActive(), false);
