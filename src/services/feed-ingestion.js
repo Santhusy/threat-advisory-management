@@ -193,7 +193,7 @@ async function fetchNvdPublishedCandidates(since,log,options={}){
  // records modified since the previous successful NVD refresh, with a small
  // overlap so updates at the cursor boundary cannot be missed.
  const lastModifiedSince=Number(options.lastModifiedSince)||0;
- const start=lastModifiedSince>0?Math.max(0,lastModifiedSince-10*60*1000):Math.max(0,Number(since)||now-maxDays*86400000);
+ const start=lastModifiedSince>0?Math.max(0,lastModifiedSince-10*60*1000):Math.max(0,now-maxDays*86400000);
  const windowMs=119*86400000,headers=settings.nvdApiKey?{'apiKey':settings.nvdApiKey}:{};
  for(let chunkStart=start;chunkStart<now;chunkStart+=windowMs){
   const chunkEnd=Math.min(now,chunkStart+windowMs),from=new Date(chunkStart).toISOString(),to=new Date(chunkEnd).toISOString();
