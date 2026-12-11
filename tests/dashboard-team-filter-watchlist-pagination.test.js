@@ -181,13 +181,15 @@ test('component remediation status aggregates all CVEs and keeps grouped rows re
 });
 
 
-test('Impact Results component status aggregates CVEs across pagination boundaries', () => {
+test('Impact Results component view aggregates the complete CVE set before pagination and filtering', () => {
   const server = readServerSource();
   const modules = readFrontendSource();
-  assert.ok(server.includes('const scopedResults=teamScopedResults(a.user);'));
-  assert.ok(server.includes('const componentRemediationSummaryByInventory=new Map();'));
-  assert.ok(server.includes('componentRemediationSummaryByInventory.set(inventoryId,summarizeComponentRemediation(componentFindings))'));
+  assert.ok(server.includes('scopedResults=teamScopedResults(a.user)'));
+  assert.ok(server.includes('while(allRows.length<totalRows'));
+  assert.ok(server.includes('prioritizeComponentRemediation(scopedResults,{isActionableVerdict})'));
   assert.ok(server.includes('componentRemediationSummary:summary'));
+  assert.ok(server.includes('componentBackgroundFindings:ordered.filter'));
   assert.ok(modules.includes('row.componentRemediationSummary)?.componentRemediationSummary'));
   assert.ok(modules.includes('cveCount: remediationSummary.cveCount || ordered.length'));
+  assert.ok(modules.includes('view: showIndividualFindings ? \'individual\' : \'component\''));
 });
