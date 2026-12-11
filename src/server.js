@@ -820,6 +820,14 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
     return summary?{...row,componentRemediationSummary:summary}:row;
    });
 
+   const cveStatusCounts=new Map();
+   currentInventoryResults.forEach(row=>{
+    const status=String(row.status||'Open').trim()||'Open';
+    cveStatusCounts.set(status,(cveStatusCounts.get(status)||0)+1);
+   });
+   const cveStatusSummary=[...cveStatusCounts.entries()].map(([status,count])=>({status,count}))
+    .sort((left,right)=>right.count-left.count||left.status.localeCompare(right.status));
+
    const rules=dashboard.priorityRules||{};
    const isKev=row=>row?.kev===true||['yes','true','1'].includes(String(row?.kev||'').toLowerCase());
    const numeric=value=>value!==undefined&&value!==null&&value!==''&&Number.isFinite(Number(value));
@@ -964,6 +972,7 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
     },
     teams:teams.map(team=>({id:team.id,name:team.name||'Unassigned'})),
     teamStatusSummary,
+    cveStatusSummary,
     watchlist:highRisk.slice(0,500).map(row=>({
      id:row.id||'',cve:row.cve||row.advisoryId||'',advisoryId:row.advisoryId||'',
      component:row.component||'',product:row.product||'—',cvss:row.cvss??null,
