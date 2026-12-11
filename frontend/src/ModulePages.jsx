@@ -1022,6 +1022,7 @@ function ImpactResultsPage({ user }) {
   const [historyError, setHistoryError] = useState("");
   const [refreshKey, setRefreshKey] = useState(0);
   const [showIndividualFindings, setShowIndividualFindings] = useState(false);
+  const [showHistoricalFindings, setShowHistoricalFindings] = useState(false);
   const requestSequence = useRef(0);
   const writable = canEdit(user);
 
@@ -1047,7 +1048,7 @@ function ImpactResultsPage({ user }) {
     const controller = new AbortController();
     const requestId = ++requestSequence.current;
     const parts = sortValue.split("-");
-    const qs = queryString({ q: query, verdict, teamId, dateFrom, dateTo, page, pageSize, sort: parts[0], direction: parts[1], view: showIndividualFindings ? 'individual' : 'component' });
+    const qs = queryString({ q: query, verdict, teamId, dateFrom, dateTo, page, pageSize, sort: parts[0], direction: parts[1], view: showIndividualFindings ? 'individual' : 'component', includeHistory: showHistoricalFindings ? 'true' : 'false' });
     setLoading(true);
     setError("");
 
@@ -1079,7 +1080,7 @@ function ImpactResultsPage({ user }) {
     }
     load();
     return () => controller.abort();
-  }, [query, verdict, teamId, dateFrom, dateTo, sortValue, page, pageSize, refreshKey, showIndividualFindings]);
+  }, [query, verdict, teamId, dateFrom, dateTo, sortValue, page, pageSize, refreshKey, showIndividualFindings, showHistoricalFindings]);
 
   function updateDraft(row, field, value) {
     setDrafts(current => ({
@@ -1306,7 +1307,7 @@ function ImpactResultsPage({ user }) {
       </div>
 
       <Card title="Findings register" description={loading ? "Retrieving the latest team-scoped findings…" : (showIndividualFindings ? "Showing individual CVE findings " : "Showing component remediation assignments ") + from.toLocaleString() + "–" + to.toLocaleString() + " of " + total.toLocaleString() + (showIndividualFindings ? " findings" : " components")}>
-        <div className="impact-grouping-toggle"><span>{showIndividualFindings ? "Individual CVE view" : "Component view"}</span><button type="button" className="secondary-button" onClick={() => setShowIndividualFindings(value => !value)}>{showIndividualFindings ? "Group by component" : "Show individual CVEs"}</button></div>
+        <div className="impact-grouping-toggle"><span>{showIndividualFindings ? "Individual CVE view" : "Component view"}</span><div className="heading-actions"><button type="button" className="secondary-button" onClick={() => setShowHistoricalFindings(value => !value)}>{showHistoricalFindings ? "Hide historical findings" : "Show historical findings"}</button><button type="button" className="secondary-button" onClick={() => setShowIndividualFindings(value => !value)}>{showIndividualFindings ? "Group by component" : "Show individual CVEs"}</button></div></div>
         {loading ? <ModuleLoading label="Loading Impact Results…" /> : result.items.length ? (
           <div className="table-scroll impact-results-table-scroll">
             <table className="impact-results-table">
