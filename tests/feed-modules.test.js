@@ -56,6 +56,7 @@ test('feed ingestion queues its full impact scan through the shared scheduler', 
   const queuedScans = [];
   const directScanCalls = [];
   const {service} = makeFeedService({
+    db: {advisories: [{id: 'FEED-CVE-2026-12345-Google-Chrome', cve: 'CVE-2026-12345', component: 'Google Chrome', scanStatus: 'Pending', needsComponent: false}]},
     settings: {
       useKev: false, useEuvd: false, autoPromote: true, autoScan: true,
       sourceEnabled: {cisaKev: false, cveProgram: false, nvd: false, euvd: false, epss: true},
