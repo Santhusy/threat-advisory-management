@@ -10,7 +10,7 @@ test('automatic emails are limited to affected inventory findings and use automa
   const server = readServerSource();
   assert.ok(server.includes('queueAutomaticAffectedEmail'));
   assert.ok(server.includes('isActionableVerdict(v.verdict)'));
-  assert.ok(server.includes('productSpoc?.id||teamSpoc?.id||owner?.id'));
+  assert.ok(server.includes('componentSpoc?.id||owner?.id||productSpoc?.id||teamSpoc?.id'));
   assert.ok(server.includes('processImpactEmailOutbox'));
   assert.ok(server.includes('smtpIsConfigured'));
   assert.ok(server.includes('automatic'));
