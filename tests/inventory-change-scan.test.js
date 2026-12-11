@@ -67,7 +67,7 @@ test('a feed-triggered full scan includes inventory added while the feed lock is
   assert.equal(inventoryJob.jobId, feedJob.jobId);
   assert.equal(inventoryJob.components, null, 'the queued full scan must remain a full scan');
   assert.equal(inventoryJob.waitingForFeeds, true);
-  assert.equal(inventoryJob.source, 'feed-refresh');
+  assert.equal(inventoryJob.source, 'inventory-single-change');
 });
 
 test('inventory changes arriving during a full scan are processed in a serialized follow-up scan', async () => {
@@ -122,8 +122,8 @@ test('inventory changes arriving during a full scan are processed in a serialize
 
     releaseFirst();
     await waitFor(() => calls.length === 2, 'The targeted follow-up scan did not start.');
-    assert.deepEqual(calls[0], {});
-    assert.deepEqual(calls[1], {components: ['google chrome']});
+    assert.deepEqual(calls[0], {source: 'feed-refresh'});
+    assert.deepEqual(calls[1], {components: ['google chrome'], source: 'inventory-single-change'});
     assert.equal(maxActiveScans, 1, 'two impact scans must never run concurrently');
 
     releaseSecond();

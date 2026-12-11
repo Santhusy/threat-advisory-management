@@ -75,7 +75,7 @@ test('incremental follow-up scans merge uploads and retain a visible job until q
   assert.ok(scheduler.includes('pendingComponents'));
   assert.ok(scheduler.includes('pendingDueAt'));
   assert.ok(scheduler.includes('mergeImpactScanComponents(impactScanJobStatus.pendingComponents,components)'));
-  assert.ok(scheduler.includes('await scan(components?{components}:{})'));
+    assert.ok(scheduler.includes('await scan(components?{components,source:impactScanJobStatus.source}:{source:impactScanJobStatus.source})'));
   assert.ok(scheduler.includes("status:'Queued',queued:true,running:false"));
 });
 
