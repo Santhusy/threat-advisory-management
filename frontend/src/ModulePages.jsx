@@ -160,6 +160,7 @@ export default function ModulePage({ pageId, user }) {
     case "teams": return admin ? <AdministrationPage user={user} initialTab="teams" /> : <EmptyRows>Administrator access is required for Team Management.</EmptyRows>;
     case "users": return admin ? <AdministrationPage user={user} initialTab="users" /> : <EmptyRows>Administrator access is required for User Management.</EmptyRows>;
     case "configurations": return superAdmin ? <AdministrationPage user={user} initialTab="settings" /> : <EmptyRows>Super Admin access is required for Configurations.</EmptyRows>;
+    case "advisory-cleanup": return superAdmin ? <HistoricalAdvisoryCleanupPage /> : <EmptyRows>Super Admin access is required for Historical Advisory Cleanup.</EmptyRows>;
     case "reports": return <ReportsPage user={user} />;
     case "system-health": return admin ? <SystemHealthPage /> : <EmptyRows>Administrator access is required for System Health.</EmptyRows>;
     default: return <EmptyRows>This module is not available.</EmptyRows>;
@@ -2677,5 +2678,70 @@ function CriticalAdvisoryPage({ user }) {
         ]} rows={visibleItems}/>}
     </Card>
 
+  </section>;
+}
+
+
+function HistoricalAdvisoryCleanupPage() {
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
+  const [preview, setPreview] = useState(null);
+  const [confirmation, setConfirmation] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+
+  const validRange = dateFrom && dateTo && dateFrom <= dateTo;
+  const loadPreview = async () => {
+    if (!validRange) { setError("Select a valid date range."); return; }
+    setBusy(true); setError(""); setNotice(""); setPreview(null); setConfirmation("");
+    try {
+      const result = await api("/api/admin/advisory-cleanup/preview", { method: "POST", body: { dateFrom, dateTo } });
+      setPreview(result.preview || null);
+    } catch (requestError) { setError(shortError(requestError)); }
+    finally { setBusy(false); }
+  };
+  const deleteEligible = async () => {
+    if (confirmation !== "DELETE" || !preview?.eligible) return;
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const result = await api("/api/admin/advisory-cleanup/delete", { method: "POST", body: { dateFrom, dateTo, confirmation } });
+      setNotice(result.deleted + " unlinked advisory records deleted. " + result.protected + " linked records were preserved.");
+      setPreview(null); setConfirmation("");
+    } catch (requestError) { setError(shortError(requestError)); }
+    finally { setBusy(false); }
+  };
+
+  return <section className="legacy-module-page">
+    <PageHeading eyebrow="SUPER ADMINISTRATION" title="Historical Advisory Cleanup"
+      description="Remove old, unlinked advisory feed records by publication date to manage database storage. Findings and operational history are protected." />
+    <ModuleError error={error} />
+    {notice && <div className="success-banner" role="status">{notice}</div>}
+    <Card title="Select advisory date range" description="Only advisory records dated within this inclusive range are considered. Records without a reliable date are preserved.">
+      <div className="module-form-grid">
+        <Field label="From date"><input type="date" value={dateFrom} onChange={event => { setDateFrom(event.target.value); setPreview(null); }} /></Field>
+        <Field label="To date"><input type="date" value={dateTo} onChange={event => { setDateTo(event.target.value); setPreview(null); }} /></Field>
+      </div>
+      <div className="module-form-actions">
+        <button type="button" className="primary-button" onClick={loadPreview} disabled={!validRange || busy}>{busy ? "Processing…" : "Preview records"}</button>
+      </div>
+    </Card>
+    {preview && <Card title="Cleanup preview" description={"Inclusive date range: " + preview.from + " to " + preview.to}>
+      <div className="legacy-kpi-grid">
+        <article className="legacy-kpi-card"><label>Records in range</label><strong>{Number(preview.totalInRange || 0).toLocaleString()}</strong></article>
+        <article className="legacy-kpi-card"><label>Eligible for deletion</label><strong>{Number(preview.eligible || 0).toLocaleString()}</strong></article>
+        <article className="legacy-kpi-card"><label>Protected linked records</label><strong>{Number(preview.protected || 0).toLocaleString()}</strong></article>
+        <article className="legacy-kpi-card"><label>Missing date (preserved)</label><strong>{Number(preview.missingDate || 0).toLocaleString()}</strong></article>
+      </div>
+      <div className="warning-banner">Deletion permanently removes only eligible advisory feed records. Any advisory linked to an impact finding is protected, including closed findings. Inventory, remediation and audit history are not deleted.</div>
+      {preview.eligible > 0 ? <>
+        <Field label='Type DELETE to confirm'>
+          <input value={confirmation} onChange={event => setConfirmation(event.target.value)} placeholder="DELETE" autoComplete="off" />
+        </Field>
+        <div className="module-form-actions">
+          <button type="button" className="danger-button" onClick={deleteEligible} disabled={busy || confirmation !== "DELETE"}>{busy ? "Deleting…" : "Delete eligible advisories"}</button>
+        </div>
+      </> : <p>No unlinked advisory records are eligible for deletion in this date range.</p>}
+    </Card>}
   </section>;
 }
