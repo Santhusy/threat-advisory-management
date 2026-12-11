@@ -105,7 +105,7 @@ function runAutomaticAdvisoryCleanup({ db, settings, saveDb, crypto, now = new D
 }
 
 async function handleHistoricalAdvisoryCleanupRoute({ req, res, u, a, body, send, requireRole, db, saveDb, crypto, settings, saveSettings }) {
-  if (!['/api/admin/advisory-cleanup/preview', '/api/admin/advisory-cleanup/delete', '/api/admin/advisory-cleanup/retention-settings'].includes(u.pathname)) return false;
+  if (!['/api/admin/advisory-cleanup/preview', '/api/admin/advisory-cleanup/delete', '/api/admin/advisory-cleanup/retention-settings', '/api/admin/advisory-cleanup/retention-preview'].includes(u.pathname)) return false;
   if (!requireRole(a, res, ['superadmin'])) return true;
 
   if (u.pathname.endsWith('/retention-settings')) {
@@ -130,6 +130,15 @@ async function handleHistoricalAdvisoryCleanupRoute({ req, res, u, a, body, send
     };
     saveSettings();
     send(res, 200, { ok: true, config: settings.advisoryRetention });
+    return true;
+  }
+
+  if (u.pathname.endsWith('/retention-preview')) {
+    if (req.method !== 'POST') { send(res, 405, { error: 'Use POST for this operation.' }); return true; }
+    const submitted = await body(req);
+    const days = Number(submitted.retentionDays);
+    if (![10, 15, 30, 60, 90, 180, 365].includes(days)) { send(res, 400, { error: 'Choose a supported retention period.' }); return true; }
+    send(res, 200, { preview: buildRetentionPreview(db, days) });
     return true;
   }
 
