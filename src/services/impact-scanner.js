@@ -235,6 +235,8 @@ function createImpactScanner(getContext) {
   await forEachWithYield(db.inventory||[],item=>{if(scanInventoryItemIds?scanInventoryItemIds.has(String(item.id||'')):(!scanComponents||scanComponents.has(norm(item.component)))){ensureInventoryMonitoringStart(item);rawInventory.push({...item,scope:'product'})}});
   await forEachWithYield(db.onPremInventory||[],item=>{if(scanInventoryItemIds?scanInventoryItemIds.has(String(item.id||'')):(!scanComponents||scanComponents.has(norm(item.component)))){ensureInventoryMonitoringStart(item);rawInventory.push({...item,scope:'onprem'})}});
   const inventoryByKey=new Map();
+  const monitoringInventoryById=new Map(rawInventory.map(item=>[String(item.id||''),item]));
+  for(const previous of allPreviousResults){const monitoredItem=monitoringInventoryById.get(String(previous.inventoryItemId||''));if(monitoredItem)previous.monitoringWindowState=isAdvisoryInMonitoringWindow(previous,monitoredItem)?'Current':'Historical'}
   await forEachWithYield(rawInventory,item=>{const master=productByName.get(norm(item.product)),productId=String(item.productId||item.productMasterId||master?.id||norm(item.product)),key=[productId,norm(item.component),norm(item.environment||'unspecified'),norm(item.scope||'product')].join('|');inventoryByKey.set(key,{...item,productId})});
   const out=[],allInventory=[...inventoryByKey.values()],inventoryByComponent=new Map(),discoveryBatchIdsByComponent=new Map();
   const discoveryBatchIdFor = item => {
