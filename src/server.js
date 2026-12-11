@@ -1232,6 +1232,7 @@ async function startServer(){
  const runAdvisoryRetentionIfDue = () => {
   const config = settings.advisoryRetention || {};
   if (config.enabled !== true) return;
+  if (feedRunBusy || inventoryImpactWorker?.isActive() || impactScanScheduler?.isActive()) return;
   const nextRun = Date.parse(config.nextRunAt || '');
   if (Number.isFinite(nextRun) && nextRun > Date.now()) return;
   try {
