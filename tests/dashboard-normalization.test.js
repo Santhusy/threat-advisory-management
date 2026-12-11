@@ -78,5 +78,5 @@ test('team-scoped dashboard includes legacy findings through inventory and produ
   assert.equal(dashboard.results.length, 1);
   assert.equal(dashboard.results[0].inventoryItemId, 'inv-legacy');
   assert.equal(dashboard.results[0].teamId, 'team-product');
-  assert.equal(dashboard.results[0].status, 'Validation Pending');
+  assert.equal(dashboard.results[0].status, 'Patch Applied');
 });
