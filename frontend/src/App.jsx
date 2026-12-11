@@ -636,7 +636,7 @@ function DashboardPage({ user, onNavigate }) {
     if (["IMPACTED", "LIKELY IMPACTED", "VERIFY MATCH"].includes(String(row.verdict || "").toUpperCase())) {
       item.flagged += row.count;
       if (!["Verified Patched", "Not Affected", "False positive", "Accepted risk", "N/A"].includes(row.status)) item.open += row.count;
-      if (["Open", "Acknowledged", "In Progress", "Patch Applied"].includes(row.status || "Open")) item.impacted += row.count;
+      if (["Open", "Acknowledged", "In Progress", "Patch Applied", "Validation Pending", "Action Required"].includes(row.status || "Open")) item.impacted += row.count;
     }
     if (row.status === "Verified Patched") item.patched += row.count;
     byTeam.set(key, item);
