@@ -638,7 +638,23 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
     const result=await postgresStateStore.listImpactResults(queryOptions);
     return send(res,200,{...result,updatedAt:db.updatedAt||null});
    }
-   const filtered=teamScopedResults(a.user).filter(row=>
+   const scopedResults=teamScopedResults(a.user);
+   // Build component summaries from the complete scoped result set before applying
+   // filters and pagination. Otherwise CVEs split across pages could make a component
+   // appear patched when an unresolved CVE exists on another page.
+   const findingsByInventory=new Map();
+   for(const row of scopedResults){
+    const inventoryId=String(row.inventoryItemId||row.inventoryId||row.inventoryComponentId||'').trim();
+    if(!inventoryId)continue;
+    const componentFindings=findingsByInventory.get(inventoryId)||[];
+    componentFindings.push(row);
+    findingsByInventory.set(inventoryId,componentFindings);
+   }
+   const componentRemediationSummaryByInventory=new Map();
+   for(const [inventoryId,componentFindings] of findingsByInventory){
+    componentRemediationSummaryByInventory.set(inventoryId,summarizeComponentRemediation(componentFindings));
+   }
+   const filtered=scopedResults.filter(row=>
     (!requestedTeam||String(row.teamId||'')===requestedTeam)&&
     (!queryOptions.verdict||row.verdict===queryOptions.verdict)&&
     (!queryOptions.status||String(row.status||'Open')===queryOptions.status)&&
@@ -662,7 +678,11 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
     const comparison=normalizeStatus(left.status).localeCompare(normalizeStatus(right.status),undefined,{sensitivity:'base'});
     return queryOptions.direction==='asc'?comparison:-comparison;
    }):filtered;
-   const items=sorted.slice((page-1)*pageSize,page*pageSize);
+   const items=sorted.slice((page-1)*pageSize,page*pageSize).map(row=>{
+    const inventoryId=String(row.inventoryItemId||row.inventoryId||row.inventoryComponentId||'').trim();
+    const summary=componentRemediationSummaryByInventory.get(inventoryId);
+    return summary?{...row,componentRemediationSummary:summary}:row;
+   });
    return send(res,200,{items,total:filtered.length,page,pageSize,updatedAt:db.updatedAt||null});
   }
   if(req.method==='GET'&&u.pathname==='/api/inventory-impact-refresh'){
