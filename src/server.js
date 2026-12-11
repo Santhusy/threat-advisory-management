@@ -646,7 +646,13 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
     (!queryOptions.dateTo||String(row.publishedDate||row.reportedDate||'').slice(0,10)<=queryOptions.dateTo)
    );
    const page=Math.max(1,queryOptions.page),pageSize=Math.min(200,Math.max(1,queryOptions.pageSize));
-   const sorted=['status','published_date'].includes(queryOptions.sort)?[...filtered].sort((left,right)=>{
+   const sorted=['status','published_date','assignment_priority'].includes(queryOptions.sort)?[...filtered].sort((left,right)=>{
+    if(queryOptions.sort==='assignment_priority'){
+     const priorityComparison=Number(left.isPrimaryCriticalAssignment===true)-Number(right.isPrimaryCriticalAssignment===true);
+     if(priorityComparison)return queryOptions.direction==='asc'?priorityComparison:-priorityComparison;
+     const dateComparison=String(left.publishedDate||left.reportedDate||'').localeCompare(String(right.publishedDate||right.reportedDate||''));
+     return queryOptions.direction==='asc'?dateComparison:-dateComparison;
+    }
     if(queryOptions.sort==='published_date'){
      const comparison=String(left.publishedDate||left.reportedDate||'').slice(0,10).localeCompare(String(right.publishedDate||right.reportedDate||'').slice(0,10));
      return queryOptions.direction==='asc'?comparison:-comparison;
@@ -694,7 +700,7 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
   if(req.method==='GET'&&u.pathname==='/api/dashboard-data'){
    const dashboard=teamScopedDashboardData(a.user);
    const advisoryFields=['id','advisoryId','cve','component','aliases','severity','cvss','epss','epssPercentile','epssDate','kev','euvd','priority','priorityReason','priorityWatch','source','discoverySources','publishedDate','lastModifiedDate'];
-   const resultFields=['id','trackingKey','advisoryId','cve','component','severity','cvss','epss','epssPercentile','epssDate','kev','source','discoverySources','product','matched','version','environment','verdict','versionCheck','status','notes','teamId','assignedTo','updatedAt','priority','exploitationSignal','lastSeenAt'];
+   const resultFields=['id','trackingKey','advisoryId','cve','component','severity','cvss','epss','epssPercentile','epssDate','kev','source','discoverySources','product','matched','version','environment','verdict','versionCheck','status','notes','teamId','assignedTo','updatedAt','priority','exploitationSignal','lastSeenAt','isPrimaryCriticalAssignment','assignmentPriority','primaryCriticalCve'];
    const productFields=['id','name','teamId','spocId','status'];
    const project=(rows,fields)=>rows.map(row=>Object.fromEntries(fields.filter(key=>row[key]!==undefined).map(key=>[key,row[key]])));
    return send(res,200,{
@@ -756,7 +762,7 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
      component:row.component||'',product:row.product||'',severity:row.severity||advisory?.severity||'',
      publishedDate:row.publishedDate||row.reportedDate||advisory?.publishedDate||advisory?.publishedAt||advisory?.reportedDate||'',
      reportedDate:row.reportedDate||row.publishedDate||advisory?.reportedDate||advisory?.publishedDate||advisory?.publishedAt||'',
-     verdict:row.verdict||'',status:row.status||'Open',identifiedAt:row.identifiedAt||'',lastSeenAt:row.lastSeenAt||'',updatedAt:row.updatedAt||'',remediationUpdatedAt:row.remediationUpdatedAt||row.updatedAt||'',remediationUpdatedBy:row.remediationUpdatedBy||'',assignedTo:row.assignedTo||'',teamId:row.teamId||'',
+     verdict:row.verdict||'',status:row.status||'Open',priority:row.priority||'',isPrimaryCriticalAssignment:row.isPrimaryCriticalAssignment===true,assignmentPriority:row.assignmentPriority||'Standard',primaryCriticalCve:row.primaryCriticalCve||'',identifiedAt:row.identifiedAt||'',lastSeenAt:row.lastSeenAt||'',updatedAt:row.updatedAt||'',remediationUpdatedAt:row.remediationUpdatedAt||row.updatedAt||'',remediationUpdatedBy:row.remediationUpdatedBy||'',assignedTo:row.assignedTo||'',teamId:row.teamId||'',
      teamName:teamById.get(String(row.teamId||''))||'Unassigned',notes:row.notes||''
     };
    });
