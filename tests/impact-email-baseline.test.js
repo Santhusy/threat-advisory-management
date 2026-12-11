@@ -6,6 +6,7 @@ const {
   baselineExistingImpactFindings,
   getImpactBaselineStatus
 } = require('../src/services/impact-email-baseline');
+const { handleRemediationNotificationRoutes } = require('../src/routes/remediation');
 
 test('initial baseline marks only open actionable findings and blocks their pending emails', () => {
   const db = {
@@ -55,4 +56,55 @@ test('baseline operation is idempotent and new actionable findings remain unbase
   assert.equal(db.results[0].baselineAt, '2026-12-10T00:00:00.000Z');
   assert.equal(db.results[1].baselineAt, '2026-12-11T11:00:00.000Z');
   assert.equal(db.auditLog.length, 1);
+});
+
+test('first enable of email notifications baselines existing findings before enabling delivery', async () => {
+  const db = { impactNotificationSettings: { enabled: false }, impactBaseline: null };
+  let baselineCalls = 0;
+  let response;
+  const handled = await handleRemediationNotificationRoutes({
+    req: { method: 'POST' }, res: {}, u: { pathname: '/api/admin/impact-email-settings' },
+    a: { user: { id: 'admin-1', role: 'admin', displayName: 'Admin User' } },
+    requireRole: () => true, body: async () => ({ enabled: true }),
+    getImpactNotificationSettings: () => db.impactNotificationSettings,
+    getDb: () => db,
+    baselineImpactFindings: actor => {
+      baselineCalls++;
+      assert.equal(actor, 'Admin User');
+      db.impactBaseline = { completedAt: '2026-12-11T10:00:00.000Z' };
+      return { baselinedCount: 3 };
+    },
+    smtpIsConfigured: () => false,
+    saveDb: () => {},
+    processImpactEmailOutbox: () => Promise.resolve(),
+    send: (_res, status, payload) => { response = { status, payload }; }
+  });
+  assert.equal(handled, true);
+  assert.equal(baselineCalls, 1);
+  assert.equal(db.impactNotificationSettings.enabled, true);
+  assert.equal(response.status, 200);
+});
+
+test('Admin can inspect and manually run the impact baseline', async () => {
+  let response;
+  let saved = 0;
+  let baselineCalls = 0;
+  const deps = {
+    req: { method: 'GET' }, res: {}, u: { pathname: '/api/admin/impact-baseline' },
+    a: { user: { id: 'admin-1', role: 'admin' } },
+    requireRole: () => true,
+    getImpactBaselineStatus: () => ({ unbaselinedCount: 4 }),
+    baselineImpactFindings: () => { baselineCalls++; return { baselinedCount: 4, blockedEmails: 2 }; },
+    saveDb: () => { saved++; },
+    send: (_res, status, payload) => { response = { status, payload }; }
+  };
+  assert.equal(await handleRemediationNotificationRoutes(deps), true);
+  assert.deepEqual(response.payload, { baseline: { unbaselinedCount: 4 } });
+
+  deps.req = { method: 'POST' };
+  response = null;
+  assert.equal(await handleRemediationNotificationRoutes(deps), true);
+  assert.equal(baselineCalls, 1);
+  assert.equal(saved, 1);
+  assert.deepEqual(response.payload, { ok: true, baseline: { baselinedCount: 4, blockedEmails: 2 } });
 });
