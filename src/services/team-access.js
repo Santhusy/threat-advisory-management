@@ -20,7 +20,7 @@ function createTeamAccessService({ getDb, getTeams, getSettings, norm, cleanUser
       onPremInventory: db.onPremInventory || [],
       products: db.products || [],
       teams: getTeams() || []
-    }).map(row => row.status === 'Patched' ? { ...row, status: 'Patch Applied' } : row);
+    }).map(row => ['Patched', 'Validation Pending'].includes(row.status) ? { ...row, status: 'Patch Applied' } : row);
     if (isCrossTeamUser(user)) return normalized;
     const allowed = userTeamSet(user);
     return normalized.filter(row => allowed.has(String(row.teamId || '')));
