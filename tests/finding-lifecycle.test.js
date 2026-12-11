@@ -187,7 +187,7 @@ test('NVD refresh uses a last-modified cursor with overlap after its first publi
     }
   });
 
-  const cursor = Date.parse('2026-12-11T10:00:00.000Z');
+  const cursor = Date.parse('2026-12-10T10:00:00.000Z');
   await service.fetchNvdPublishedCandidates(cursor, [], { lastModifiedSince: cursor });
   const incremental = new URL(urls[0]);
   assert.ok(incremental.searchParams.has('lastModStartDate'));
