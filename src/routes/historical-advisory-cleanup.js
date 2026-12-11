@@ -42,6 +42,8 @@ function buildCleanupPreview(db, from, to) {
 }
 
 
+function advisoryFirstSeenTimestamp(item) { return Date.parse(item?.firstSeenAt || item?.discoveredAt || item?.createdAt || ''); }
+
 function buildRetentionPreview(db, retentionDays, now = new Date()) {
   const cutoff = now.getTime() - Math.max(1, Number(retentionDays) || 10) * 86400000;
   const advisories = Array.isArray(db.advisories) ? db.advisories : [];
@@ -54,7 +56,7 @@ function buildRetentionPreview(db, retentionDays, now = new Date()) {
   }
   let eligible = 0, protectedCount = 0, missingFirstSeenAt = 0;
   for (const item of advisories) {
-    const firstSeen = Date.parse(item?.firstSeenAt || '');
+    const firstSeen = advisoryFirstSeenTimestamp(item);
     if (!Number.isFinite(firstSeen)) { missingFirstSeenAt++; continue; }
     if (firstSeen > cutoff) continue;
     const ids = [item.id, item.advisoryId].filter(Boolean).map(String);
