@@ -24,6 +24,7 @@ function scannerFixture() {
       version: '120',
       environment: 'SaaS',
       teamId: 'team-it',
+      ownerId: 'component-owner',
       owner: 'component.owner@example.com'
     }],
     onPremInventory: [],
