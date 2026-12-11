@@ -19,13 +19,13 @@ function isAdvisoryInMonitoringWindow(advisory, inventoryItem) {
   const start = dayKey(inventoryItem && inventoryItem.monitoringStartedAt);
   // Legacy inventory is handled by the caller's one-time timestamp initialization.
   if (!start) return true;
-  const advisoryDays = [
-    advisory && advisory.publishedDate,
-    advisory && advisory.publishedAt,
-    advisory && advisory.lastModifiedDate,
-    advisory && advisory.firstSeenAt
-  ].map(dayKey).filter(Boolean);
-  return advisoryDays.some(day => day >= start);
+  const publishedDay = dayKey(advisory && (advisory.publishedDate || advisory.publishedAt));
+  const modifiedDay = dayKey(advisory && advisory.lastModifiedDate);
+  // Publication/update dates take precedence over ingestion time. A historical
+  // advisory first imported today must not become a "new" vulnerability.
+  const activityDay = [publishedDay, modifiedDay].filter(Boolean).sort().pop() ||
+    dayKey(advisory && advisory.firstSeenAt);
+  return !!activityDay && activityDay >= start;
 }
 
 module.exports = { dayKey, ensureInventoryMonitoringStart, isAdvisoryInMonitoringWindow };
