@@ -19,6 +19,7 @@ const { createInventoryImpactWorker } = require('./services/inventory-impact-wor
 const { archiveInventoryFindings } = require('./services/inventory-removal');
 const { createReportingService } = require('./services/reporting');
 const { normalizeDashboardResults } = require('./services/dashboard-normalization');
+const { summarizeComponentRemediation } = require('./services/component-remediation-summary');
 const { createFeedIngestionService } = require('./services/feed-ingestion');
 const { createFeedRefreshScheduler } = require('./services/feed-refresh-scheduler');
 const { handleFeedRoutes } = require('./routes/feeds');
@@ -738,7 +739,8 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
      dashboardLifecycleStatuses.has(String(row.status||'').trim().toUpperCase()))&&
     String(row.verdict||'').toUpperCase()!=='INVENTORY REMOVED'
    ).sort((left,right)=>
-    (Date.parse(right.remediationUpdatedAt||right.updatedAt||0)||0)-(Date.parse(left.remediationUpdatedAt||left.updatedAt||0)||0)
+    (Date.parse(right.remediationUpdatedAt||right.identifiedAt||right.updatedAt||right.publishedDate||right.reportedDate||right.lastSeenAt||0)||0)-
+    (Date.parse(left.remediationUpdatedAt||left.identifiedAt||left.updatedAt||left.publishedDate||left.reportedDate||left.lastSeenAt||0)||0)
    ).slice(0,100).map(row=>{
     const cve=String(row.cve||row.advisoryId||'').trim().toUpperCase();
     const component=String(row.component||'').trim().toLowerCase();
@@ -753,35 +755,39 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
      component:row.component||'',product:row.product||'',severity:row.severity||advisory?.severity||'',
      publishedDate:row.publishedDate||row.reportedDate||advisory?.publishedDate||advisory?.publishedAt||advisory?.reportedDate||'',
      reportedDate:row.reportedDate||row.publishedDate||advisory?.reportedDate||advisory?.publishedDate||advisory?.publishedAt||'',
-     verdict:row.verdict||'',status:row.status||'Open',updatedAt:row.updatedAt||'',remediationUpdatedAt:row.remediationUpdatedAt||row.updatedAt||'',remediationUpdatedBy:row.remediationUpdatedBy||'',assignedTo:row.assignedTo||'',teamId:row.teamId||'',
+     verdict:row.verdict||'',status:row.status||'Open',identifiedAt:row.identifiedAt||'',lastSeenAt:row.lastSeenAt||'',updatedAt:row.updatedAt||'',remediationUpdatedAt:row.remediationUpdatedAt||row.updatedAt||'',remediationUpdatedBy:row.remediationUpdatedBy||'',assignedTo:row.assignedTo||'',teamId:row.teamId||'',
      teamName:teamById.get(String(row.teamId||''))||'Unassigned',notes:row.notes||''
     };
    });
 
-   // The remediation chart follows the N/A KPI's current-inventory rule for every status.
-   // Keep historical/orphaned findings in Impact Results, but exclude them from this dashboard chart.
-   // Send component keys so the client can union them across verdict groups without double-counting.
-   // A component can have several CVE result rows. Its dashboard status must come
-   // from the most recently updated remediation record, not from every historical CVE row.
-   const latestResultByInventory=new Map();
+   // Aggregate every CVE finding for each current inventory component.
+   // A newly discovered actionable CVE must keep the component in Action Required,
+   // even when older CVEs on that component are already Verified Patched.
+   const currentInventoryById=new Map([...inventory,...onPremInventory]
+    .map(item=>[String(item.id||'').trim(),item]).filter(([id])=>id));
+   const findingsByInventory=new Map();
    for(const row of results){
-    const inventoryId=String(row.inventoryItemId||'').trim();
-    if(!inventoryId||!currentInventoryIds.has(inventoryId))continue;
-    const current=latestResultByInventory.get(inventoryId);
-    const rowUpdatedAt=Date.parse(row.remediationUpdatedAt||row.updatedAt||'')||0;
-    const currentUpdatedAt=Date.parse(current?.remediationUpdatedAt||current?.updatedAt||'')||0;
-    if(!current||rowUpdatedAt>=currentUpdatedAt)latestResultByInventory.set(inventoryId,row);
+    const inventoryId=String(row.inventoryItemId||row.inventoryId||row.inventoryComponentId||'').trim();
+    if(!inventoryId||!currentInventoryById.has(inventoryId))continue;
+    const rows=findingsByInventory.get(inventoryId)||[];
+    rows.push(row);
+    findingsByInventory.set(inventoryId,rows);
    }
    const groupMap=new Map();
-   for(const [inventoryId,row] of latestResultByInventory){
-    const teamId=String(row.teamId||'');
-    const status=String(row.status||'Open');
-    // Keep the N/A remediation distribution aligned with the current-inventory KPI.
-    // Historical/orphaned N/A results remain in Impact Results, not this chart.
-    const verdict=String(row.verdict||'Unknown');
+   for(const [inventoryId,componentFindings] of findingsByInventory){
+    const inventoryItem=currentInventoryById.get(inventoryId);
+    const latest=[...componentFindings].sort((left,right)=>
+     (Date.parse(right.remediationUpdatedAt||right.identifiedAt||right.updatedAt||right.publishedDate||right.lastSeenAt||'')||0)-
+     (Date.parse(left.remediationUpdatedAt||left.identifiedAt||left.updatedAt||left.publishedDate||left.lastSeenAt||'')||0)
+    )[0];
+    const summary=summarizeComponentRemediation(componentFindings);
+    const teamId=String(inventoryItem.teamId||latest?.teamId||'');
+    const status=summary.status;
+    const verdict=summary.verdict||'Unknown';
     const key=teamId+'|'+status+'|'+verdict;
-    const item=groupMap.get(key)||{teamId,teamName:teamById.get(teamId)||'Unassigned',status,verdict,componentKeys:new Set()};
+    const item=groupMap.get(key)||{teamId,teamName:teamById.get(teamId)||'Unassigned',status,verdict,componentKeys:new Set(),actionRequiredCount:0};
     item.componentKeys.add('inventory:'+inventoryId);
+    item.actionRequiredCount+=summary.actionRequiredCount;
     groupMap.set(key,item);
    }
    const teamStatusSummary=[...groupMap.values()].map(({componentKeys,...item})=>({
