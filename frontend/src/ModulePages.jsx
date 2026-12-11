@@ -2690,6 +2690,21 @@ function HistoricalAdvisoryCleanupPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [retentionEnabled, setRetentionEnabled] = useState(false);
+  const [retentionDays, setRetentionDays] = useState("10");
+  const [retentionPreview, setRetentionPreview] = useState(null);
+  const [retentionStatus, setRetentionStatus] = useState(null);
+
+  useEffect(() => {
+    let active = true;
+    api("/api/admin/advisory-cleanup/retention-settings").then(result => {
+      if (!active) return;
+      setRetentionEnabled(result.config?.enabled === true);
+      setRetentionDays(String(result.config?.retentionDays || 10));
+      setRetentionStatus(result.config || null);
+    }).catch(requestError => { if (active) setError(shortError(requestError)); });
+    return () => { active = false; };
+  }, []);
 
   const validRange = dateFrom && dateTo && dateFrom <= dateTo;
   const loadPreview = async () => {
@@ -2698,6 +2713,27 @@ function HistoricalAdvisoryCleanupPage() {
     try {
       const result = await api("/api/admin/advisory-cleanup/preview", { method: "POST", body: { dateFrom, dateTo } });
       setPreview(result.preview || null);
+    } catch (requestError) { setError(shortError(requestError)); }
+    finally { setBusy(false); }
+  };
+  const saveRetention = async () => {
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const result = await api("/api/admin/advisory-cleanup/retention-settings", {
+        method: "POST", body: { enabled: retentionEnabled, retentionDays: Number(retentionDays) }
+      });
+      setRetentionStatus(result.config || null);
+      setNotice(retentionEnabled ? "Automatic cleanup enabled. The first run is scheduled shortly, then daily." : "Automatic cleanup disabled.");
+    } catch (requestError) { setError(shortError(requestError)); }
+    finally { setBusy(false); }
+  };
+  const previewRetention = async () => {
+    setBusy(true); setError(""); setRetentionPreview(null);
+    try {
+      const result = await api("/api/admin/advisory-cleanup/retention-preview", {
+        method: "POST", body: { retentionDays: Number(retentionDays) }
+      });
+      setRetentionPreview(result.preview || null);
     } catch (requestError) { setError(shortError(requestError)); }
     finally { setBusy(false); }
   };
@@ -2714,10 +2750,43 @@ function HistoricalAdvisoryCleanupPage() {
 
   return <section className="legacy-module-page">
     <PageHeading eyebrow="SUPER ADMINISTRATION" title="Historical Advisory Cleanup"
-      description="Remove old, unlinked advisory feed records by publication date to manage database storage. Findings and operational history are protected." />
+      description="Manage historical advisory feed retention. Findings and operational history are protected." />
     <ModuleError error={error} />
     {notice && <div className="success-banner" role="status">{notice}</div>}
-    <Card title="Select advisory date range" description="Only advisory records dated within this inclusive range are considered. Records without a reliable date are preserved.">
+    <Card title="Automatic advisory retention" description="Automatically remove only unlinked advisory feed records older than the selected retention period. The job runs daily.">
+      <div className="module-form-grid">
+        <Field label="Automatic cleanup">
+          <select value={retentionEnabled ? "enabled" : "disabled"} onChange={event => setRetentionEnabled(event.target.value === "enabled")}>
+            <option value="disabled">Disabled (recommended default)</option>
+            <option value="enabled">Enabled</option>
+          </select>
+        </Field>
+        <Field label="Keep advisory records for">
+          <select value={retentionDays} onChange={event => { setRetentionDays(event.target.value); setRetentionPreview(null); }}>
+            <option value="10">10 days</option>
+            <option value="15">15 days</option>
+            <option value="30">30 days</option>
+            <option value="60">60 days</option>
+            <option value="90">90 days</option>
+            <option value="180">180 days</option>
+            <option value="365">365 days</option>
+          </select>
+        </Field>
+      </div>
+      <div className="module-form-actions">
+        <button type="button" className="secondary-button" onClick={previewRetention} disabled={busy}>Preview automatic cleanup</button>
+        <button type="button" className="primary-button" onClick={saveRetention} disabled={busy}>{busy ? "Saving…" : "Save retention settings"}</button>
+      </div>
+      {retentionPreview && <div className="legacy-kpi-grid">
+        <article className="legacy-kpi-card"><label>Eligible unlinked records</label><strong>{Number(retentionPreview.eligible || 0).toLocaleString()}</strong></article>
+        <article className="legacy-kpi-card"><label>Protected linked records</label><strong>{Number(retentionPreview.protected || 0).toLocaleString()}</strong></article>
+        <article className="legacy-kpi-card"><label>Missing first-seen date (preserved)</label><strong>{Number(retentionPreview.missingFirstSeenAt || 0).toLocaleString()}</strong></article>
+      </div>}
+      <div className="warning-banner">Automatic deletion is disabled until a Super Admin enables it. Records without first-seen timestamps are preserved. Linked findings—including closed findings—are never deleted.</div>
+      {retentionStatus?.lastRunAt && <p>Last run: {new Date(retentionStatus.lastRunAt).toLocaleString()} {retentionStatus.lastRunSummary ? " · " + Number(retentionStatus.lastRunSummary.deleted || 0).toLocaleString() + " deleted" : ""}</p>}
+      {retentionStatus?.nextRunAt && <p>Next scheduled run: {new Date(retentionStatus.nextRunAt).toLocaleString()}</p>}
+    </Card>
+    <Card title="Manual cleanup by date range" description="Only advisory records dated within this inclusive range are considered. Records without a reliable date are preserved.">
       <div className="module-form-grid">
         <Field label="From date"><input type="date" value={dateFrom} onChange={event => { setDateFrom(event.target.value); setPreview(null); }} /></Field>
         <Field label="To date"><input type="date" value={dateTo} onChange={event => { setDateTo(event.target.value); setPreview(null); }} /></Field>
@@ -2726,7 +2795,7 @@ function HistoricalAdvisoryCleanupPage() {
         <button type="button" className="primary-button" onClick={loadPreview} disabled={!validRange || busy}>{busy ? "Processing…" : "Preview records"}</button>
       </div>
     </Card>
-    {preview && <Card title="Cleanup preview" description={"Inclusive date range: " + preview.from + " to " + preview.to}>
+    {preview && <Card title="Manual cleanup preview" description={"Inclusive date range: " + preview.from + " to " + preview.to}>
       <div className="legacy-kpi-grid">
         <article className="legacy-kpi-card"><label>Records in range</label><strong>{Number(preview.totalInRange || 0).toLocaleString()}</strong></article>
         <article className="legacy-kpi-card"><label>Eligible for deletion</label><strong>{Number(preview.eligible || 0).toLocaleString()}</strong></article>
