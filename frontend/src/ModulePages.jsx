@@ -18,7 +18,9 @@ function componentFindingKey(row) {
   const component = String(row?.component || row?.componentName || "").trim().toLowerCase();
   const team = String(row?.teamId || "").trim();
   const deployment = String(row?.deployment || row?.scope || "").trim().toLowerCase();
-  return "component:" + [productId, component, team, deployment].join("|");
+  if (productId || component || team || deployment) return "component:" + [productId, component, team, deployment].join("|");
+  // Incomplete API rows must not collapse into one artificial component.
+  return "finding:" + String(row?.id || row?.cve || row?.advisoryId || Math.random());
 }
 
 function summarizeComponentRemediation(rows) {
@@ -52,8 +54,9 @@ function summarizeComponentRemediation(rows) {
 }
 
 function groupFindingsByComponent(rows) {
+  const safeRows = Array.isArray(rows) ? rows.filter(row => row && typeof row === "object" && !Array.isArray(row)) : [];
   const groups = new Map();
-  for (const row of rows || []) {
+  for (const row of safeRows) {
     const key = componentFindingKey(row);
     const group = groups.get(key) || { key, rows: [] };
     group.rows.push(row);
