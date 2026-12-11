@@ -19,15 +19,19 @@ function normalizeDashboardResults({ results = [], inventory = [], onPremInvento
       (!productId || [item.productId, item.productMasterId].some(value => String(value || '') === productId)) &&
       (!product || normalize(item.product) === product)
     );
-    return candidates.length === 1 ? candidates[0] : null;
+    return { item: candidates.length === 1 ? candidates[0] : null, ambiguous: candidates.length > 1 };
   };
 
   return results.map(row => {
-    const inventoryItem = resolveInventory(row);
+    const resolved = resolveInventory(row);
+    const inventoryItem = resolved?.item || (resolved && Object.prototype.hasOwnProperty.call(resolved, 'ambiguous') ? null : resolved);
+    const ambiguousInventoryMatch = !!resolved?.ambiguous;
     const productId = String(row.productId || row.productMasterId || inventoryItem?.productId || inventoryItem?.productMasterId || '').trim();
     const productRecord = (productId && productsById.get(productId)) ||
       productsByName.get(normalize(row.product || inventoryItem?.product));
-    const teamId = String(inventoryItem?.teamId || row.teamId || productRecord?.teamId || '');
+    // Ambiguous legacy component matches must remain unassigned; do not infer
+    // ownership from product name or a stale result team in this case.
+    const teamId = String(inventoryItem?.teamId || (ambiguousInventoryMatch ? '' : (row.teamId || productRecord?.teamId || '')));
     const team = teamsById.get(teamId);
     return {
       ...row,
