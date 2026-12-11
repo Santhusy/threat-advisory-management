@@ -9,7 +9,7 @@ const { cleanXml, feedItems, cvesIn, severity, rangesV5, parseCve5, parseNvdItem
 const { handleAuthenticationRoute } = require('./routes/authentication');
 const { handleReportsRoute } = require('./routes/reports');
 const { handleAdvisoryRoute } = require('./routes/advisory');
-const { handleHistoricalAdvisoryCleanupRoute } = require('./routes/historical-advisory-cleanup');
+const { handleHistoricalAdvisoryCleanupRoute, runAutomaticAdvisoryCleanup } = require('./routes/historical-advisory-cleanup');
 const { handleInventoryTemplateRoute, handleInventoryStatusRoutes, buildInventoryImpactRefreshPayload } = require('./routes/inventory');
 const { createRemediationAudit, handleRemediationNotificationRoutes } = require('./routes/remediation');
 const { createTeamAccessService } = require('./services/team-access');
@@ -438,7 +438,7 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
    if(await handleSbomRoutes({req,res,u,a,body,send,requireRole,db,teams,userTeamSet,isCrossTeamUser,crypto,persistInventoryAndQueueImpact,saveDb,teamScopedResults}))return;
    if(await handleFeedRoutes({req,res,u,a,requireRole,body,send,settings,db,saveSettings,saveDb,flushPersistence:()=>postgresStateStore.flush(),feedIngestion,feedRefreshScheduler,feedRefreshState,impactScanScheduler,crypto,feedItems,priorityFor,exploitationSignal}))return;
    if(await handleRemediationNotificationRoutes({req,res,u,a,send,requireRole,body,assignedNotifications,getImpactNotificationSettings,smtpIsConfigured:()=>smtpIsConfigured(),getDb:()=>db,getUsers:()=>users,getTeams:()=>teams,saveDb,processImpactEmailOutbox,queueImpactEmailForUser,crypto}))return;
-   if(await handleHistoricalAdvisoryCleanupRoute({req,res,u,a,body,send,requireRole,db,saveDb,crypto}))return;
+   if(await handleHistoricalAdvisoryCleanupRoute({req,res,u,a,body,send,requireRole,db,saveDb,crypto,settings,saveSettings}))return;
   if(req.method==='POST'&&u.pathname==='/api/logout'){await revokeSession(a.sessionKey);return send(res,200,{ok:true})}
   if(req.method==='GET'&&u.pathname==='/api/me'){const memberTeams=isCrossTeamUser(a.user)?teams:teams.filter(t=>userTeamSet(a.user).has(String(t.id||'')));return send(res,200,{user:{...cleanAuthenticatedUser(a.user,teams),criticalAdvisoryModuleEnabled:criticalAdvisoryModuleEnabled()},teams:memberTeams});}
   if(req.method==='GET'&&u.pathname==='/api/admin/auth-config'){if(a.user.role!=='superadmin')return send(res,403,{error:'Only a Super Admin can view authentication settings.'});return send(res,200,{googleSsoEnabled:googleSsoIsConfigured(),allowedGoogleDomains:allowedGoogleDomains(),googleRedirectUri:googleRedirectUri(),googleClientId:authSetting('GOOGLE_CLIENT_ID')||'',googleClientSecretSet:authSettingSaved('GOOGLE_CLIENT_SECRET'),smtpConfigured:smtpIsConfigured(),smtpHost:authSetting('SMTP_HOST')||'',smtpPort:Number(authSetting('SMTP_PORT'))||587,smtpSecure:String(authSetting('SMTP_SECURE')||'').toLowerCase()==='true',smtpUser:authSetting('SMTP_USER')||'',smtpPasswordSet:authSettingSaved('SMTP_PASS'),smtpFrom:authSetting('SMTP_FROM')||'',sessionTtlDays:Math.round(SESSION_TTL_MS/86400000)})}
@@ -1229,6 +1229,30 @@ async function startServer(){
  });
  feedRefreshScheduler=createFeedRefreshScheduler({getSettings:()=>settings,saveSettings,isFeedRunBusy:()=>feedRunBusy||!!inventoryImpactWorker?.isActive(),setFeedRunBusy:value=>{feedRunBusy=!!value},beginFeedRefreshStatus,finishFeedRefreshStatus,setFeedRefreshPhase,runAllFeeds,syncEpssScores,getImpactScanScheduler:()=>impactScanScheduler});
  feedRefreshScheduler.configureDailyEpssSync();
+ const runAdvisoryRetentionIfDue = () => {
+  const config = settings.advisoryRetention || {};
+  if (config.enabled !== true) return;
+  const nextRun = Date.parse(config.nextRunAt || '');
+  if (Number.isFinite(nextRun) && nextRun > Date.now()) return;
+  try {
+   const summary = runAutomaticAdvisoryCleanup({db,settings,saveDb,crypto});
+   config.lastRunAt = new Date().toISOString();
+   config.lastRunSummary = summary;
+   config.nextRunAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+   settings.advisoryRetention = config;
+   saveSettings();
+   console.log('Automatic advisory retention cleanup completed:', JSON.stringify(summary));
+  } catch (error) {
+   config.lastRunAt = new Date().toISOString();
+   config.lastRunError = String(error.message || error).slice(0, 1000);
+   config.nextRunAt = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+   settings.advisoryRetention = config;
+   saveSettings();
+   console.error('Automatic advisory retention cleanup failed:', config.lastRunError);
+  }
+ };
+ setInterval(runAdvisoryRetentionIfDue, 60000).unref?.();
+ runAdvisoryRetentionIfDue();
  feedRefreshScheduler.configureAutoRefresh({runImmediately:true});
  // Bind the HTTP port before running potentially large startup backfills. AIC Cloud
  // expects the process to listen promptly; queueing thousands of legacy inventory
