@@ -29,3 +29,13 @@ test('legacy inventory receives a stable monitoring start timestamp', () => {
   assert.equal(ensureInventoryMonitoringStart(item, '2026-12-11T00:00:00Z'), '2026-12-11T00:00:00Z');
   assert.equal(ensureInventoryMonitoringStart(item, '2026-12-12T00:00:00Z'), '2026-12-11T00:00:00Z');
 });
+
+test('advisory first discovered on the monitoring start day is eligible', () => {
+  const item = { monitoringStartedAt: '2026-12-11T16:00:00+05:30' };
+  assert.equal(isAdvisoryInMonitoringWindow({ firstSeenAt: '2026-12-11T09:00:00Z' }, item), true);
+});
+
+test('historical CVEs are not eligible solely because a feed refreshed them today', () => {
+  const item = { monitoringStartedAt: '2026-12-11T00:00:00Z' };
+  assert.equal(isAdvisoryInMonitoringWindow({ publishedDate: '2024-01-01', lastSeenAt: '2026-12-12T00:00:00Z' }, item), false);
+});
