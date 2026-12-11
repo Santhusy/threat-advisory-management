@@ -737,7 +737,7 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
    const resultActivityAt=row=>Math.max(0,...[
     row.remediationUpdatedAt,row.identifiedAt,row.updatedAt,row.publishedDate,row.reportedDate,row.lastSeenAt
    ].map(value=>Date.parse(value||'')||0));
-   const recentResults=[...results].filter(row=>
+   let recentResults=[...results].filter(row=>
     (['IMPACTED','LIKELY IMPACTED','VERIFY MATCH'].includes(String(row.verdict||'').toUpperCase())||
      dashboardLifecycleStatuses.has(String(row.status||'').trim().toUpperCase()))&&
     String(row.verdict||'').toUpperCase()!=='INVENTORY REMOVED'
@@ -775,6 +775,7 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
     findingsByInventory.set(inventoryId,rows);
    }
    const groupMap=new Map();
+   const componentRemediationSummaryByInventory=new Map();
    for(const [inventoryId,componentFindings] of findingsByInventory){
     const inventoryItem=currentInventoryById.get(inventoryId);
     const latest=[...componentFindings].sort((left,right)=>
@@ -782,6 +783,7 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
      (Date.parse(left.remediationUpdatedAt||left.identifiedAt||left.updatedAt||left.publishedDate||left.lastSeenAt||'')||0)
     )[0];
     const summary=summarizeComponentRemediation(componentFindings);
+    componentRemediationSummaryByInventory.set(inventoryId,summary);
     const teamId=String(inventoryItem.teamId||latest?.teamId||'');
     const status=summary.status;
     const verdict=summary.verdict||'Unknown';
@@ -796,6 +798,14 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
    })).sort((left,right)=>
     left.teamName.localeCompare(right.teamName)||left.status.localeCompare(right.status)||left.verdict.localeCompare(right.verdict)
    );
+
+   // Attach the full component-level aggregate to each recent CVE row.
+   // The recent-findings payload is intentionally bounded, but its component
+   // status/count must still reflect every CVE linked to that inventory item.
+   recentResults=recentResults.map(row=>{
+    const summary=componentRemediationSummaryByInventory.get(String(row.inventoryItemId||''));
+    return summary?{...row,componentRemediationSummary:summary}:row;
+   });
 
    const rules=dashboard.priorityRules||{};
    const isKev=row=>row?.kev===true||['yes','true','1'].includes(String(row?.kev||'').toLowerCase());
