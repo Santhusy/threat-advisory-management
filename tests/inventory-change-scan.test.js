@@ -122,8 +122,8 @@ test('inventory changes arriving during a full scan are processed in a serialize
 
     releaseFirst();
     await waitFor(() => calls.length === 2, 'The targeted follow-up scan did not start.');
-    assert.deepEqual(calls[0], {});
-    assert.deepEqual(calls[1], {components: ['google chrome']});
+    assert.deepEqual(calls[0], {source: 'feed-refresh'});
+    assert.deepEqual(calls[1], {components: ['google chrome'], source: 'inventory-single-change'});
     assert.equal(maxActiveScans, 1, 'two impact scans must never run concurrently');
 
     releaseSecond();
