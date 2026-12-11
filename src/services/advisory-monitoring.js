@@ -25,7 +25,10 @@ function isAdvisoryInMonitoringWindow(advisory, inventoryItem) {
   // advisory first imported today must not become a "new" vulnerability.
   const activityDay = [publishedDay, modifiedDay].filter(Boolean).sort().pop() ||
     dayKey(advisory && advisory.firstSeenAt);
-  return !!activityDay && activityDay >= start;
+  // Some sources and imported/test records do not provide publication dates.
+  // Do not silently drop those advisories; include them for review because their
+  // age cannot be established reliably.
+  return !activityDay || activityDay >= start;
 }
 
 module.exports = { dayKey, ensureInventoryMonitoringStart, isAdvisoryInMonitoringWindow };
