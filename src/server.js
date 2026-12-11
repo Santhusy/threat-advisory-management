@@ -926,10 +926,23 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
      advisories:advisories.length,
      critical:advisories.filter(row=>String(row.severity||'').toLowerCase()==='critical'||String(row.priority||'').toLowerCase()==='critical'||(numeric(row.cvss)&&Number(row.cvss)>=9)).length,
      inventoryComponents:Number(inventory.length+onPremInventory.length),
-     impacted:uniqueComponentCount(results.filter(row=>String(row.verdict||'').toUpperCase()==='IMPACTED')),
-     needsReview:uniqueComponentCount(results.filter(row=>['LIKELY IMPACTED','VERIFY MATCH'].includes(String(row.verdict||'').toUpperCase()))),
-     verifiedPatched:uniqueComponentCount(results.filter(row=>String(row.status||'').toLowerCase()==='verified patched')),
-     awaitingVerification:uniqueComponentCount(results.filter(row=>['patch applied','validation pending'].includes(String(row.status||'').toLowerCase()))),
+     // Security posture KPIs are component-level and use the complete CVE set.
+     // A component is only Verified Patched when every linked CVE is Verified Patched;
+     // one patched CVE must not mask another unresolved CVE on the same component.
+     impacted:new Set([...findingsByInventory].filter(([,componentFindings])=>
+      componentFindings.some(row=>String(row.verdict||'').toUpperCase()==='IMPACTED'&&
+       !['verified patched','not affected','accepted risk','false positive','n/a','closed'].includes(String(row.status||'Open').trim().toLowerCase()))
+     ).map(([inventoryId])=>'inventory:'+inventoryId)).size,
+     needsReview:new Set([...findingsByInventory].filter(([,componentFindings])=>
+      componentFindings.some(row=>['LIKELY IMPACTED','VERIFY MATCH'].includes(String(row.verdict||'').toUpperCase())&&
+       !['verified patched','not affected','accepted risk','false positive','n/a','closed'].includes(String(row.status||'Open').trim().toLowerCase()))
+     ).map(([inventoryId])=>'inventory:'+inventoryId)).size,
+     verifiedPatched:new Set([...findingsByInventory].filter(([,componentFindings])=>
+      componentFindings.length>0&&componentFindings.every(row=>String(row.status||'').trim().toLowerCase()==='verified patched')
+     ).map(([inventoryId])=>'inventory:'+inventoryId)).size,
+     awaitingVerification:new Set([...findingsByInventory].filter(([,componentFindings])=>
+      componentFindings.some(row=>['patch applied','validation pending'].includes(String(row.status||'').trim().toLowerCase()))
+     ).map(([inventoryId])=>'inventory:'+inventoryId)).size,
      // Count only N/A findings linked to inventory records that still exist.
      // Historical/orphaned results remain available in Impact Results but do not
      // inflate the current-inventory dashboard KPI.
