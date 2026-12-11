@@ -3,7 +3,7 @@
 function dayKey(value) {
   const input = String(value || '').trim();
   if (!input) return '';
-  const match = input.match(/^(\\d{4}-\\d{2}-\\d{2})/);
+  const match = input.match(/^(\d{4}-\d{2}-\d{2})/);
   if (match) return match[1];
   const timestamp = Date.parse(input);
   return Number.isFinite(timestamp) ? new Date(timestamp).toISOString().slice(0, 10) : '';
