@@ -59,10 +59,9 @@ function assignComponentRemediationCycles(rows = [], options = {}) {
     );
 
     for (const row of active) {
-      // Preserve an existing active cycle ID; newly discovered findings join it.
-      if (!row.remediationCycleId || !existingCycleIds.includes(String(row.remediationCycleId))) {
-        row.remediationCycleId = cycleId;
-      }
+      // Consolidate every unresolved finding in this component/deployment track
+      // under the same active cycle, including rows with legacy divergent IDs.
+      row.remediationCycleId = cycleId;
       row.remediationCycleStatus = 'Active';
     }
     for (const row of group) {
