@@ -641,7 +641,7 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,`http://
     const allRows=[];
     let currentPage=1,totalRows=0;
     do{
-     const pageResult=await postgresStateStore.listImpactResults({...queryOptions,page:currentPage,pageSize:200});
+     const pageResult=await postgresStateStore.listImpactResults({...queryOptions,verdict:'',status:'',search:'',dateFrom:'',dateTo:'',page:currentPage,pageSize:200});
      allRows.push(...(pageResult.items||[]));
      totalRows=Number(pageResult.total)||0;
      currentPage+=1;
