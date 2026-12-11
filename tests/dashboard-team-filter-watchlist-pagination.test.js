@@ -75,6 +75,9 @@ test('Dashboard includes a distinct N/A components KPI counted by unique invento
   assert.ok(server.includes('const findingsByInventory=new Map()'));
   assert.ok(server.includes('const summary=summarizeComponentRemediation(componentFindings)'),
     'remediation distribution must aggregate every CVE for the current component');
+  assert.ok(server.includes('componentRemediationSummaryByInventory.set(inventoryId,summary)'));
+  assert.ok(server.includes('componentRemediationSummary:summary'),
+    'the bounded recent-findings list must carry the full component aggregate');
 });
 
 
@@ -142,6 +145,9 @@ test('Dashboard groups CVE findings by inventory component and retains an expand
   assert.ok(app.includes('function summarizeComponentRemediation(rows)'));
   assert.ok(app.includes('componentStatus.status'));
   assert.ok(app.includes('componentStatus.summaryText'));
+  assert.ok(app.includes('row.componentRemediationSummary)?.componentRemediationSummary'));
+  assert.ok(app.includes('componentStatus.cveCount > 1'));
+  assert.ok(app.includes('Showing {group.rows.length} recent CVEs here'));
 });
 
 test('Impact Results defaults to component groups and retains individual CVE management view', () => {
