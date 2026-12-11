@@ -157,15 +157,16 @@ test('Impact Results defaults to component groups and retains individual CVE man
 });
 
 
-test('component remediation status uses the latest update across CVEs in Impact Results', () => {
+test('component remediation status aggregates all CVEs and keeps grouped rows read-only', () => {
   const modules = readFrontendSource();
   const server = readServerSource();
   assert.ok(modules.includes('const latestUpdated = [...ordered].sort((a, b) =>'));
-  assert.ok(modules.includes('status: group.latestUpdated?.status || group.latest?.status || "Open"'));
-  assert.ok(modules.includes('statusFindingId: group.latestUpdated?.id || group.latest?.id'));
-  assert.ok(modules.includes('id: row.statusFindingId || row.id'));
-  assert.ok(server.includes('const latestResultByInventory=new Map()'));
-  assert.ok(server.includes('row.remediationUpdatedAt||row.updatedAt'));
+  assert.ok(modules.includes('status: group.remediationSummary.status'));
+  assert.ok(modules.includes('statusFindingId: group.cveCount === 1 ? (group.latest?.id || "") : ""'));
+  assert.ok(modules.includes('row.isComponentGroup ? <div><StatusTag value={row.componentSummary.status} />'));
+  assert.ok(modules.includes('Switch to individual CVEs to update each finding'));
+  assert.ok(server.includes('const findingsByInventory=new Map()'));
+  assert.ok(server.includes('const summary=summarizeComponentRemediation(componentFindings)'));
   assert.ok(server.includes('for(const [inventoryId,componentFindings] of findingsByInventory)'));
   assert.ok(server.includes("item.componentKeys.add('inventory:'+inventoryId)"));
 });
