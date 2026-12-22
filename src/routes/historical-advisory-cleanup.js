@@ -101,7 +101,6 @@ function runAutomaticAdvisoryCleanup({ db, settings, saveDb, crypto, now = new D
     protectedCount: preview.protected, missingFirstSeenAt: preview.missingFirstSeenAt,
     comment: 'Deleted only expired unlinked advisory feed records. Linked findings and all inventory, remediation, users, teams and audit history were preserved.'
   });
-  db.auditLog = db.auditLog.slice(0, 5000);
   saveDb();
   return { deleted, protected: preview.protected, missingFirstSeenAt: preview.missingFirstSeenAt, retentionDays: days, cutoff: preview.cutoff };
 }
