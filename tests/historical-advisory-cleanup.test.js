@@ -106,3 +106,34 @@ test('automatic retention is a no-op when disabled', () => {
   assert.equal(summary.skipped, true);
   assert.equal(db.advisories.length, 1);
 });
+
+
+test('automatic cleanup preserves every pre-existing audit event beyond 5000 entries',()=>{
+ const auditLog=Array.from({length:5001},(_,index)=>({id:'existing-'+index,event:'Existing audit event'}));
+ const db={advisories:[],results:[],auditLog};
+ const summary=runAutomaticAdvisoryCleanup({
+  db,settings:{advisoryRetention:{enabled:true,retentionDays:10}},
+  saveDb:()=>{},crypto:{randomUUID:()=>'automatic-cleanup-event'},
+  now:new Date('2026-12-22T00:00:00.000Z')
+ });
+ assert.equal(summary.deleted,0);
+ assert.equal(db.auditLog.length,5002);
+ for(let index=0;index<5001;index++)assert.ok(db.auditLog.some(event=>event.id==='existing-'+index));
+});
+
+test('manual cleanup preserves every pre-existing audit event beyond 5000 entries',async()=>{
+ const auditLog=Array.from({length:5001},(_,index)=>({id:'existing-'+index,event:'Existing audit event'}));
+ const db={advisories:[{id:'expired',cve:'CVE-2025-5001',publishedDate:'2025-04-01'}],results:[],auditLog};
+ let response;
+ await handleHistoricalAdvisoryCleanupRoute({
+  req:{method:'POST'},res:{},u:{pathname:'/api/admin/advisory-cleanup/delete'},
+  a:{user:{role:'superadmin',id:'admin-1',username:'root'}},
+  body:async()=>({dateFrom:'2025-04-01',dateTo:'2025-04-30',confirmation:'DELETE'}),
+  send:(_res,status,payload)=>{response={status,payload};},
+  requireRole:()=>true,db,saveDb:()=>{},crypto:{randomUUID:()=>'manual-cleanup-event'}
+ });
+ assert.equal(response.status,200);
+ assert.equal(response.payload.deleted,1);
+ assert.equal(db.auditLog.length,5002);
+ for(let index=0;index<5001;index++)assert.ok(db.auditLog.some(event=>event.id==='existing-'+index));
+});
