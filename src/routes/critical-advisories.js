@@ -511,7 +511,8 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
   const pathname=String(u.pathname||'/').replace(/\/+$/, '')||'/';
   const criticalPath=pathname.startsWith('/api/critical-advisories')||pathname.startsWith('/api/critical-advisory-settings')||pathname.startsWith('/api/critical-advisory-risk-prioritization')||pathname.startsWith('/api/critical-advisory-products');
   const adminAccess=isCrossTeamUser(a.user);
-  const userHasCriticalAccess=[...userTeamSet(a.user)].some(teamId=>criticalAdvisoryTeamEntitled(teamId,teams));
+  const entitledTeamIds=new Set([...userTeamSet(a.user)].map(String).filter(teamId=>criticalAdvisoryTeamEntitled(teamId,teams)));
+  const userHasCriticalAccess=entitledTeamIds.size>0;
   if(criticalPath&&!adminAccess&&!userHasCriticalAccess)return send(res,403,{error:'Your team has not been granted Critical Advisory Management access. Contact an administrator.'});
 
   if(pathname==='/api/critical-advisory-products'&&req.method==='GET'){
@@ -568,7 +569,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
     const teamId=String(payload.teamId||'');
     const track=(item.deploymentTracks||[]).find(row=>row.deployment===scope&&(!teamId||String(row.teamId||'')===teamId));
     if(!track)return send(res,404,{error:'The requested deployment track was not found.'});
-    if(!isCrossTeamUser(a.user)&&!userTeamSet(a.user).has(String(track.teamId||'')))return send(res,403,{error:'You can only update deployment tracks assigned to your team.'});
+    if(!isCrossTeamUser(a.user)&&!entitledTeamIds.has(String(track.teamId||'')))return send(res,403,{error:'You can only access deployment tracks assigned to a team with Critical Advisory access enabled.'});
     try{
       if(workflowAction[2]==='milestone'){
         const milestoneId=text(payload.milestoneId);
@@ -661,7 +662,7 @@ async function handleCriticalAdvisoryRoutes({ req,res,u,a,body,send,requireRole,
         item.publicationStage=item.playbookAdvisoryDraft.status;
       }
       saveDb();
-      const responseItem=isCrossTeamUser(a.user)?item:{...item,deploymentTracks:(item.deploymentTracks||[]).filter(row=>userTeamSet(a.user).has(String(row.teamId||''))),products:(item.products||[]).filter(row=>userTeamSet(a.user).has(String(row.teamId||''))),teamIds:[...userTeamSet(a.user)],events:(item.events||[]).filter(event=>!event.teamId||userTeamSet(a.user).has(String(event.teamId)) )};
+      const responseItem=isCrossTeamUser(a.user)?item:{...item,deploymentTracks:(item.deploymentTracks||[]).filter(row=>entitledTeamIds.has(String(row.teamId||''))),products:(item.products||[]).filter(row=>entitledTeamIds.has(String(row.teamId||''))),teamIds:[...entitledTeamIds],events:(item.events||[]).filter(event=>!event.teamId||entitledTeamIds.has(String(event.teamId)) )};
       const responseTrack=(responseItem.deploymentTracks||[]).find(row=>row.id===track.id)||track;
       return send(res,200,{ok:true,item:responseItem,track:responseTrack});
     }catch(error){return send(res,400,{error:error.message})}
