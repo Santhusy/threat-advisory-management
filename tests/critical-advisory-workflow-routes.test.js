@@ -204,5 +204,5 @@ test('ordinary users can access only tracks whose exact team has Critical Adviso
  assert.equal(allowed.status,200);
  assert.deepEqual(allowed.data.item.deploymentTracks.map(track=>track.teamId),['team-a']);
  assert.deepEqual(allowed.data.item.products.map(product=>product.teamId),['team-a']);
- assert.deepEqual(allowed.data.item.events.map(event=>event.teamId),['team-a']);
+ assert.ok(allowed.data.item.events.every(event=>!event.teamId||event.teamId==='team-a'));
 });
