@@ -4,14 +4,15 @@ const assert=require('node:assert/strict');
 const crypto=require('node:crypto');
 const {handleCriticalAdvisoryRoutes}=require('../src/routes/critical-advisories');
 
-function harness({db,path,method='GET',payload={}}){
+function harness({db,path,method='GET',payload={},user,teams=[],crossTeam=true,teamIds=['team-a']}){
  let response;
+ const actor=user||{id:'admin-1',role:'admin',displayName:'Admin'};
  const handled=handleCriticalAdvisoryRoutes({
-  req:{method},res:{},u:{pathname:path},a:{user:{id:'admin-1',role:'admin',displayName:'Admin'}},
+  req:{method},res:{},u:{pathname:path},a:{user:actor},
   body:async()=>payload,
   send:(_res,status,data)=>{response={status,data};return true;},
-  requireRole:()=>true,db,teams:[],users:[],crypto,saveDb:()=>{},
-  isCrossTeamUser:()=>true,userTeamSet:()=>new Set(['team-a'])
+  requireRole:()=>true,db,teams,users:[],crypto,saveDb:()=>{},
+  isCrossTeamUser:()=>crossTeam,userTeamSet:()=>new Set(teamIds)
  });
  return Promise.resolve(handled).then(handled=>({handled,...response}));
 }
@@ -176,4 +177,32 @@ test('three-step On-premises communication API gates each draft and records each
  assert.equal(sentFinal.status,200);
  assert.equal(sentFinal.data.track.communicationStatus,'Completed');
  assert.equal(sentFinal.data.track.communicationPlaybook.steps.every(step=>step.status==='Completed'),true);
+});
+
+
+test('ordinary users can access only tracks whose exact team has Critical Advisory entitlement',async()=>{
+ const teams=[
+  {id:'team-a',criticalAdvisoryAccess:true},
+  {id:'team-b',criticalAdvisoryAccess:false}
+ ];
+ const tracks=[
+  {id:'On-premise::team-a',deployment:'On-premise',teamId:'team-a',status:'Affected'},
+  {id:'On-premise::team-b',deployment:'On-premise',teamId:'team-b',status:'Affected'}
+ ];
+ const item={
+  id:'case-mixed-entitlement',cve:'CVE-2026-99991',deploymentTracks:tracks,
+  products:[{source:'inventory',inventoryItemId:'inventory-a',teamId:'team-a',deployment:'On-premise'}],
+  events:[{id:'event-a',teamId:'team-a'},{id:'event-b',teamId:'team-b'}],milestones:[]
+ };
+ const db={criticalAdvisories:[item],inventory:[{id:'inventory-a',deployment:'On-premise',teamId:'team-a'}]};
+ const user={id:'user-mixed',role:'analyst',teamIds:['team-a','team-b'],displayName:'Mixed-team analyst'};
+ const options={db,path:'/api/critical-advisories/case-mixed-entitlement/workflow/stage',method:'POST',user,teams,crossTeam:false,teamIds:user.teamIds};
+ const denied=await harness({...options,payload:{deployment:'On-premise',teamId:'team-b',status:'Affected'}});
+ assert.equal(denied.status,403);
+ assert.equal(tracks[1].status,'Affected');
+ const allowed=await harness({...options,payload:{deployment:'On-premise',teamId:'team-a',status:'Affected'}});
+ assert.equal(allowed.status,200);
+ assert.deepEqual(allowed.data.item.deploymentTracks.map(track=>track.teamId),['team-a']);
+ assert.deepEqual(allowed.data.item.products.map(product=>product.teamId),['team-a']);
+ assert.ok(allowed.data.item.events.every(event=>!event.teamId||event.teamId==='team-a'));
 });
