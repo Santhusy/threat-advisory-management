@@ -199,7 +199,6 @@ async function handleHistoricalAdvisoryCleanupRoute({ req, res, u, a, body, send
     protectedCount: preview.protected,
     comment: 'Deleted only unlinked advisory feed records. Findings, remediation history, inventory, users, teams and audit history were preserved.'
   });
-  db.auditLog = db.auditLog.slice(0, 5000);
   saveDb();
   send(res, 200, { ok: true, deleted, protected: preview.protected, remainingAdvisories: kept.length, dateFrom: from, dateTo: to });
   return true;
