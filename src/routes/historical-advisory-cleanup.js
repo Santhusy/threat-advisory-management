@@ -101,7 +101,6 @@ function runAutomaticAdvisoryCleanup({ db, settings, saveDb, crypto, now = new D
     protectedCount: preview.protected, missingFirstSeenAt: preview.missingFirstSeenAt,
     comment: 'Deleted only expired unlinked advisory feed records. Linked findings and all inventory, remediation, users, teams and audit history were preserved.'
   });
-  db.auditLog = db.auditLog.slice(0, 5000);
   saveDb();
   return { deleted, protected: preview.protected, missingFirstSeenAt: preview.missingFirstSeenAt, retentionDays: days, cutoff: preview.cutoff };
 }
@@ -200,7 +199,6 @@ async function handleHistoricalAdvisoryCleanupRoute({ req, res, u, a, body, send
     protectedCount: preview.protected,
     comment: 'Deleted only unlinked advisory feed records. Findings, remediation history, inventory, users, teams and audit history were preserved.'
   });
-  db.auditLog = db.auditLog.slice(0, 5000);
   saveDb();
   send(res, 200, { ok: true, deleted, protected: preview.protected, remainingAdvisories: kept.length, dateFrom: from, dateTo: to });
   return true;
